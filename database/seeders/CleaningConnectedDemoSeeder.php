@@ -53,7 +53,7 @@ final class CleaningConnectedDemoSeeder extends Seeder
                 $schedule = $scheduleService->estimate(240, 2, $date, $time);
                 $scheduledEndAt = CarbonImmutable::parse($schedule['scheduledEndAt']);
                 $margin = $scenario['base'] * 0.10;
-                $bookingId = $this->upsert('cleaning_bookings', ['booking_number' => $scenario['number']], [
+                $bookingId = $this->upsert('cleaning_bookings', ['seed_reference' => $scenario['number']], [
                     'customer_id' => $customer->id,
                     'worker_id' => $workers[0]->id,
                     'preferred_worker_id' => null,
@@ -164,12 +164,15 @@ final class CleaningConnectedDemoSeeder extends Seeder
         int $supervisorId,
         SupervisedTeamScheduleService $scheduleService,
     ): void {
-        $source = CleaningBooking::query()->where('booking_number', 'CLN-LINKED-002')->firstOrFail();
+        $source = CleaningBooking::query()->where('seed_reference', 'CLN-LINKED-002')->firstOrFail();
+        if (CleaningBooking::query()->where('seed_reference', 'CLN-SESSION-GUARD-001')->exists()) {
+            return;
+        }
         $appointment = now()->subHour()->startOfMinute();
         $schedule = $scheduleService->estimate(240, 2, $appointment->toDateString(), $appointment->format('H:i'));
-        $fixture = $source->replicate();
+        $fixture = $source->replicate(['booking_number', 'seed_reference']);
         $fixture->forceFill([
-            'booking_number' => 'CLN-SESSION-GUARD-001',
+            'seed_reference' => 'CLN-SESSION-GUARD-001',
             'customer_id' => $customerId,
             'status' => 'awaiting_customer_completion',
             'supervised_state' => 'handover_confirmed',
@@ -229,7 +232,7 @@ final class CleaningConnectedDemoSeeder extends Seeder
             'seedTag' => self::TAG, 'seedKey' => $key, 'module' => 'cleaning',
             'type' => 'booking_update', 'title' => $title,
             'body' => $body, 'bookingId' => $bookingId, 'orderId' => $bookingId,
-            'bookingNumber' => $number,
+            'bookingNumber' => CleaningBooking::query()->findOrFail($bookingId)->booking_number,
         ];
         if ($existing) {
             $existing->forceFill(['data' => $data])->save();
@@ -245,6 +248,14 @@ final class CleaningConnectedDemoSeeder extends Seeder
 
     private function upsert(string $table, array $key, array $values): int
     {
+        if ($table === 'cleaning_bookings') {
+            $booking = CleaningBooking::query()->firstOrNew($key);
+            // This seeder supplies raw DB-ready JSON and timestamp values.
+            $booking->setRawAttributes(array_replace($booking->getAttributes(), $values));
+            $booking->saveQuietly();
+
+            return (int) $booking->getKey();
+        }
         $exists = DB::table($table)->where($key)->exists();
         DB::table($table)->updateOrInsert($key, [
             ...$values, 'updated_at' => now(), ...($exists ? [] : ['created_at' => now()]),

@@ -186,7 +186,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
             }
 
             $bookingNumber = 'CLN-AR-'.mb_str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT);
-            if (CleaningBooking::where('booking_number', $bookingNumber)->exists()) {
+            if (CleaningBooking::where('seed_reference', $bookingNumber)->exists()) {
                 continue;
             }
 
@@ -195,7 +195,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
                 'worker_id' => $worker->id,
                 'cancellation_policy_id' => $cancellationPolicy?->id,
                 'billing_policy_id' => $billingPolicy->id,
-                'booking_number' => $bookingNumber,
+                'seed_reference' => $bookingNumber,
                 'status' => $status,
                 'property_type' => $index % 2 === 0 ? 'villa' : 'apartment',
                 'property_details' => [
@@ -255,7 +255,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
         }
 
         $pendingBookingNumber = 'CLN-AR-PEND-0001';
-        if (! CleaningBooking::where('booking_number', $pendingBookingNumber)->exists()) {
+        if (! CleaningBooking::where('seed_reference', $pendingBookingNumber)->exists()) {
             $pendingDate = $today->copy()->addDays(count(self::ARABIC_LOCATIONS));
             $pendingLocation = self::ARABIC_LOCATIONS[0];
             $pendingBasePrice = 80;
@@ -268,7 +268,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
                 'preferred_worker_id' => $worker->id,
                 'cancellation_policy_id' => $cancellationPolicy?->id,
                 'billing_policy_id' => $billingPolicy->id,
-                'booking_number' => $pendingBookingNumber,
+                'seed_reference' => $pendingBookingNumber,
                 'status' => CleaningBookingStatus::Pending,
                 'property_type' => 'apartment',
                 'property_details' => [
@@ -296,7 +296,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
         }
 
         $travelBookingNumber = 'CLN-AR-TRAVEL-0001';
-        if (! CleaningBooking::where('booking_number', $travelBookingNumber)->exists()) {
+        if (! CleaningBooking::where('seed_reference', $travelBookingNumber)->exists()) {
             $travelDate = $today->copy()->addDays(count(self::ARABIC_LOCATIONS) + 1);
             $travelLocation = self::ARABIC_LOCATIONS[1 % count(self::ARABIC_LOCATIONS)];
             $travelBasePrice = 120;
@@ -308,7 +308,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
                 'worker_id' => $worker->id,
                 'cancellation_policy_id' => $cancellationPolicy?->id,
                 'billing_policy_id' => $billingPolicy->id,
-                'booking_number' => $travelBookingNumber,
+                'seed_reference' => $travelBookingNumber,
                 'status' => CleaningBookingStatus::WorkerAssigned,
                 'property_type' => 'villa',
                 'property_details' => [
@@ -338,7 +338,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
         }
 
         $assignedPendingBookingNumber = 'CLN-AR-PEND-WORKER-0001';
-        if (! CleaningBooking::where('booking_number', $assignedPendingBookingNumber)->exists()) {
+        if (! CleaningBooking::where('seed_reference', $assignedPendingBookingNumber)->exists()) {
             $assignedPendingDate = $today->copy()->addDays(count(self::ARABIC_LOCATIONS) + 2);
             $assignedPendingLocation = self::ARABIC_LOCATIONS[2 % count(self::ARABIC_LOCATIONS)];
             $assignedPendingBasePrice = 95;
@@ -350,7 +350,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
                 'preferred_worker_id' => $worker->id,
                 'cancellation_policy_id' => $cancellationPolicy?->id,
                 'billing_policy_id' => $billingPolicy->id,
-                'booking_number' => $assignedPendingBookingNumber,
+                'seed_reference' => $assignedPendingBookingNumber,
                 'status' => CleaningBookingStatus::Pending,
                 'property_type' => 'apartment',
                 'property_details' => [
@@ -378,7 +378,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
         }
 
         $arrivedBookingNumber = 'CLN-AR-ARRIVED-0001';
-        if (! CleaningBooking::where('booking_number', $arrivedBookingNumber)->exists()) {
+        if (! CleaningBooking::where('seed_reference', $arrivedBookingNumber)->exists()) {
             $arrivedDate = $today->copy()->addDays(count(self::ARABIC_LOCATIONS) + 3);
             $arrivedLocation = self::ARABIC_LOCATIONS[3 % count(self::ARABIC_LOCATIONS)];
             $arrivedBasePrice = 130;
@@ -389,7 +389,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
                 'worker_id' => $worker->id,
                 'cancellation_policy_id' => $cancellationPolicy?->id,
                 'billing_policy_id' => $billingPolicy->id,
-                'booking_number' => $arrivedBookingNumber,
+                'seed_reference' => $arrivedBookingNumber,
                 'status' => CleaningBookingStatus::WorkerAssigned,
                 'property_type' => 'villa',
                 'property_details' => [

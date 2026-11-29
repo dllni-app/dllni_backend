@@ -235,3 +235,18 @@ textarea {
         max-width: 100%;
     }
 }
+.cleaning-booking-task-tabs .fi-sc-tabs-tablist {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+/* Keep the existing cleaning workspaces accessible without a nested menu
+   or clipped tabs on smaller administration screens. */
+[class*="fi-resource-cleaning-"] .fi-page-sub-navigation-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.25rem;
+}

@@ -94,6 +94,12 @@ final class CleaningV3AdminCatalogPublication
         foreach ($version->items->where('is_enabled', true) as $item) {
             try {
                 app(CleaningV3CatalogDraftValidator::class)->assertActiveSource($item->source_type, (int) $item->source_id);
+                if (app(CleaningV3MaterialSupply::class)->isCostOnly($item)) {
+                    $type = \Modules\Cleaning\Models\CleaningMaterialType::query()->with('unit')->find($item->source_id);
+                    if (! $type?->unit?->is_active || (int) $type->unit->id !== ($item->input_rules['materialSupply']['unitId'] ?? null)) {
+                        return null;
+                    }
+                }
             } catch (ValidationException) {
                 return null;
             }
@@ -144,7 +150,7 @@ final class CleaningV3AdminCatalogPublication
                 $issues[] = 'UNSUPPORTED_INPUT_RULES:'.$key;
                 continue;
             }
-            if ($item->source_type === 'equipment') {
+            if ($item->source_type === 'equipment' || app(CleaningV3MaterialSupply::class)->isCostOnly($item)) {
                 continue;
             }
             $rules = $item->tariffRules->where('is_enabled', true);
@@ -223,6 +229,18 @@ final class CleaningV3AdminCatalogPublication
             foreach ($items as $item) {
                 $item->presets()->lockForUpdate()->get();
                 $item->tariffRules()->lockForUpdate()->get();
+            }
+            // Keep the canonical material prices stable from the draft
+            // review through the immutable publication transition.
+            $materialTypeIds = $items->where('is_enabled', true)->where('source_type', 'material')->pluck('source_id')->unique()->sort()->values();
+            if ($materialTypeIds->isNotEmpty()) {
+                $materialTypes = \Modules\Cleaning\Models\CleaningMaterialType::query()
+                    ->whereIn('id', $materialTypeIds)->orderBy('id')->lockForUpdate()->get();
+                \Modules\Cleaning\Models\CleaningMaterialUnit::query()
+                    ->whereIn('id', $materialTypes->pluck('cleaning_material_unit_id')->unique()->sort()->values())
+                    ->orderBy('id')->lockForUpdate()->get();
+                \Modules\Cleaning\Models\CleaningMaterialTypeQuantityRule::query()
+                    ->whereIn('cleaning_material_type_id', $materialTypeIds)->orderBy('id')->lockForUpdate()->get();
             }
             $actual = $this->manifest->fingerprint($version);
             if (! hash_equals($actual, $reviewedFingerprint)) {

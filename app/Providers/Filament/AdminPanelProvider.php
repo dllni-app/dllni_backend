@@ -72,6 +72,15 @@ final class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::general()),
             ])
             ->renderHook(
+                PanelsRenderHook::PAGE_SUB_NAVIGATION_TOP_AFTER,
+                fn () => view('filament.cleaning-admin.booking-definition-tabs'),
+                scopes: [
+                    \App\Filament\Resources\CleaningHomeTypes\CleaningHomeTypeResource::class,
+                    \App\Filament\Resources\CleaningRoomTypes\CleaningRoomTypeResource::class,
+                    \App\Filament\Resources\CleaningEventTypes\CleaningEventTypeResource::class,
+                ],
+            )
+            ->renderHook(
                 PanelsRenderHook::HEAD_START,
                 fn (): HtmlString => $this->forceLatinDigitsScript(),
             )

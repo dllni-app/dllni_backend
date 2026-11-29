@@ -44,7 +44,7 @@ final class CleaningSpecialOperationsReport extends Page
 
     public function getSubheading(): ?string
     {
-        return 'قيم الخدمات المسجلة والفرص المخصصة للعاملين واستخدام المعدات. القيم المسجلة ليست إيصالات نقدية.';
+        return 'الخدمات الخاصة، توزيع الطلبات وحالة المعدات.';
     }
 
     public function mount(): void

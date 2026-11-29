@@ -12,8 +12,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Cleaning\Models\CleaningBooking;
-use Modules\Cleaning\Models\CleaningNeighborhood;
-use Modules\Cleaning\Support\CleaningNeighborhoodNameNormalizer;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\MediaLibrary\HasMedia;
@@ -25,8 +23,6 @@ final class Worker extends Model implements HasMedia
     use InteractsWithMedia;
     use LogsActivity;
     use WorkerFilterQuery;
-
-    private const MIN_NEIGHBORHOOD_NAME_LENGTH = 2;
 
     protected $fillable = [
         'user_id',
@@ -92,33 +88,6 @@ final class Worker extends Model implements HasMedia
                     $status->whereNotNull('security_deposit_status')
                         ->where('security_deposit_status', '!=', 'active');
                 });
-        });
-    }
-
-    public function zones(): HasMany
-    {
-        return $this->hasMany(WorkerZone::class);
-    }
-
-    public function scopeCoversNeighborhood(Builder $query, int $neighborhoodId): Builder
-    {
-        $neighborhoodNames = self::coverageNeighborhoodNames($neighborhoodId);
-
-        return $query->where(function (Builder $workers) use ($neighborhoodId, $neighborhoodNames): void {
-            $workers->whereHas('zones', function (Builder $zones) use ($neighborhoodId): void {
-                $zones->where('worker_zones.is_active', true)
-                    ->where('worker_zones.neighborhood_id', $neighborhoodId);
-            });
-
-            if ($neighborhoodNames === []) {
-                return;
-            }
-
-            $workers->orWhere(function (Builder $addressQuery) use ($neighborhoodNames): void {
-                foreach ($neighborhoodNames as $name) {
-                    $addressQuery->orWhere('home_address', 'like', '%'.self::escapeLike($name).'%');
-                }
-            });
         });
     }
 
@@ -203,11 +172,6 @@ final class Worker extends Model implements HasMedia
         return in_array($type, $this->preferredWorkTypes(), true);
     }
 
-    public function hasActiveCoverageForNeighborhood(?int $neighborhoodId): bool
-    {
-        return $neighborhoodId !== null;
-    }
-
     public function registerMediaConversions(?\Spatie\MediaLibrary\MediaCollections\Models\Media $media = null): void
     {
         \App\Support\ImageVariants::register($this, $media);
@@ -235,64 +199,4 @@ final class Worker extends Model implements HasMedia
         });
     }
 
-    /**
-     * @return array<int, string>
-     */
-    private static function coverageNeighborhoodNames(int $neighborhoodId): array
-    {
-        $neighborhood = CleaningNeighborhood::query()->find($neighborhoodId);
-        if (! $neighborhood instanceof CleaningNeighborhood) {
-            return [];
-        }
-
-        $aliases = is_array($neighborhood->aliases) ? $neighborhood->aliases : [];
-        $names = array_merge([
-            $neighborhood->name_ar,
-            $neighborhood->name_en,
-            $neighborhood->normalized_name,
-        ], $aliases);
-
-        $normalized = [];
-        foreach ($names as $name) {
-            if (! is_string($name)) {
-                continue;
-            }
-
-            $name = CleaningNeighborhoodNameNormalizer::repairText($name);
-            if (mb_strlen($name) < self::MIN_NEIGHBORHOOD_NAME_LENGTH || in_array($name, $normalized, true)) {
-                continue;
-            }
-
-            $normalized[] = $name;
-        }
-
-        return $normalized;
-    }
-
-    private static function escapeLike(string $value): string
-    {
-        return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
-    }
-
-    private function homeAddressMatchesNeighborhood(int $neighborhoodId): bool
-    {
-        $homeAddress = CleaningNeighborhoodNameNormalizer::normalize((string) $this->home_address);
-        if ($homeAddress === '') {
-            return false;
-        }
-
-        foreach (self::coverageNeighborhoodNames($neighborhoodId) as $name) {
-            $normalizedName = CleaningNeighborhoodNameNormalizer::normalize($name);
-
-            if (mb_strlen($normalizedName) < self::MIN_NEIGHBORHOOD_NAME_LENGTH) {
-                continue;
-            }
-
-            if (str_contains($homeAddress, $normalizedName)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

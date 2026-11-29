@@ -31,7 +31,6 @@ final class CleaningTimePeriodWorkerPolicy
                 $this->invalid('أحد العمال المختارين غير متاح لاستقبال طلبات جديدة.');
             }
         }
-        app(UserCleaningOrderService::class)->validateSelectedWorkerCoverage($input);
         $gender = $input['genderPreference'] ?? 'any';
         if ($gender !== 'any' && $workers->contains(static fn (Worker $worker): bool => (string) $worker->gender !== $gender)) {
             $this->invalid('جنس العمال المختارين لا يطابق تفضيل الحجز.');

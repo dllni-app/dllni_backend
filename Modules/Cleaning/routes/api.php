@@ -23,7 +23,7 @@ use Modules\Cleaning\Http\Controllers\API\CleaningNeighborhoodController;
 use Modules\Cleaning\Http\Controllers\API\CleaningOpenTimeController;
 use Modules\Cleaning\Http\Controllers\API\CleaningOperationalExtrasController;
 use Modules\Cleaning\Http\Controllers\API\CleaningScheduleChangeController;
-use Modules\Cleaning\Http\Controllers\API\CleaningServiceController;
+use Modules\Cleaning\Http\Controllers\API\CleaningSpecialServiceCatalogController;
 use Modules\Cleaning\Http\Controllers\API\CleaningSuiteConfigController;
 use Modules\Cleaning\Http\Controllers\API\CleaningTimeWarningController;
 use Modules\Cleaning\Http\Controllers\API\CleaningV3CatalogController;
@@ -39,8 +39,6 @@ use Modules\Cleaning\Http\Controllers\API\CleaningWorkerApkUpdateManifestControl
 use Modules\Cleaning\Http\Controllers\API\DashboardOverviewController;
 use Modules\Cleaning\Http\Controllers\API\DepositManagementController;
 use Modules\Cleaning\Http\Controllers\API\EventBookingController;
-use Modules\Cleaning\Http\Controllers\API\GeographicCoverageController;
-use Modules\Cleaning\Http\Controllers\API\ServicePricingController;
 use Modules\Cleaning\Http\Controllers\API\SupervisedWorkerBookingController;
 use Modules\Cleaning\Http\Controllers\API\SupervisorAppController;
 use Modules\Cleaning\Http\Controllers\API\SupervisorWorkflowController;
@@ -54,7 +52,6 @@ use Modules\Cleaning\Http\Controllers\API\WorkerHomepageEligibilityController;
 use Modules\Cleaning\Http\Controllers\API\WorkerReviewController;
 use Modules\Cleaning\Http\Controllers\API\WorkerStatisticsController;
 use Modules\Cleaning\Http\Controllers\API\WorkerTransactionsController;
-use Modules\Cleaning\Http\Controllers\API\WorkerWorkAreasController;
 use Modules\Cleaning\Http\Middleware\EnsureCleaningDepositAdmin;
 use Modules\Cleaning\Http\Middleware\EnsureSupervisor;
 use Modules\Cleaning\Http\Middleware\RejectSupervisedWorkerLifecycle;
@@ -122,8 +119,7 @@ Route::prefix('v1')->group(function () {
         Route::post('{booking}/extensions/{extension}/decision', [SupervisorWorkflowController::class, 'extensionDecision']);
         Route::post('{booking}/handover-decision', [SupervisorWorkflowController::class, 'handoverDecision']);
     });
-    Route::apiResource('cleaning-services', CleaningServiceController::class)->only(['index', 'show']);
-    Route::apiResource('cleaning-services.pricing', ServicePricingController::class)->only(['index', 'show'])->scoped();
+    Route::get('cleaning/special-services', CleaningSpecialServiceCatalogController::class);
     Route::apiResource('cleaning-billing-policies', CleaningBillingPolicyController::class)->only(['index', 'show']);
     Route::get('cleaning/suite-config', CleaningSuiteConfigController::class);
     Route::middleware('auth:sanctum')->prefix('cleaning/booking-templates')->group(function (): void {
@@ -207,8 +203,6 @@ Route::prefix('v1')->group(function () {
             Route::get('profile', Modules\Cleaning\Http\Controllers\API\WorkerProfileController::class);
             Route::put('profile', [WorkerAccountProfileController::class, 'update']);
             Route::put("pass\x77ord", [WorkerAccountProfileController::class, 'updatePassword']);
-            Route::get('work-areas', [WorkerWorkAreasController::class, 'show']);
-            Route::put('work-areas', [WorkerWorkAreasController::class, 'update']);
             // Private worker APK update metadata; never advertises unsigned builds.
             Route::get('apk-update/manifest', CleaningWorkerApkUpdateManifestController::class)
                 ->middleware('throttle:30,1');
@@ -225,9 +219,6 @@ Route::prefix('v1')->group(function () {
             Route::get('deposit/transactions', [WorkerDepositController::class, 'getTransactions']);
         });
 
-        Route::get('cleaning/analytics/geographic-coverage', GeographicCoverageController::class);
-        Route::apiResource('cleaning-services', CleaningServiceController::class)->only(['store', 'update', 'destroy']);
-        Route::apiResource('cleaning-services.pricing', ServicePricingController::class)->only(['store', 'update', 'destroy'])->scoped();
         Route::apiResource('cleaning-billing-policies', CleaningBillingPolicyController::class)->only(['store', 'update', 'destroy']);
 
         Route::middleware(EnsureCleaningDepositAdmin::class)->prefix('admin/cleaning/deposits')->group(function (): void {

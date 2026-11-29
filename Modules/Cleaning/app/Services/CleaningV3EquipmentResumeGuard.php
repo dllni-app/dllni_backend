@@ -13,6 +13,28 @@ use Modules\Cleaning\Models\CleaningSpecialServiceEquipment;
 /** Extend existing custody windows only, never assign new assets during work. */
 final class CleaningV3EquipmentResumeGuard
 {
+    /** Reservation is enough for search; actual custody is required for work. */
+    public function assertReceived(CleaningBookingSession $visit): void
+    {
+        $expected = array_sum(array_map(fn ($request) => (int) ($request['quantity'] ?? 0), $visit->pricing_snapshot['equipmentRequests'] ?? []));
+        if ($expected === 0) {
+            return;
+        }
+        $rows = CleaningEquipmentReservation::query()->where('cleaning_booking_session_id', $visit->id)
+            ->where('status', 'acknowledged')->whereNotNull('acknowledged_at')
+            ->whereHas('equipment', fn ($asset) => $asset->where('is_active', true)->where('status', 'in_use'))
+            ->lockForUpdate()->get();
+        $supervised = $visit->supervision_mode === CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR;
+        $supervisor = $supervised ? app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($visit->booking) : null;
+        $workers = $visit->workerAssignments()->whereNull('released_at')
+            ->whereIn('status', \Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus::acceptedValues())->pluck('worker_id')->map(fn ($id): int => (int) $id);
+        if ($rows->count() !== $expected || $rows->contains(fn ($row): bool => $supervised
+            ? ($supervisor === null || (int) $row->supervisor_user_id !== $supervisor)
+            : ! $workers->containsStrict((int) $row->worker_id))) {
+            throw new DomainException('V3_EQUIPMENT_NOT_RECEIVED');
+        }
+    }
+
     public function extend(CleaningBookingSession $visit, CarbonImmutable $until): void
     {
         $statuses = ['reserved', 'handed_over', 'acknowledged', 'return_pending_confirmation', 'failure_pending_confirmation'];

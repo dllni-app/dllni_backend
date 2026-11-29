@@ -137,4 +137,13 @@ it('reconciles specialized service line prices with item snapshots and reports m
         ->and($report['workerOpportunities']['recentSpecialServiceWorkByWorker'][0]['recentAcceptedSlots'])->toBe(1)
         ->and($report['workerOpportunities']['recentSpecialServiceWorkByWorker'][0]['recordedSpecialServiceOffers'])->toBe(1)
         ->and($report['equipment']['maintenanceAssets'][0]['name'])->toBe('Needs repair');
+
+    // A historical non-itemized line still contributes to recorded charges,
+    // but must not produce a false invoice discrepancy.
+    phase5Line($booking, phase5Service('legacy-charge'), $worker, 2);
+    $report = app(CleaningSpecialOperationsReportService::class)->overview();
+    expect($report['financial']['recordedSpecialServiceCharges'])->toBe(500.0)
+        ->and($report['financial']['lineItemReconciliationDifference'])->toBe(0.0)
+        ->and($report['financial']['unitemizedLineCount'])->toBe(1)
+        ->and($report['financial'])->not->toHaveKey('canonicalFinancialSummary');
 });

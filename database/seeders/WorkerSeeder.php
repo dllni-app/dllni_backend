@@ -14,7 +14,6 @@ use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
 use App\Models\WorkerTrustLog;
-use App\Models\WorkerZone;
 use Carbon\CarbonImmutable;
 use Database\Seeders\Support\SeederMedia;
 use Illuminate\Database\Seeder;
@@ -140,18 +139,6 @@ final class WorkerSeeder extends Seeder
                 ['score_delta' => 5],
             );
 
-            WorkerZone::updateOrCreate(
-                ['worker_id' => $worker->id, 'name' => 'المنطقة الأساسية'],
-                [
-                    'polygon' => [
-                        ['lat' => $data['lat'] - 0.05, 'lng' => $data['lng'] - 0.05],
-                        ['lat' => $data['lat'] + 0.05, 'lng' => $data['lng'] - 0.05],
-                        ['lat' => $data['lat'] + 0.05, 'lng' => $data['lng'] + 0.05],
-                        ['lat' => $data['lat'] - 0.05, 'lng' => $data['lng'] + 0.05],
-                    ],
-                    'is_active' => true,
-                ],
-            );
 
             for ($i = 0; $i < 7; $i++) {
                 WorkerAvailability::firstOrCreate(

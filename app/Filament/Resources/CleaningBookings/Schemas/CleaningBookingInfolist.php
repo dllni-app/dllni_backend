@@ -9,8 +9,6 @@ use BackedEnum;
 use Carbon\Carbon;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\DB;
@@ -33,337 +31,364 @@ final class CleaningBookingInfolist
     /** @var array<int, array<string, float>|null> */
     private static array $couponBreakdownCache = [];
 
+    /** Shared, read-only detail sections. No action authorization lives here. */
+    public static function sections(): array
+    {
+        return [
+            'summary' => [
+                Section::make('الحجز')
+                    ->schema([
+                        TextEntry::make('booking_number')->label('رقم الحجز')
+                            ->formatStateUsing(fn (string $state): string => CleaningBooking::displayNumber($state)),
+                        TextEntry::make('status')
+                            ->label('الحالة')
+                            ->badge()
+                            ->formatStateUsing(function ($state, CleaningBooking $record): string {
+                                $daily = app(CleaningV3DailyBookingProjection::class)->present($record);
+                                return $daily === null ? ($state?->label() ?? '-') : CleaningV3DisplayFormatter::state($daily['state']);
+                            }),
+                        TextEntry::make('booking_kind')
+                            ->label('نوع الحجز')
+                            ->state(fn ($record): string => $record->dashboardKindLabel())
+                            ->badge()
+                            ->color(fn ($record): string => $record->dashboardKindColor()),
+                        TextEntry::make('cancelled_at')
+                            ->label('وقت الإلغاء')
+                            ->formatStateUsing(fn ($state): string => self::dateTime($state))
+                            ->placeholder('-')
+                            ->visible(fn ($record): bool => filled($record->cancelled_at)),
+                        TextEntry::make('cancelled_by_role')
+                            ->label('مصدر الإلغاء')
+                            ->badge()
+                            ->formatStateUsing(fn ($state): string => self::cancellationSourceLabel($state))
+                            ->color(fn ($state): string => self::cancellationSourceColor($state))
+                            ->placeholder('-')
+                            ->visible(fn ($record): bool => filled($record->cancelled_by_role)),
+                        TextEntry::make('cancellation_reason')
+                            ->label('سبب الإلغاء')
+                            ->placeholder('-')
+                            ->visible(fn ($record): bool => filled($record->cancellation_reason))
+                            ->columnSpanFull(),
+                        TextEntry::make('property_type')
+                            ->label('نوع العقار')
+                            ->formatStateUsing(fn (?string $state): string => self::propertyTypeLabel($state))
+                            ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
+                        TextEntry::make('number_of_workers')
+                            ->label('عدد العاملين')
+                            ->formatStateUsing(fn ($state): string => self::integer($state)),
+                        TextEntry::make('estimated_sqm')
+                            ->label('المساحة التقديرية')
+                            ->formatStateUsing(fn ($state): string => self::integer($state))
+                            ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
+                        TextEntry::make('estimated_hours')
+                            ->label('المدة التقديرية')
+                            ->formatStateUsing(fn ($state, CleaningBooking $record): string => CleaningV3DisplayFormatter::duration(
+                                app(CleaningV3DailyBookingProjection::class)->present($record)['durationMinutes']
+                                    ?? (int) round((float) $state * 60)
+                            )),
+                        TextEntry::make('scheduled_date')
+                            ->label('التاريخ')
+                            ->formatStateUsing(fn ($state): string => self::date($state)),
+                        TextEntry::make('scheduled_time')
+                            ->label('وقت المهمة')
+                            ->formatStateUsing(fn ($state): string => self::time($state)),
+                    ])
+                    ->columns(2),
+                Section::make('تفاصيل المناسبة')
+                    ->schema([
+                        TextEntry::make('property_details.event_type')
+                            ->label('نوع المناسبة')
+                            ->formatStateUsing(fn (?string $state): string => self::eventTypeLabel($state))
+                            ->placeholder('-'),
+                        TextEntry::make('property_details.guest_count')
+                            ->label('عدد الضيوف')
+                            ->formatStateUsing(fn ($state): string => self::integer($state))
+                            ->placeholder('-'),
+                        TextEntry::make('property_details.custom_service')->label('الخدمة المخصصة')->placeholder('-'),
+                        TextEntry::make('property_details.hours')
+                            ->label('عدد الساعات')
+                            ->formatStateUsing(fn ($state): string => self::integer($state))
+                            ->placeholder('-'),
+                        TextEntry::make('property_details.special_requirement')->label('متطلب خاص')->placeholder('-'),
+                        TextEntry::make('property_details.notes')->label('ملاحظات')->placeholder('-'),
+                    ])
+                    ->columns(2)
+                    ->visible(fn ($record): bool => self::isEventAssistance($record)),
+                Section::make('الأطراف')
+                    ->schema([
+                        TextEntry::make('customer.name')->label('العميل')->placeholder('-'),
+                        TextEntry::make('customer.phone')->label('رقم العميل')->placeholder('-')->copyable(),
+                        TextEntry::make('worker.first_name')->label('العامل الأساسي')->placeholder('-'),
+                        TextEntry::make('preferred_workers')
+                            ->label('العاملون المفضلون')
+                            ->state(fn ($record): array => self::preferredWorkerNames($record))
+                            ->badge()
+                            ->color('info')
+                            ->placeholder('-')
+                            ->columnSpanFull(),
+                    ])
+                    ->columns(2),
+                Section::make('الغرف المطلوبة')
+                    ->schema([
+                        RepeatableEntry::make('rooms')
+                            ->label('الغرف')
+                            ->schema([
+                                TextEntry::make('display_label')
+                                    ->label('اسم الغرفة')
+                                    ->state(fn (CleaningBookingRoom $record): string => self::arabicRoomName($record))
+                                    ->placeholder('-')
+                                    ->weight('bold'),
+                                TextEntry::make('room_size')
+                                    ->label('حجم الغرفة')
+                                    ->formatStateUsing(static fn ($state): string => match ((string) $state) {
+                                        'small' => 'صغيرة',
+                                        'medium' => 'متوسطة',
+                                        'large' => 'كبيرة',
+                                        default => 'غير محدد',
+                                    }),
+                            ])
+                            ->columns(2),
+                    ])
+                    ->visible(fn ($record): bool => ! self::isEventAssistance($record) && $record->rooms()->exists()),
+            ],
+            'execution' => [
+                Section::make('أوقات التنفيذ')
+                    ->schema([
+                        TextEntry::make('work_started_at')->label('بدأ العمل')->formatStateUsing(fn ($state): string => self::dateTime($state))->placeholder('-'),
+                        TextEntry::make('work_finished_at')->label('انتهى العمل')->formatStateUsing(fn ($state): string => self::dateTime($state))->placeholder('-'),
+                        TextEntry::make('customer_confirmed_at')->label('تأكيد العميل')->formatStateUsing(fn ($state): string => self::dateTime($state))->placeholder('-'),
+                    ])
+                    ->columns(3),
+                Section::make('الفريق')
+                    ->schema([
+                        TextEntry::make('worker_acceptance')
+                            ->label('قبول العاملين')
+                            ->state(static function (CleaningBooking $record): string {
+                                $team = app(CleaningBookingTeamPresentation::class)->counts($record);
+                                return sprintf('%d / %d', $team['accepted'], $team['required']);
+                            }),
+                        TextEntry::make('remaining_workers')
+                            ->label('العاملون المتبقون')
+                            ->state(fn (CleaningBooking $record): string => self::integer(app(CleaningBookingTeamPresentation::class)->counts($record)['remaining'])),
+                        TextEntry::make('active_supervisor')
+                            ->label('مشرف الطلب')
+                            ->state(static function (CleaningBooking $record): string {
+                                $active = $record->supervisorAssignments()
+                                    ->whereNull('released_at')
+                                    ->with('supervisor')
+                                    ->latest('assigned_at')
+                                    ->first();
+
+                                return $active?->supervisor?->name ?: 'لم يتم تعيين مشرف لهذا الطلب';
+                            })
+                            ->badge()
+                            ->color(static fn (CleaningBooking $record): string => $record->supervisorAssignments()
+                                ->whereNull('released_at')->exists() ? 'info' : 'warning')
+                            ->visible(static fn (CleaningBooking $record): bool => $record->isSupervisedTeam() || (int) $record->number_of_workers > 1),
+                        TextEntry::make('material_kit_status')
+                            ->label('تسليم مواد التنظيف')
+                            ->state(static fn (CleaningBooking $record): string => match (app(\Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->displayStatus($record)) {
+                                'preparing' => 'قيد التجهيز',
+                                'ready' => 'جاهزة للتسليم',
+                                'received' => 'تم التسليم',
+                                'not_required' => 'المواد متوفرة لدى العميل',
+                                default => 'تعذّر التحقق من حالة المواد',
+                            })
+                            ->badge()
+                            ->color(static fn (CleaningBooking $record): string => match ($record->materialKit?->status) {
+                                'received' => 'success',
+                                'ready' => 'info',
+                                default => 'warning',
+                            }),
+                    ])
+                    ->columns(3),
+            ],
+            'finance' => [
+                Section::make(__('cleaning_admin.booking_workspace.detail_finance'))
+                    ->description(__('cleaning_admin.booking_workspace.amount_explanation'))
+                    ->schema([
+                        TextEntry::make('recorded_v3_booking_amount')
+                            ->label(__('cleaning_admin.booking_workspace.amount'))
+                            ->state(fn (CleaningBooking $record): string => CleaningV3DisplayFormatter::money($record->getRawOriginal('total_price')))
+                            ->weight('bold'),
+                        TextEntry::make('recorded_v3_worker_amount')
+                            ->label(__('cleaning_admin.booking_workspace.assignment_amount'))
+                            ->state(fn (CleaningBooking $record): string => CleaningV3DisplayFormatter::money(
+                                app(CleaningBookingFinancialExposureService::class)->v3AssignmentAmounts($record)['total'] ?? null
+                            )),
+                    ])
+                    ->columns(2)
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
+                Section::make(__('cleaning_admin.booking_workspace.assignment_amount'))
+                    ->description(__('cleaning_admin.booking_workspace.assignment_explanation'))
+                    ->schema([
+                        RepeatableEntry::make('v3_recorded_assignments')
+                            ->hiddenLabel()
+                            ->state(fn (CleaningBooking $record): array => app(CleaningBookingFinancialExposureService::class)->v3AssignmentAmounts($record)['assignments'] ?? [])
+                            ->schema([
+                                TextEntry::make('worker')->label(__('cleaning_admin.booking_workspace.worker'))->placeholder('—'),
+                                TextEntry::make('status')->label(__('cleaning_admin.booking_workspace.status'))->formatStateUsing(fn ($state): string => self::workerAssignmentStatusLabel($state)),
+                                TextEntry::make('amount')->label(__('cleaning_admin.booking_workspace.amount'))->formatStateUsing(fn ($state): string => CleaningV3DisplayFormatter::money($state))->placeholder('—'),
+                            ])
+                            ->columns(3),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
+                Section::make('الملخص المالي لهذا الطلب')
+                    ->description('قيم مسجلة في الخادم لهذا الطلب وحده؛ المبالغ التقديرية ليست إثباتاً للدفع ولا تُجمع مع طلبات أخرى.')
+                    ->schema([
+                        TextEntry::make('financial_reconciliation_alert')
+                            ->label('تحذير التسوية المالية')
+                            ->state(static function (CleaningBooking $record): string {
+                                $exposure = app(CleaningBookingFinancialExposureService::class)->forBooking($record);
+
+                                return $exposure === null ? '' : sprintf(
+                                    'فرق غير مموّل: %s ل.س — مستحق العامل: %s، هامش الإدارة: %s، إجمالي العميل: %s. يحتاج مراجعة قبل التسوية.',
+                                    number_format($exposure['gap'], 2),
+                                    number_format($exposure['workerPayable'], 2),
+                                    number_format($exposure['adminMargin'], 2),
+                                    number_format($exposure['customerTotal'], 2),
+                                ).($exposure['supervisorFee'] > 0
+                                    ? sprintf(' رسوم الإشراف المحجوزة ضمن الطلب: %s ل.س.', number_format($exposure['supervisorFee'], 2))
+                                    : '');
+                            })
+                            ->visible(static fn (CleaningBooking $record): bool =>
+                                (app(CleaningBookingFinancialExposureService::class)->forBooking($record)['gap'] ?? 0) > 0)
+                            ->color('danger')
+                            ->badge()
+                            ->columnSpanFull(),
+                        TextEntry::make('financial_service')
+                            ->label('قيمة الخدمة')
+                            ->state(fn (CleaningBooking $record): string => self::financialServiceSummary($record)),
+                        TextEntry::make('supervisor_billable_time')
+                            ->label('وقت الإشراف المحتسب')
+                            ->state(static fn (CleaningBooking $record): string => sprintf(
+                                '%s ساعة',
+                                number_format((float) data_get($record->property_details, '_supervisor_pricing.hours', 0), 2),
+                            ))
+                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
+                        TextEntry::make('supervisor_price')
+                            ->label('أجرة المشرف بالساعة')
+                            ->state(static fn (CleaningBooking $record): string => self::money(
+                                data_get($record->property_details, '_supervisor_pricing.hourlyRate', 0),
+                            ))
+                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
+                        TextEntry::make('supervisor_charge')
+                            ->label('رسوم الإشراف المحتسبة ضمن خدمة العميل (ليست مستحق المشرف)')
+                            ->state(static fn (CleaningBooking $record): string => self::money(
+                                data_get($record->property_details, '_supervisor_pricing.fee', 0),
+                            ))
+                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
+                        TextEntry::make('supervisor_fee_difference')
+                            ->label('فرق رسوم الإشراف عن مستحق المشرف (للمراجعة المحاسبية)')
+                            ->state(static fn (CleaningBooking $record): string => self::money(
+                                max(0.0,
+                                    (float) data_get($record->property_details, '_supervisor_pricing.fee', 0)
+                                    - (float) data_get($record->property_details, '_supervisor_pricing.compensationAmount', 0)
+                                )
+                            ))
+                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
+                        TextEntry::make('supervisor_compensation_unconfirmed')
+                            ->label('مستحق المشرف — مخصص مقابل مصروف')
+                            ->state(static function (CleaningBooking $record): string {
+                                $payable = DB::table('cleaning_supervisor_compensation_payables')
+                                    ->where('cleaning_booking_id', $record->id)->first();
+                                if ($payable !== null) {
+                                    return self::money($payable->amount).' — '.match ((string) $payable->status) {
+                                        'accrued' => 'مستحق مثبت، لم يُثبت الصرف النقدي بعد',
+                                        'paid' => 'مسدد في السجل المالي',
+                                        default => 'حالة مالية تتطلب المراجعة',
+                                    };
+                                }
+
+                                $planned = (float) data_get($record->property_details, '_supervisor_pricing.compensationAmount', 0);
+                                return self::money($planned).' — متوقع وفق التسعير؛ لم ينشأ قيد استحقاق نهائي بعد';
+                            })
+                            ->visible(static fn (CleaningBooking $record): bool => (int) $record->number_of_workers > 1)
+                            ->columnSpanFull(),
+                        TextEntry::make('financial_travel')
+                            ->label('رسوم التنقل')
+                            ->state(fn (CleaningBooking $record): string => self::money($record->travel_fee))
+                            ->visible(fn (CleaningBooking $record): bool => (float) ($record->travel_fee ?? 0) > 0),
+                        TextEntry::make('financial_admin')
+                            ->label('هامش الإدارة')
+                            ->state(fn (CleaningBooking $record): string => self::financialAdminSummary($record)),
+                        TextEntry::make('coupon_applied')
+                            ->label('تم تطبيق كوبون؟')
+                            ->state(fn (CleaningBooking $record): string => self::couponUsed($record) ? 'نعم' : 'لا')
+                            ->badge()
+                            ->color(fn (CleaningBooking $record): string => self::couponUsed($record) ? 'success' : 'gray'),
+                        TextEntry::make('coupon_discount_value')
+                            ->label('قيمة خصم الكوبون')
+                            ->state(fn (CleaningBooking $record): string => self::money(self::couponDiscountAmount($record)))
+                            ->visible(fn (CleaningBooking $record): bool => self::couponUsed($record)),
+                        TextEntry::make('financial_coupon')
+                            ->label('تفاصيل الكوبون')
+                            ->state(fn (CleaningBooking $record): string => self::financialCouponSummary($record))
+                            ->visible(fn (CleaningBooking $record): bool => self::couponUsed($record)),
+                        TextEntry::make('financial_before_coupon')
+                            ->label('قبل الكوبون')
+                            ->state(fn (CleaningBooking $record): string => self::money(self::priceBeforeCoupon($record)))
+                            ->visible(fn (CleaningBooking $record): bool => self::couponUsed($record)),
+                        TextEntry::make('financial_customer_total')
+                            ->label('المطلوب من العميل')
+                            ->state(fn (CleaningBooking $record): string => self::money(
+                                self::couponUsed($record)
+                                    ? (self::couponBreakdown($record)['totalPrice'] ?? $record->total_price)
+                                    : $record->total_price
+                            ))
+                            ->weight('bold'),
+                    ])
+                    ->columns(2)
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version !== 'v3'),
+                Section::make('مستحقات العمال لهذا الطلب')
+                    ->description('القيم الحالية من الخادم، وتتغير وفق الحضور والتسوية؛ لا تصبح نهائية إلا بعد إغلاق الطلب مالياً.')
+                    ->schema([
+                        RepeatableEntry::make('acceptedWorkerAssignments')
+                            ->hiddenLabel()
+                            ->schema([
+                                TextEntry::make('worker.user.name')
+                                    ->label('العامل')
+                                    ->placeholder('-')
+                                    ->weight('bold'),
+                                TextEntry::make('worker_amount')
+                                    ->label('الإجمالي قبل هامش الإدارة')
+                                    ->state(fn (CleaningBookingWorkerAssignment $record): string => self::finalWorkerAmount($record))
+                                    ->weight('bold')
+                                    ->color('info'),
+                                TextEntry::make('admin_margin_amount')
+                                    ->label('هامش الإدارة المقتطع')
+                                    ->state(fn (CleaningBookingWorkerAssignment $record): string => self::money($record->admin_margin_amount)),
+                                TextEntry::make('net_worker_amount')
+                                    ->label('صافي مستحق العامل (بعد الهامش، يشمل التنقل)')
+                                    ->state(fn (CleaningBookingWorkerAssignment $record): string => self::money(max(0.0,
+                                        (float) ($record->worker_amount ?? ((float) $record->service_share_amount + (float) $record->travel_fee))
+                                        - (float) $record->admin_margin_amount,
+                                    )))
+                                    ->weight('bold')
+                                    ->color('success'),
+                                TextEntry::make('status')
+                                    ->label('حالة العامل')
+                                    ->badge()
+                                    ->formatStateUsing(fn ($state): string => self::workerAssignmentStatusLabel($state))
+                                    ->color(fn ($state): string => self::workerAssignmentStatusColor($state)),
+                            ])
+                            ->columns(4),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version !== 'v3' && $record->acceptedWorkerAssignments()->exists()),
+            ],
+            'exceptions' => [
+                Section::make('النزاعات')
+                    ->schema([
+                        TextEntry::make('disputes_count')->counts('disputes')->label('عدد النزاعات'),
+                    ])
+                    ->visible(fn ($record): bool => $record->disputes()->exists()),
+            ],
+        ];
+    }
+
     public static function configure(Schema $schema): Schema
     {
-        return $schema
-            ->components([
-                Grid::make(12)
-                    ->schema([
-                        Group::make()
-                            ->schema([
-                                Section::make('الحجز')
-                                    ->schema([
-                                        TextEntry::make('booking_number')->label('رقم الحجز'),
-                                        TextEntry::make('status')
-                                            ->label('الحالة')
-                                            ->badge()
-                                            ->formatStateUsing(function ($state, CleaningBooking $record): string {
-                                                $daily = app(CleaningV3DailyBookingProjection::class)->present($record);
-                                                return $daily === null ? ($state?->label() ?? '-') : CleaningV3DisplayFormatter::state($daily['state']);
-                                            }),
-                                        TextEntry::make('booking_kind')
-                                            ->label('نوع الحجز')
-                                            ->state(fn ($record): string => $record->dashboardKindLabel())
-                                            ->badge()
-                                            ->color(fn ($record): string => $record->dashboardKindColor()),
-                                        TextEntry::make('cancelled_at')
-                                            ->label('وقت الإلغاء')
-                                            ->formatStateUsing(fn ($state): string => self::dateTime($state))
-                                            ->placeholder('-')
-                                            ->visible(fn ($record): bool => filled($record->cancelled_at)),
-                                        TextEntry::make('cancelled_by_role')
-                                            ->label('مصدر الإلغاء')
-                                            ->badge()
-                                            ->formatStateUsing(fn ($state): string => self::cancellationSourceLabel($state))
-                                            ->color(fn ($state): string => self::cancellationSourceColor($state))
-                                            ->placeholder('-')
-                                            ->visible(fn ($record): bool => filled($record->cancelled_by_role)),
-                                        TextEntry::make('cancellation_reason')
-                                            ->label('سبب الإلغاء')
-                                            ->placeholder('-')
-                                            ->visible(fn ($record): bool => filled($record->cancellation_reason))
-                                            ->columnSpanFull(),
-                                        TextEntry::make('property_type')
-                                            ->label('نوع العقار')
-                                            ->formatStateUsing(fn (?string $state): string => self::propertyTypeLabel($state))
-                                            ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
-                                        TextEntry::make('number_of_workers')
-                                            ->label('عدد العاملين')
-                                            ->formatStateUsing(fn ($state): string => self::integer($state)),
-                                        TextEntry::make('estimated_sqm')
-                                            ->label('المساحة التقديرية')
-                                            ->formatStateUsing(fn ($state): string => self::integer($state))
-                                            ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
-                                        TextEntry::make('estimated_hours')
-                                            ->label('المدة التقديرية')
-                                            ->formatStateUsing(fn ($state, CleaningBooking $record): string => CleaningV3DisplayFormatter::duration(
-                                                app(CleaningV3DailyBookingProjection::class)->present($record)['durationMinutes']
-                                                    ?? (int) round((float) $state * 60)
-                                            )),
-                                        TextEntry::make('scheduled_date')
-                                            ->label('التاريخ')
-                                            ->formatStateUsing(fn ($state): string => self::date($state)),
-                                        TextEntry::make('scheduled_time')
-                                            ->label('وقت المهمة')
-                                            ->formatStateUsing(fn ($state): string => self::time($state)),
-                                    ])
-                                    ->columns(2),
-                                Section::make('تفاصيل المناسبة')
-                                    ->schema([
-                                        TextEntry::make('property_details.event_type')
-                                            ->label('نوع المناسبة')
-                                            ->formatStateUsing(fn (?string $state): string => self::eventTypeLabel($state))
-                                            ->placeholder('-'),
-                                        TextEntry::make('property_details.guest_count')
-                                            ->label('عدد الضيوف')
-                                            ->formatStateUsing(fn ($state): string => self::integer($state))
-                                            ->placeholder('-'),
-                                        TextEntry::make('property_details.custom_service')->label('الخدمة المخصصة')->placeholder('-'),
-                                        TextEntry::make('property_details.hours')
-                                            ->label('عدد الساعات')
-                                            ->formatStateUsing(fn ($state): string => self::integer($state))
-                                            ->placeholder('-'),
-                                        TextEntry::make('property_details.special_requirement')->label('متطلب خاص')->placeholder('-'),
-                                        TextEntry::make('property_details.notes')->label('ملاحظات')->placeholder('-'),
-                                    ])
-                                    ->columns(2)
-                                    ->visible(fn ($record): bool => self::isEventAssistance($record)),
-                                Section::make('أوقات التنفيذ')
-                                    ->schema([
-                                        TextEntry::make('work_started_at')->label('بدأ العمل')->formatStateUsing(fn ($state): string => self::dateTime($state))->placeholder('-'),
-                                        TextEntry::make('work_finished_at')->label('انتهى العمل')->formatStateUsing(fn ($state): string => self::dateTime($state))->placeholder('-'),
-                                        TextEntry::make('customer_confirmed_at')->label('تأكيد العميل')->formatStateUsing(fn ($state): string => self::dateTime($state))->placeholder('-'),
-                                    ])
-                                    ->columns(3),
-                                Section::make('الفريق')
-                                    ->schema([
-                                        TextEntry::make('worker_acceptance')
-                                            ->label('قبول العاملين')
-                                            ->state(static function (CleaningBooking $record): string {
-                                                $team = app(CleaningBookingTeamPresentation::class)->counts($record);
-                                                return sprintf('%d / %d', $team['accepted'], $team['required']);
-                                            }),
-                                        TextEntry::make('remaining_workers')
-                                            ->label('العاملون المتبقون')
-                                            ->state(fn (CleaningBooking $record): string => self::integer(app(CleaningBookingTeamPresentation::class)->counts($record)['remaining'])),
-                                        TextEntry::make('active_supervisor')
-                                            ->label('مشرف الطلب')
-                                            ->state(static function (CleaningBooking $record): string {
-                                                $active = $record->supervisorAssignments()
-                                                    ->whereNull('released_at')
-                                                    ->with('supervisor')
-                                                    ->latest('assigned_at')
-                                                    ->first();
-
-                                                return $active?->supervisor?->name ?: 'لم يتم تعيين مشرف لهذا الطلب';
-                                            })
-                                            ->badge()
-                                            ->color(static fn (CleaningBooking $record): string => $record->supervisorAssignments()
-                                                ->whereNull('released_at')->exists() ? 'info' : 'warning')
-                                            ->visible(static fn (CleaningBooking $record): bool => $record->isSupervisedTeam() || (int) $record->number_of_workers > 1),
-                                        TextEntry::make('material_kit_status')
-                                            ->label('تسليم مواد التنظيف')
-                                            ->state(static fn (CleaningBooking $record): string => match ($record->materialKit?->status) {
-                                                'preparing' => 'قيد التجهيز',
-                                                'ready' => 'جاهزة للتسليم',
-                                                'received' => 'تم التسليم',
-                                                default => 'لم تُجهّز بعد',
-                                            })
-                                            ->badge()
-                                            ->color(static fn (CleaningBooking $record): string => match ($record->materialKit?->status) {
-                                                'received' => 'success',
-                                                'ready' => 'info',
-                                                default => 'warning',
-                                            }),
-                                    ])
-                                    ->columns(3),
-
-                            ])
-                            ->columnSpan([
-                                'default' => 12,
-                                'xl' => 6,
-                            ]),
-                        Group::make()
-                            ->schema([
-                                Section::make('الملخص المالي لهذا الطلب')
-                                    ->description('قيم مسجلة في الخادم لهذا الطلب وحده؛ المبالغ التقديرية ليست إثباتاً للدفع ولا تُجمع مع طلبات أخرى.')
-                                    ->schema([
-                                        TextEntry::make('financial_reconciliation_alert')
-                                            ->label('تحذير التسوية المالية')
-                                            ->state(static function (CleaningBooking $record): string {
-                                                $exposure = app(CleaningBookingFinancialExposureService::class)->forBooking($record);
-
-                                                return $exposure === null ? '' : sprintf(
-                                                    'فرق غير مموّل: %s ل.س — مستحق العامل: %s، هامش الإدارة: %s، إجمالي العميل: %s. يحتاج مراجعة قبل التسوية.',
-                                                    number_format($exposure['gap'], 2),
-                                                    number_format($exposure['workerPayable'], 2),
-                                                    number_format($exposure['adminMargin'], 2),
-                                                    number_format($exposure['customerTotal'], 2),
-                                                ).($exposure['supervisorFee'] > 0
-                                                    ? sprintf(' رسوم الإشراف المحجوزة ضمن الطلب: %s ل.س.', number_format($exposure['supervisorFee'], 2))
-                                                    : '');
-                                            })
-                                            ->visible(static fn (CleaningBooking $record): bool =>
-                                                (app(CleaningBookingFinancialExposureService::class)->forBooking($record)['gap'] ?? 0) > 0)
-                                            ->color('danger')
-                                            ->badge()
-                                            ->columnSpanFull(),
-                                        TextEntry::make('financial_service')
-                                            ->label('قيمة الخدمة')
-                                            ->state(fn (CleaningBooking $record): string => self::financialServiceSummary($record)),
-                                        TextEntry::make('supervisor_billable_time')
-                                            ->label('وقت الإشراف المحتسب')
-                                            ->state(static fn (CleaningBooking $record): string => sprintf(
-                                                '%s ساعة',
-                                                number_format((float) data_get($record->property_details, '_supervisor_pricing.hours', 0), 2),
-                                            ))
-                                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
-                                        TextEntry::make('supervisor_price')
-                                            ->label('أجرة المشرف بالساعة')
-                                            ->state(static fn (CleaningBooking $record): string => self::money(
-                                                data_get($record->property_details, '_supervisor_pricing.hourlyRate', 0),
-                                            ))
-                                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
-                                        TextEntry::make('supervisor_charge')
-                                            ->label('رسوم الإشراف المحتسبة ضمن خدمة العميل (ليست مستحق المشرف)')
-                                            ->state(static fn (CleaningBooking $record): string => self::money(
-                                                data_get($record->property_details, '_supervisor_pricing.fee', 0),
-                                            ))
-                                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
-                                        TextEntry::make('supervisor_fee_difference')
-                                            ->label('فرق رسوم الإشراف عن مستحق المشرف (للمراجعة المحاسبية)')
-                                            ->state(static fn (CleaningBooking $record): string => self::money(
-                                                max(0.0,
-                                                    (float) data_get($record->property_details, '_supervisor_pricing.fee', 0)
-                                                    - (float) data_get($record->property_details, '_supervisor_pricing.compensationAmount', 0)
-                                                )
-                                            ))
-                                            ->visible(static fn (CleaningBooking $record): bool => (int) data_get($record->property_details, '_supervisor_pricing.billableMinutes', 0) > 0),
-                                        TextEntry::make('supervisor_compensation_unconfirmed')
-                                            ->label('مستحق المشرف — مخصص مقابل مصروف')
-                                            ->state(static function (CleaningBooking $record): string {
-                                                $payable = DB::table('cleaning_supervisor_compensation_payables')
-                                                    ->where('cleaning_booking_id', $record->id)->first();
-                                                if ($payable !== null) {
-                                                    return self::money($payable->amount).' — '.match ((string) $payable->status) {
-                                                        'accrued' => 'مستحق مثبت، لم يُثبت الصرف النقدي بعد',
-                                                        'paid' => 'مسدد في السجل المالي',
-                                                        default => 'حالة مالية تتطلب المراجعة',
-                                                    };
-                                                }
-
-                                                $planned = (float) data_get($record->property_details, '_supervisor_pricing.compensationAmount', 0);
-                                                return self::money($planned).' — متوقع وفق التسعير؛ لم ينشأ قيد استحقاق نهائي بعد';
-                                            })
-                                            ->visible(static fn (CleaningBooking $record): bool => (int) $record->number_of_workers > 1)
-                                            ->columnSpanFull(),
-                                        TextEntry::make('financial_travel')
-                                            ->label('رسوم التنقل')
-                                            ->state(fn (CleaningBooking $record): string => self::money($record->travel_fee))
-                                            ->visible(fn (CleaningBooking $record): bool => (float) ($record->travel_fee ?? 0) > 0),
-                                        TextEntry::make('financial_admin')
-                                            ->label('هامش الإدارة')
-                                            ->state(fn (CleaningBooking $record): string => self::financialAdminSummary($record)),
-                                        TextEntry::make('coupon_applied')
-                                            ->label('تم تطبيق كوبون؟')
-                                            ->state(fn (CleaningBooking $record): string => self::couponUsed($record) ? 'نعم' : 'لا')
-                                            ->badge()
-                                            ->color(fn (CleaningBooking $record): string => self::couponUsed($record) ? 'success' : 'gray'),
-                                        TextEntry::make('coupon_discount_value')
-                                            ->label('قيمة خصم الكوبون')
-                                            ->state(fn (CleaningBooking $record): string => self::money(self::couponDiscountAmount($record)))
-                                            ->visible(fn (CleaningBooking $record): bool => self::couponUsed($record)),
-                                        TextEntry::make('financial_coupon')
-                                            ->label('تفاصيل الكوبون')
-                                            ->state(fn (CleaningBooking $record): string => self::financialCouponSummary($record))
-                                            ->visible(fn (CleaningBooking $record): bool => self::couponUsed($record)),
-                                        TextEntry::make('financial_before_coupon')
-                                            ->label('قبل الكوبون')
-                                            ->state(fn (CleaningBooking $record): string => self::money(self::priceBeforeCoupon($record)))
-                                            ->visible(fn (CleaningBooking $record): bool => self::couponUsed($record)),
-                                        TextEntry::make('financial_customer_total')
-                                            ->label('المطلوب من العميل')
-                                            ->state(fn (CleaningBooking $record): string => self::money(
-                                                self::couponUsed($record)
-                                                    ? (self::couponBreakdown($record)['totalPrice'] ?? $record->total_price)
-                                                    : $record->total_price
-                                            ))
-                                            ->weight('bold'),
-                                    ])
-                                    ->columns(2),
-                                Section::make('مستحقات العمال لهذا الطلب')
-                                    ->description('القيم الحالية من الخادم، وتتغير وفق الحضور والتسوية؛ لا تصبح نهائية إلا بعد إغلاق الطلب مالياً.')
-                                    ->schema([
-                                        RepeatableEntry::make('acceptedWorkerAssignments')
-                                            ->hiddenLabel()
-                                            ->schema([
-                                                TextEntry::make('worker.user.name')
-                                                    ->label('العامل')
-                                                    ->placeholder('-')
-                                                    ->weight('bold'),
-                                                TextEntry::make('worker_amount')
-                                                    ->label('الإجمالي قبل هامش الإدارة')
-                                                    ->state(fn (CleaningBookingWorkerAssignment $record): string => self::finalWorkerAmount($record))
-                                                    ->weight('bold')
-                                                    ->color('info'),
-                                                TextEntry::make('admin_margin_amount')
-                                                    ->label('هامش الإدارة المقتطع')
-                                                    ->state(fn (CleaningBookingWorkerAssignment $record): string => self::money($record->admin_margin_amount)),
-                                                TextEntry::make('net_worker_amount')
-                                                    ->label('صافي مستحق العامل (بعد الهامش، يشمل التنقل)')
-                                                    ->state(fn (CleaningBookingWorkerAssignment $record): string => self::money(max(0.0,
-                                                        (float) ($record->worker_amount ?? ((float) $record->service_share_amount + (float) $record->travel_fee))
-                                                        - (float) $record->admin_margin_amount,
-                                                    )))
-                                                    ->weight('bold')
-                                                    ->color('success'),
-                                                TextEntry::make('status')
-                                                    ->label('حالة العامل')
-                                                    ->badge()
-                                                    ->formatStateUsing(fn ($state): string => self::workerAssignmentStatusLabel($state))
-                                                    ->color(fn ($state): string => self::workerAssignmentStatusColor($state)),
-                                            ])
-                                            ->columns(4),
-                                    ])
-                                    ->visible(fn (CleaningBooking $record): bool => $record->acceptedWorkerAssignments()->exists()),
-                                Section::make('الأطراف')
-                                    ->schema([
-                                        TextEntry::make('customer.name')->label('العميل')->placeholder('-'),
-                                        TextEntry::make('customer.phone')->label('رقم العميل')->placeholder('-')->copyable(),
-                                        TextEntry::make('worker.first_name')->label('العامل الأساسي')->placeholder('-'),
-                                        TextEntry::make('preferred_workers')
-                                            ->label('العاملون المفضلون')
-                                            ->state(fn ($record): array => self::preferredWorkerNames($record))
-                                            ->badge()
-                                            ->color('info')
-                                            ->placeholder('-')
-                                            ->columnSpanFull(),
-                                    ])
-                                    ->columns(2),
-                                Section::make('الغرف المطلوبة')
-                                    ->schema([
-                                        RepeatableEntry::make('rooms')
-                                            ->label('الغرف')
-                                            ->schema([
-                                                TextEntry::make('display_label')
-                                                    ->label('اسم الغرفة')
-                                                    ->state(fn (CleaningBookingRoom $record): string => self::arabicRoomName($record))
-                                                    ->placeholder('-')
-                                                    ->weight('bold'),
-                                                TextEntry::make('room_size')
-                                                    ->label('حجم الغرفة')
-                                                    ->formatStateUsing(static fn ($state): string => match ((string) $state) {
-                                                        'small' => 'صغيرة',
-                                                        'medium' => 'متوسطة',
-                                                        'large' => 'كبيرة',
-                                                        default => 'غير محدد',
-                                                    }),
-                                            ])
-                                            ->columns(2),
-                                    ])
-                                    ->visible(fn ($record): bool => ! self::isEventAssistance($record) && $record->rooms()->exists()),
-                                Section::make('النزاعات')
-                                    ->schema([
-                                        TextEntry::make('disputes_count')->counts('disputes')->label('عدد النزاعات'),
-                                    ])
-                                    ->visible(fn ($record): bool => $record->disputes()->exists()),
-                            ])
-                            ->columnSpan([
-                                'default' => 12,
-                                'xl' => 6,
-                            ]),
-                    ]),
-            ]);
+        return $schema->components(array_merge(...array_values(self::sections())));
     }
 
     private static function couponUsed(CleaningBooking $record): bool
@@ -512,7 +537,7 @@ final class CleaningBookingInfolist
 
     private static function workerAssignmentStatusLabel(mixed $state): string
     {
-        $value = $state?->value ?? $state;
+        $value = $state instanceof BackedEnum ? $state->value : $state;
 
         return match ((string) $value) {
             'pending' => 'قيد الانتظار',

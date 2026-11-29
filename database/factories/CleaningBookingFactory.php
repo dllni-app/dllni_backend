@@ -7,7 +7,6 @@ namespace Database\Factories;
 use App\Enums\GenderPreference;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Illuminate\Support\Str;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 
@@ -33,7 +32,6 @@ final class CleaningBookingFactory extends Factory
             'gender_preference' => fake()->randomElement(GenderPreference::class)->value,
             'cancellation_policy_id' => null,
             'billing_policy_id' => null,
-            'booking_number' => 'CLN-'.mb_strtoupper(Str::random(6)).'-'.fake()->unique()->randomNumber(4),
             'status' => fake()->randomElement(array_values(array_filter(
                 CleaningBookingStatus::cases(),
                 static fn (CleaningBookingStatus $status): bool => $status !== CleaningBookingStatus::PartiallyCompleted,

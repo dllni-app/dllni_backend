@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Enums\UserModuleType;
-use App\Filament\Resources\CleaningWorkers\Pages\ListCleaningWorkers;
+use App\Filament\Resources\Workers\Pages\ListWorkers;
+use App\Filament\Resources\Workers\WorkerResource;
+use App\Filament\Resources\CleaningWorkers\CleaningWorkerResource;
 use App\Models\CleaningWorkerDeposit;
 use App\Models\User;
 use App\Models\Worker;
@@ -26,6 +28,30 @@ beforeEach(function (): void {
     $this->actingAs($adminUser);
 });
 
+it('uses one worker workspace for typed and legacy workers without a worker-type filter', function (): void {
+    $cleaner = createFinancialFilterWorker();
+    $legacyUser = User::factory()->create(['module_type' => null]);
+    $legacy = Worker::factory()->create(['user_id' => $legacyUser->id]);
+    $otherUser = User::factory()->create(['module_type' => UserModuleType::DeliveryDriver->value]);
+    $other = Worker::factory()->create(['user_id' => $otherUser->id]);
+    $target = WorkerResource::getUrl('index', isAbsolute: false);
+    expect(CleaningWorkerResource::shouldRegisterNavigation())->toBeFalse();
+    $this->get(CleaningWorkerResource::getUrl('index', isAbsolute: false))->assertRedirect($target);
+    $this->get($target)->assertOk();
+    $workspace = Livewire::test(ListWorkers::class)
+        ->resetTableFilters()
+        ->assertCanSeeTableRecords([$cleaner, $legacy, $other]);
+    expect($workspace->instance()->getTable()->getFilters())->not->toHaveKey('module_type')
+        ->and($workspace->instance()->getTable()->getColumns())->not->toHaveKey('user.module_type');
+    Livewire::test(ListWorkers::class)
+        ->resetTableFilters()
+        ->filterTable('financially_blocked', true)
+        ->assertCanSeeTableRecords([$cleaner, $legacy])
+        ->assertCanNotSeeTableRecords([$other]);
+    Livewire::test(ListWorkers::class)->resetTableFilters()->set('activeTab', 'financially_blocked')
+        ->assertCanSeeTableRecords([$cleaner, $legacy])->assertCanNotSeeTableRecords([$other]);
+});
+
 it('filters financially blocked workers independently from administrative suspension', function (): void {
     $blockedWorker = createFinancialFilterWorker();
     createFinancialFilterDeposit($blockedWorker, currentBalance: 100, debtBalance: 75, debtLimit: 50);
@@ -40,7 +66,7 @@ it('filters financially blocked workers independently from administrative suspen
     // per-worker financial model, so the worker is financially blocked.
     $workerWithoutDeposit = createFinancialFilterWorker();
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('financially_blocked', true)
         ->assertCanSeeTableRecords([$blockedWorker, $workerWithoutDeposit])
         ->assertCanNotSeeTableRecords([
@@ -48,7 +74,7 @@ it('filters financially blocked workers independently from administrative suspen
             $suspendedButFinanciallyAvailableWorker,
         ]);
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('financially_blocked', false)
         ->assertCanSeeTableRecords([
             $availableWorker,
@@ -66,12 +92,12 @@ it('filters workers by whether their current debt is greater than zero', functio
 
     $workerWithoutDeposit = createFinancialFilterWorker();
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('has_debt', true)
         ->assertCanSeeTableRecords([$workerWithDebt])
         ->assertCanNotSeeTableRecords([$workerWithoutDebt, $workerWithoutDeposit]);
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('has_debt', false)
         ->assertCanSeeTableRecords([$workerWithoutDebt, $workerWithoutDeposit])
         ->assertCanNotSeeTableRecords([$workerWithDebt]);
@@ -101,17 +127,17 @@ it('filters workers by reserved commissions from active cleaning orders and comb
     createFinancialFilterAssignment($completedBooking, $workerWithCompletedOrderCommission, 250);
     createFinancialFilterAssignment($zeroCommissionBooking, $workerWithZeroReservedCommission, 0);
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('has_reserved_active_commission', true)
         ->assertCanSeeTableRecords([$workerWithReservedCommission])
         ->assertCanNotSeeTableRecords([$workerWithCompletedOrderCommission, $workerWithZeroReservedCommission]);
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('has_reserved_active_commission', false)
         ->assertCanSeeTableRecords([$workerWithCompletedOrderCommission, $workerWithZeroReservedCommission])
         ->assertCanNotSeeTableRecords([$workerWithReservedCommission]);
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('has_debt', true)
         ->filterTable('has_reserved_active_commission', true)
         ->assertCanSeeTableRecords([$workerWithReservedCommission])

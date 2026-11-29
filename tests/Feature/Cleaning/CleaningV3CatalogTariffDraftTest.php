@@ -160,18 +160,18 @@ test('authorized Filament catalog editor exposes the draft tariff and effort rel
     $admin->assignRole(Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
     $this->actingAs($admin);
 
-    $url = App\Filament\Resources\CleaningV3CatalogVersions\CleaningV3CatalogVersionResource::getUrl(
-        'edit', ['record' => $version], isAbsolute: false,
+    $url = App\Filament\Resources\CleaningHomeTypes\CleaningHomeTypeResource::getUrl(
+        'index', ['pricing' => $version->id], isAbsolute: false,
     );
     $this->get($url)->assertOk();
 
     // Filament renders relationship action forms lazily, not in the initial
     // edit-page HTTP response. Exercise the relation manager's actual action.
     Livewire\Livewire::test(
-        App\Filament\Resources\CleaningV3CatalogVersions\RelationManagers\ItemsRelationManager::class,
+        App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor::class,
         [
             'ownerRecord' => $version,
-            'pageClass' => App\Filament\Resources\CleaningV3CatalogVersions\Pages\EditCleaningV3CatalogVersion::class,
+            'pageClass' => App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes::class,
         ],
     )->mountTableAction('create')->assertSee('قواعد السعر والجهد');
 
@@ -214,9 +214,9 @@ test('Filament readiness action reviews actual draft issues without publishing o
     $this->actingAs($admin);
 
     Livewire\Livewire::test(
-        App\Filament\Resources\CleaningV3CatalogVersions\Pages\EditCleaningV3CatalogVersion::class,
-        ['record' => $version->getRouteKey()],
-    )->callAction('reviewDraftReadiness')->assertHasNoErrors();
+        App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor::class,
+        ['ownerRecord' => $version, 'pageClass' => App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes::class],
+    )->callTableAction('reviewDraftReadiness')->assertHasNoErrors();
 
     expect($version->fresh()->status)->toBe('draft')
         ->and($version->fresh()->published_at)->toBeNull()

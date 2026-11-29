@@ -289,13 +289,12 @@ it('charges commission when the customer confirms completion', function (): void
 });
 
 it('excludes workers whose debt exceeds their individual limit from new-order notifications', function (): void {
-    Carbon::setTestNow(Carbon::parse('2026-06-16 12:00:00'));
+    Carbon::setTestNow(Carbon::parse('2026-06-16 12:00:00', 'Asia/Damascus'));
     Notification::fake();
 
     try {
         seedDepositSettings(['trust_minimum_for_dispatch' => 50]);
-        $bookingDate = Carbon::now()->toDateString();
-        $dayKey = mb_strtolower(Carbon::now()->format('l'));
+        $bookingDate = Carbon::now('Asia/Damascus')->toDateString();
 
         $ineligibleUser = User::factory()->create(['email' => 'ineligible-deposit@example.com']);
         $ineligibleWorker = Worker::factory()->create([
@@ -304,11 +303,7 @@ it('excludes workers whose debt exceeds their individual limit from new-order no
             'home_address' => 'Aleppo',
             'home_latitude' => 36.2000,
             'home_longitude' => 37.1500,
-            'default_working_hours' => [
-                $dayKey => ['available' => true, 'data' => [['09:00' => '18:00']]],
-            ],
         ]);
-        $ineligibleWorker->zones()->create(['name' => 'Zone X', 'is_active' => true]);
         seedWorkerDeposit($ineligibleWorker, 0, 0, 1);
 
         $eligibleUser = User::factory()->create(['email' => 'eligible-deposit@example.com']);
@@ -318,11 +313,7 @@ it('excludes workers whose debt exceeds their individual limit from new-order no
             'home_address' => 'Aleppo',
             'home_latitude' => 36.2000,
             'home_longitude' => 37.1500,
-            'default_working_hours' => [
-                $dayKey => ['available' => true, 'data' => [['09:00' => '18:00']]],
-            ],
         ]);
-        $eligibleWorker->zones()->create(['name' => 'Zone Y', 'is_active' => true]);
         seedWorkerDeposit($eligibleWorker, 5000000, 0);
 
         $booking = CleaningBooking::factory()->create([

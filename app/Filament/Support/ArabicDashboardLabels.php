@@ -94,6 +94,7 @@ final class ArabicDashboardLabels
             'admin' => 'مدير',
             'Super Admin' => 'مدير أعلى',
             'Cleaning Ops Manager' => 'مدير عمليات التنظيف',
+            'Cleaning Supervisor' => __('cleaning_admin.supervisors.singular'),
             'Customer Support' => 'دعم العملاء',
             'Onboarding Specialist' => 'مسؤول الانضمام',
             'Accountant' => 'محاسب',

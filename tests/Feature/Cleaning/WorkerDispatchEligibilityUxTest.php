@@ -206,8 +206,8 @@ it('returns a structured business error when an ineligible worker tries to accep
     $booking = CleaningBooking::factory()->create([
         'status' => CleaningBookingStatus::Pending->value,
         'worker_id' => null,
-        'scheduled_date' => now()->toDateString(),
-        'scheduled_time' => now()->addHour()->format('H:i'),
+        'scheduled_date' => now('Asia/Damascus')->addHour()->toDateString(),
+        'scheduled_time' => now('Asia/Damascus')->addHour()->format('H:i'),
         'gender_preference' => 'any',
     ]);
 
@@ -234,8 +234,8 @@ it('blocks new requests and acceptance when the worker allowance limit is zero',
     $booking = CleaningBooking::factory()->create([
         'status' => CleaningBookingStatus::Pending->value,
         'worker_id' => null,
-        'scheduled_date' => now()->toDateString(),
-        'scheduled_time' => now()->addHour()->format('H:i'),
+        'scheduled_date' => now('Asia/Damascus')->addHour()->toDateString(),
+        'scheduled_time' => now('Asia/Damascus')->addHour()->format('H:i'),
         'gender_preference' => 'any',
     ]);
 

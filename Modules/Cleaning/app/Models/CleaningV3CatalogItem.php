@@ -14,7 +14,7 @@ final class CleaningV3CatalogItem extends Model
 {
     use LocksCleaningV3CatalogDraft;
 
-    public const SOURCE_TYPES = ['property', 'room', 'service', 'special_service', 'material', 'event_type', 'equipment'];
+    public const SOURCE_TYPES = ['property', 'room', 'special_service', 'material', 'event_type', 'equipment'];
 
     public const MEASUREMENT_MODES = ['count', 'sqm', 'linear_meter', 'piece', 'hour', 'fixed'];
 
@@ -57,6 +57,29 @@ final class CleaningV3CatalogItem extends Model
             app(CleaningV3CatalogDraftValidator::class)->assertActiveSource(
                 (string) $item->source_type, (int) $item->source_id,
             );
+            $rules = $item->input_rules ?? [];
+            if (array_key_exists('materialSupply', $rules)) {
+                if ($item->source_type !== 'material' || $item->required) {
+                    throw ValidationException::withMessages(['input_rules' => 'Invalid cost-only material item.']);
+                }
+                try {
+                    $rules['materialSupply'] = app(\Modules\Cleaning\Services\CleaningV3MaterialSupply::class)->snapshot((int) $item->source_id);
+                } catch (\DomainException $e) {
+                    throw ValidationException::withMessages(['input_rules' => $e->getMessage()]);
+                }
+            }
+            if (array_key_exists('materialRoomSize', $rules)) {
+                if ($item->source_type !== 'room' || $item->measurement_mode !== 'count'
+                    || ! in_array($rules['materialRoomSize'], ['small', 'medium', 'large', 'very_large'], true)) {
+                    throw ValidationException::withMessages(['input_rules' => 'Invalid material room-size mapping.']);
+                }
+                $rules['materialRoomCode'] = CleaningRoomType::query()->whereKey($item->source_id)->value('code');
+            } else {
+                unset($rules['materialRoomCode']);
+            }
+            if ($rules !== ($item->input_rules ?? [])) {
+                $item->input_rules = $rules;
+            }
         });
         self::deleting(static fn (self $item) => $item->version?->assertEditable());
     }

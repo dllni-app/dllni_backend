@@ -188,6 +188,8 @@ final class SupervisedTeamService
             'v3VisitIds' => array_column($attendance['v3Visits'] ?? [], 'visitId'),
             'v3Visits' => $attendance['v3Visits'] ?? [],
             'bookingNumber' => $booking->booking_number,
+            'bookingReview' => app(CleaningBookingReviewService::class)->bookingReview($booking),
+            ...app(CleaningBookingReviewService::class)->forActor($booking, auth()->user()),
             'serviceType' => (string) $booking->booking_kind,
             'status' => $booking->status?->value ?? (string) $booking->status,
             'teamState' => $state,

@@ -35,12 +35,12 @@ it('seeds all four worker booking kinds and lifecycle states idempotently', func
     $this->seed(WorkerOrderJourneySeeder::class);
 
     $bookings = CleaningBooking::query()
-        ->where('booking_number', 'like', 'CLN-W1-JOURNEY-%')
+        ->where('seed_reference', 'like', 'CLN-W1-JOURNEY-%')
         ->get();
     expect($bookings)->toHaveCount(32);
 
     foreach (['ROOM', 'SPECIAL', 'EVENT', 'HOURLY'] as $type) {
-        $typed = $bookings->filter(fn (CleaningBooking $booking) => str_contains($booking->booking_number, '-'.$type.'-'));
+        $typed = $bookings->filter(fn (CleaningBooking $booking) => str_contains($booking->seed_reference, '-'.$type.'-'));
         expect($typed)->toHaveCount(8);
         foreach ([
             CleaningBookingStatus::Pending,
@@ -70,14 +70,14 @@ it('seeds all four worker booking kinds and lifecycle states idempotently', func
         ->where('customer_response', 'extend_time')
         ->count())->toBe(4);
 
-    $special = $bookings->firstWhere('booking_number', 'CLN-W1-JOURNEY-SPECIAL-WORKER_ASSIGNED');
+    $special = $bookings->firstWhere('seed_reference', 'CLN-W1-JOURNEY-SPECIAL-WORKER_ASSIGNED');
     expect((float) $special->base_price)->toBe(
         (float) DB::table('cleaning_booking_special_services')
             ->where('cleaning_booking_id', $special->id)
             ->value('total_price'),
     );
 
-    $overdue = $bookings->firstWhere('booking_number', 'CLN-W1-JOURNEY-HOURLY-IN_PROGRESS');
+    $overdue = $bookings->firstWhere('seed_reference', 'CLN-W1-JOURNEY-HOURLY-IN_PROGRESS');
     expect($overdue->status)->toBe(CleaningBookingStatus::InProgress)
         ->and($overdue->booking_kind)->toBe('open_time')
         ->and($overdue->work_started_at->lt(now()->subHours(4)))->toBeTrue();
@@ -108,7 +108,7 @@ it('uses the Arabic Rana worker profile when both legacy demo profiles are prese
     ]);
 
     $this->seed(WorkerOrderJourneySeeder::class);
-    $booking = CleaningBooking::query()->where('booking_number', 'CLN-W1-JOURNEY-ROOM-WORKER_ASSIGNED')->firstOrFail();
+    $booking = CleaningBooking::query()->where('seed_reference', 'CLN-W1-JOURNEY-ROOM-WORKER_ASSIGNED')->firstOrFail();
     expect($booking->worker_id)->toBe($rana->id)
         ->and($booking->preferred_worker_id)->toBe($rana->id);
 });

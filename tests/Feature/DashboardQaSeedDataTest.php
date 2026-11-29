@@ -20,8 +20,8 @@ it('seeds deterministic realistic dashboard scenarios without multiplying core r
     $this->seed(DatabaseSeeder::class);
 
     $firstCounts = [
-        'cleaning_qa' => CleaningBooking::query()->where('booking_number', 'like', 'CLN-QA-%')->count(),
-        'event_qa' => EventBooking::query()->where('booking_number', 'like', 'EVT-QA-%')->count(),
+        'cleaning_qa' => CleaningBooking::query()->where('seed_reference', 'like', 'CLN-QA-%')->count(),
+        'event_qa' => EventBooking::query()->where('seed_reference', 'like', 'EVT-QA-%')->count(),
         'delivery_companies' => DeliveryCompany::query()->count(),
         'delivery_orders' => DeliveryOrder::query()->count(),
         'restaurants' => Restaurant::query()->count(),
@@ -86,8 +86,8 @@ it('seeds deterministic realistic dashboard scenarios without multiplying core r
     $this->seed(DatabaseSeeder::class);
 
     $secondCounts = [
-        'cleaning_qa' => CleaningBooking::query()->where('booking_number', 'like', 'CLN-QA-%')->count(),
-        'event_qa' => EventBooking::query()->where('booking_number', 'like', 'EVT-QA-%')->count(),
+        'cleaning_qa' => CleaningBooking::query()->where('seed_reference', 'like', 'CLN-QA-%')->count(),
+        'event_qa' => EventBooking::query()->where('seed_reference', 'like', 'EVT-QA-%')->count(),
         'delivery_companies' => DeliveryCompany::query()->count(),
         'delivery_orders' => DeliveryOrder::query()->count(),
         'restaurants' => Restaurant::query()->count(),
@@ -104,8 +104,8 @@ it('does not seed dashboard demo scenarios in production', function (): void {
 
     $this->seed(DatabaseSeeder::class);
 
-    expect(CleaningBooking::query()->where('booking_number', 'like', 'CLN-QA-%')->count())->toBe(0)
-        ->and(EventBooking::query()->where('booking_number', 'like', 'EVT-QA-%')->count())->toBe(0)
+    expect(CleaningBooking::query()->where('seed_reference', 'like', 'CLN-QA-%')->count())->toBe(0)
+        ->and(EventBooking::query()->where('seed_reference', 'like', 'EVT-QA-%')->count())->toBe(0)
         ->and(DeliveryOrder::query()->count())->toBe(0)
         ->and(Restaurant::query()->count())->toBe(0)
         ->and(SmStore::query()->count())->toBe(0);

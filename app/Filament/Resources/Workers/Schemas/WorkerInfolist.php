@@ -5,143 +5,69 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Workers\Schemas;
 
 use App\Models\Worker;
+use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
+use App\Filament\Resources\Workers\Support\WorkerDashboardHistory as History;
 use BackedEnum;
-use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Schemas\Components\Grid;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Schema;
-use Filament\Support\Icons\Heroicon;
+use Modules\Cleaning\Services\DepositService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
 use Modules\Cleaning\Models\CleaningBooking;
-use Modules\Cleaning\Services\DepositService;
 
 final class WorkerInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        $yesNo = fn ($state): string => $state ? __('cleaning_admin.boolean.yes') : __('cleaning_admin.boolean.no');
+        $profile = \App\Filament\Resources\CleaningWorkers\Schemas\CleaningWorkerInfolist::sections();
 
-        return $schema
-            ->components([
-                Grid::make(12)
-                    ->schema([
-                        Section::make('ملخص العامل')
-                            ->schema([
-                                Grid::make(6)
-                                    ->schema([
-                                        ImageEntry::make('avatar_preview')
-                                            ->label('الصورة')
-                                            ->getStateUsing(fn (Worker $record): ?string => self::workerAvatarUrl($record))
-                                            ->defaultImageUrl(fn (Worker $record): string => self::workerAvatarUrl($record) ?? self::fallbackAvatarUrl($record))
-                                            ->circular()
-                                            ->imageHeight(96),
-                                        Group::make()
-                                            ->schema([
-                                                TextEntry::make('worker_display_name')
-                                                    ->label(__('cleaning_admin.workers.fields.name'))
-                                                    ->state(fn (Worker $record): string => $record->user?->name ?: $record->first_name)
-                                                    ->weight('bold')
-                                                    ->size('lg'),
-                                                TextEntry::make('account_status')
-                                                    ->label('حالة الحساب')
-                                                    ->state(fn (Worker $record): string => self::accountStatusLabel($record))
-                                                    ->badge()
-                                                    ->color(fn (mixed $state): string => self::accountStatusColor($state)),
-                                                TextEntry::make('verification_status')
-                                                    ->label(__('cleaning_admin.workers.fields.is_verified'))
-                                                    ->state(fn (Worker $record): string => $yesNo($record->is_verified))
-                                                    ->badge()
-                                                    ->color(fn (mixed $state): string => self::booleanColor($state)),
-                                                TextEntry::make('featured_status')
-                                                    ->label(__('cleaning_admin.workers.fields.is_featured'))
-                                                    ->state(fn (Worker $record): string => $yesNo($record->is_featured))
-                                                    ->badge()
-                                                    ->color(fn (mixed $state): string => self::booleanColor($state)),
-                                            ])
-                                            ->columns(4)
-                                            ->columnSpan(5),
-                                        TextEntry::make('trust_score_stat')
-                                            ->label(__('cleaning_admin.workers.fields.trust_score'))
-                                            ->state(fn (Worker $record): string => self::formatTrustScore($record))
-                                            ->suffix(' / 100')
-                                            ->icon(Heroicon::OutlinedShieldCheck)
-                                            ->weight('bold'),
-                                        TextEntry::make('total_completed_jobs_stat')
-                                            ->label(__('cleaning_admin.workers.fields.total_completed_jobs'))
-                                            ->state(fn (Worker $record): string => self::formatInteger($record->total_completed_jobs))
-                                            ->icon(Heroicon::OutlinedCheckCircle)
-                                            ->weight('bold'),
-                                        TextEntry::make('average_rating_stat')
-                                            ->label(__('cleaning_admin.workers.fields.average_rating'))
-                                            ->state(fn (Worker $record): string => self::formatDecimal($record->average_rating))
-                                            ->suffix(' / 5')
-                                            ->icon(Heroicon::OutlinedStar)
-                                            ->weight('bold'),
-                                        TextEntry::make('acceptance_rate_stat')
-                                            ->label(__('cleaning_admin.workers.fields.acceptance_rate'))
-                                            ->state(fn (Worker $record): string => self::formatDecimal($record->acceptance_rate))
-                                            ->suffix('%')
-                                            ->icon(Heroicon::OutlinedArrowTrendingUp)
-                                            ->weight('bold'),
-                                        TextEntry::make('cancellation_rate_stat')
-                                            ->label(__('cleaning_admin.workers.fields.cancellation_rate'))
-                                            ->state(fn (Worker $record): string => self::formatDecimal($record->cancellation_rate))
-                                            ->suffix('%')
-                                            ->icon(Heroicon::OutlinedArrowTrendingDown)
-                                            ->weight('bold'),
-                                        TextEntry::make('open_disputes_count_stat')
-                                            ->label(__('cleaning_admin.workers.fields.open_disputes_count'))
-                                            ->state(fn (Worker $record): string => self::formatInteger($record->open_disputes_count))
-                                            ->icon(Heroicon::OutlinedExclamationTriangle)
-                                            ->weight('bold'),
-                                    ]),
-                            ])
-                            ->columnSpanFull(),
-                        Section::make(__('cleaning_admin.workers.sections.account'))
-                            ->schema([
-                                TextEntry::make('user_id')
-                                    ->label(__('cleaning_admin.workers.fields.user'))
-                                    ->placeholder('-'),
-                                TextEntry::make('user.name')
-                                    ->label(__('cleaning_admin.workers.fields.user_name'))
-                                    ->placeholder('-'),
-                                TextEntry::make('user.email')
-                                    ->label('البريد الإلكتروني')
-                                    ->placeholder('-')
-                                    ->copyable(),
-                                TextEntry::make('user.phone')
-                                    ->label(__('cleaning_admin.workers.fields.phone'))
-                                    ->placeholder('-')
-                                    ->copyable(),
-                            ])
-                            ->columns(2)
-                            ->columnSpan(6),
-                        Section::make(__('cleaning_admin.workers.sections.profile'))
-                            ->schema([
-                                TextEntry::make('first_name')
-                                    ->label(__('cleaning_admin.workers.fields.first_name'))
-                                    ->placeholder('-'),
-                                TextEntry::make('gender')
-                                    ->label(__('cleaning_admin.workers.fields.gender'))
-                                    ->formatStateUsing(fn ($state): string => self::formatGender($state))
-                                    ->placeholder('-'),
-                                TextEntry::make('birthday')
-                                    ->label(__('cleaning_admin.workers.fields.birthday'))
-                                    ->date('Y-m-d')
-                                    ->placeholder('-'),
-                                TextEntry::make('bio')
-                                    ->label(__('cleaning_admin.workers.fields.bio'))
-                                    ->placeholder('-')
-                                    ->columnSpanFull(),
-                            ])
-                            ->columns(2)
-                            ->columnSpan(6),
+        return $schema->columns(1)->components([
+            \Filament\Schemas\Components\Tabs::make(__('cleaning_admin.worker_workspace.profile'))
+                ->livewireProperty('workerSection')
+                ->tabs([
+                    'profile' => \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.worker_workspace.profile'))
+                        ->schema([
+                            $profile['summary'],
+                            $profile['statistics'],
+                            Section::make(__('cleaning_admin.workers.sections.profile'))
+                                ->schema([
+                                    TextEntry::make('first_name')
+                                        ->label(__('cleaning_admin.workers.fields.first_name'))
+                                        ->placeholder('-'),
+                                    TextEntry::make('gender')
+                                        ->label(__('cleaning_admin.workers.fields.gender'))
+                                        ->formatStateUsing(fn ($state): string => self::formatGender($state))
+                                        ->placeholder('-'),
+                                    TextEntry::make('birthday')
+                                        ->label(__('cleaning_admin.workers.fields.birthday'))
+                                        ->date('Y-m-d')
+                                        ->placeholder('-'),
+                                    TextEntry::make('bio')
+                                        ->label(__('cleaning_admin.workers.fields.bio'))
+                                        ->placeholder('-')
+                                        ->columnSpanFull(),
+                                ])
+                                ->columns(2)
+                                ->columnSpanFull(),
+
+                        ]),
+                    'history' => \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.worker_workspace.history'))
+                        ->schema([
+                            Section::make(__('cleaning_admin.worker_workspace.history'))
+                                ->description(__('cleaning_admin.worker_workspace.history_note'))
+                                ->schema([self::historyEntry()])->columnSpanFull(),
+                        ])->visible(fn (): bool => CleaningBookingResource::canViewAny()),
+                    'reviews' => \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.worker_workspace.reviews'))
+                        ->schema([$profile['reviews']]),
+                    'finance' => \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.worker_workspace.finance'))
+                        ->schema([
+                            Grid::make(12)->schema([
                         Section::make('ملخص المبالغ')
                             ->schema([
                                 TextEntry::make('gross_revenue')
@@ -205,56 +131,12 @@ final class WorkerInfolist
                             ])
                             ->columns(2)
                             ->columnSpan(6),
-                        Section::make(app()->isLocale('ar') ? 'حالة العامل' : 'Worker status')
-                            ->schema([
-                                TextEntry::make('featured_until')
-                                    ->label(__('cleaning_admin.workers.fields.featured_until'))
-                                    ->dateTime('Y-m-d H:i')
-                                    ->placeholder('-'),
-                                TextEntry::make('suspended_until')
-                                    ->label(__('cleaning_admin.workers.fields.suspended_until'))
-                                    ->dateTime('Y-m-d H:i')
-                                    ->placeholder('-'),
-                            ])
-                            ->columns(2)
-                            ->columnSpan(6),
-                        Section::make(__('cleaning_admin.workers.sections.trust_card'))
-                            ->schema([
-                                TextEntry::make('trust_score')
-                                    ->label(__('cleaning_admin.workers.fields.trust_score'))
-                                    ->suffix(' / 100')
-                                    ->weight('bold'),
-                                RepeatableEntry::make('trustLogs')
-                                    ->label(__('cleaning_admin.workers.fields.trust_log'))
-                                    ->schema([
-                                        TextEntry::make('reason')->label(__('cleaning_admin.workers.fields.reason')),
-                                        TextEntry::make('score_before')->label(__('cleaning_admin.workers.fields.score_before')),
-                                        TextEntry::make('score_after')->label(__('cleaning_admin.workers.fields.score_after')),
-                                        TextEntry::make('score_delta')->label(__('cleaning_admin.workers.fields.score_delta'))->suffix(' points'),
-                                        TextEntry::make('cleaning_booking_id')->label(__('cleaning_admin.workers.fields.booking_id')),
-                                        TextEntry::make('created_at')->label(__('cleaning_admin.workers.fields.date'))->dateTime('Y-m-d H:i'),
-                                    ])
-                                    ->columns(3),
-                            ])
-                            ->columnSpan(6),
-                        Section::make(__('cleaning_admin.workers.sections.preferred_zones'))
-                            ->schema([
-                                RepeatableEntry::make('zones')
-                                    ->label('')
-                                    ->schema([
-                                        TextEntry::make('name')->label(__('cleaning_admin.workers.fields.zone')),
-                                        TextEntry::make('is_active')
-                                            ->label(__('cleaning_admin.workers.fields.is_active'))
-                                            ->formatStateUsing($yesNo)
-                                            ->badge()
-                                            ->color(fn (mixed $state): string => self::booleanColor($state)),
-                                    ])
-                                    ->columns(2),
-                            ])
-                            ->columnSpan(6),
-                    ])
-                    ->columnSpanFull(),
-            ]);
+                            ])->columnSpanFull(),
+                        ]),
+                ])
+                ->extraAttributes(['class' => 'cleaning-booking-task-tabs'])
+                ->columnSpanFull(),
+        ]);
     }
 
     private static function formatGender(mixed $state): string
@@ -268,55 +150,6 @@ final class WorkerInfolist
         return __('cleaning_admin.workers.gender_options.'.$value) ?: $value;
     }
 
-    /**
-     * @return array{completed_jobs_count:int,gross_revenue:float,worker_net_earnings:float,admin_margin_total:float}
-     */
-    private static function financialSummary(Worker $worker): array
-    {
-        static $cache = [];
-
-        if (isset($cache[$worker->id])) {
-            return $cache[$worker->id];
-        }
-
-        $bookings = CleaningBooking::query()
-            ->where(function (Builder $query) use ($worker): void {
-                $query->where('worker_id', $worker->id)
-                    ->orWhereHas('workerAssignments', function (Builder $assignments) use ($worker): void {
-                        $assignments
-                            ->where('worker_id', $worker->id)
-                            ->where('status', CleaningBookingWorkerAssignmentStatus::Accepted->value);
-                    });
-            })
-            ->where('status', CleaningBookingStatus::Completed->value)
-            ->with(['workerAssignments' => function (HasMany $assignments) use ($worker): void {
-                $assignments->where('worker_id', $worker->id);
-            }])
-            ->get();
-
-        $grossRevenue = (float) $bookings->sum(fn (CleaningBooking $booking): float => self::bookingGrossAmount($booking));
-        $adminMarginTotal = (float) $bookings->sum(fn (CleaningBooking $booking): float => self::bookingAdminAmount($booking, $worker->id));
-        $workerNetEarnings = max(0.0, round($grossRevenue - $adminMarginTotal, 2));
-
-        return $cache[$worker->id] = [
-            'completed_jobs_count' => $bookings->count(),
-            'gross_revenue' => round($grossRevenue, 2),
-            'worker_net_earnings' => round($workerNetEarnings, 2),
-            'admin_margin_total' => round($adminMarginTotal, 2),
-        ];
-    }
-
-    /**
-     * @return array{
-     *     current_balance: float,
-     *     deposited_total: float,
-     *     withdrawn_total: float,
-     *     minimum_required: float,
-     *     max_negative_balance: float,
-     *     exceedance_amount: float|null,
-     *     is_eligible_for_dispatch: bool
-     * }
-     */
     private static function depositSummary(Worker $worker): array
     {
         static $cache = [];
@@ -337,6 +170,72 @@ final class WorkerInfolist
             'exceedance_amount' => $payload['exceedanceAmount'],
             'is_eligible_for_dispatch' => $payload['isEligibleForNewRequests'],
         ];
+    }
+
+    private static function historyEntry(): RepeatableEntry
+    {
+        $prefix = 'cleaning_admin.worker_workspace.';
+        $columns = [
+            TableColumn::make(__('cleaning_admin.workers.fields.booking_id')),
+            TableColumn::make(__($prefix.'booking_type')),
+            TableColumn::make(__($prefix.'scheduled')),
+        ];
+        $entries = [
+            TextEntry::make('booking_number')
+                ->formatStateUsing(fn (string $state): string => \Modules\Cleaning\Models\CleaningBooking::displayNumber($state))
+                ->url(fn (TextEntry $component): string => CleaningBookingResource::getUrl('view', ['record' => data_get($component->getContainer()->getConstantState(), 'booking_id')]))
+                ->color('primary')->weight('medium')
+                ->extraAttributes(['dir' => 'ltr']),
+            TextEntry::make('booking_type')
+                ->formatStateUsing(fn (string $state): string => __($prefix.'booking_types.'.$state)),
+            TextEntry::make('scheduled')->extraAttributes(['dir' => 'ltr']),
+        ];
+
+            $columns[] = TableColumn::make(__($prefix.'history_status'));
+            $columns[] = TableColumn::make(__('cleaning_admin.supervisors.singular'));
+            $columns[] = TableColumn::make(__($prefix.'order_rating'));
+            $columns[] = TableColumn::make(__($prefix.'rating_comment'));
+            $entries[] = TextEntry::make('worker_status')
+                ->formatStateUsing(fn (string $state): string => self::historyStatus($state))
+                ->badge()
+                ->color(fn (string $state): string => match ($state) {
+                    'completed' => 'success',
+                    'cancelled', 'rejected', 'withdrawn' => 'danger',
+                    'in_progress' => 'info',
+                    default => 'gray',
+                })
+                ->helperText(function (TextEntry $component) use ($prefix): ?string {
+                    $row = $component->getContainer()->getConstantState();
+
+                    return data_get($row, 'execution_status') !== data_get($row, 'worker_status')
+                        ? __($prefix.'booking_status_short', ['status' => self::historyStatus(data_get($row, 'execution_status'))]) : null;
+                });
+            $entries[] = TextEntry::make('supervisor')->placeholder('—')->wrap();
+            $entries[] = TextEntry::make('review_rating')
+                ->formatStateUsing(fn ($state): string => $state.' / 5')
+                ->extraAttributes(['dir' => 'ltr'])
+                ->icon('heroicon-m-star')->iconColor('warning')->placeholder('—')
+                ->helperText(fn (TextEntry $component): ?string => filled($scope = data_get($component->getContainer()->getConstantState(), 'review_scope'))
+                    ? __($prefix.'rating_scopes.'.$scope) : null);
+            $entries[] = TextEntry::make('review_comment')->placeholder('—')->wrap()
+                ->lineClamp(2)->tooltip(fn (?string $state): ?string => $state);
+
+        return RepeatableEntry::make('worker_history_rows')
+            ->hiddenLabel()
+            ->state(fn (Worker $record): array => History::rows($record))
+            ->placeholder(__($prefix.'no_history'))
+            ->table($columns)
+            ->schema(array_map(fn (TextEntry $entry): TextEntry => $entry->hiddenLabel()->size('sm'), $entries))
+            ->columnSpanFull();
+    }
+
+    private static function historyStatus(?string $state): string
+    {
+        if ($state === null) {
+            return '—';
+        }
+        $key = 'cleaning_admin.worker_workspace.states.'.$state;
+        return trans()->has($key) ? __($key) : str_replace('_', ' ', $state);
     }
 
     private static function formatExceedance(?float $amount): string
@@ -442,6 +341,41 @@ final class WorkerInfolist
     private static function money(mixed $amount): string
     {
         return number_format((float) $amount, 2, '.', ',').' '.config('app.currency', 'SYP');
+    }
+
+    private static function financialSummary(Worker $worker): array
+    {
+        static $cache = [];
+
+        if (isset($cache[$worker->id])) {
+            return $cache[$worker->id];
+        }
+
+        $bookings = CleaningBooking::query()
+            ->where(function (Builder $query) use ($worker): void {
+                $query->where('worker_id', $worker->id)
+                    ->orWhereHas('workerAssignments', function (Builder $assignments) use ($worker): void {
+                        $assignments
+                            ->where('worker_id', $worker->id)
+                            ->where('status', CleaningBookingWorkerAssignmentStatus::Accepted->value);
+                    });
+            })
+            ->where('status', CleaningBookingStatus::Completed->value)
+            ->with(['workerAssignments' => function (HasMany $assignments) use ($worker): void {
+                $assignments->where('worker_id', $worker->id);
+            }])
+            ->get();
+
+        $grossRevenue = (float) $bookings->sum(fn (CleaningBooking $booking): float => self::bookingGrossAmount($booking));
+        $adminMarginTotal = (float) $bookings->sum(fn (CleaningBooking $booking): float => self::bookingAdminAmount($booking, $worker->id));
+        $workerNetEarnings = max(0.0, round($grossRevenue - $adminMarginTotal, 2));
+
+        return $cache[$worker->id] = [
+            'completed_jobs_count' => $bookings->count(),
+            'gross_revenue' => round($grossRevenue, 2),
+            'worker_net_earnings' => round($workerNetEarnings, 2),
+            'admin_margin_total' => round($adminMarginTotal, 2),
+        ];
     }
 
     private static function bookingAdminAmount(CleaningBooking $booking, int $workerId): float

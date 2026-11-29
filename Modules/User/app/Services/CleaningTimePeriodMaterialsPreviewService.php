@@ -63,7 +63,7 @@ final class CleaningTimePeriodMaterialsPreviewService
                 'room_size_breakdown' => [$room['roomType'] => [$room['size'] => 1]],
             ];
             $estimate = $this->estimator->price(
-                'apartment', $details, null, null, null, null, false, [], 1
+                'apartment', $details, null, null, requestMaterials: false, workerCount: 1,
             );
             $line = $estimate['roomPricingLines'][0] ?? null;
             if (is_array($line) && (int) ($line['totalMinutes'] ?? 0) > 0) {

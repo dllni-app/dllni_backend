@@ -29,9 +29,9 @@ final class CleaningEquipmentHandoverService
 
         return DB::transaction(function () use ($booking, $equipment, $admin, $note): CleaningEquipmentReservation {
             $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
-            if ($booking->isV2OperationalGroup()) {
+            if ($booking->contract_version === 'v3' || $booking->isV2OperationalGroup()) {
                 throw ValidationException::withMessages([
-                    'booking' => 'Visit-scoped equipment checkout is required for V2 group bookings.',
+                    'booking' => 'Use the existing visit-scoped equipment reservation.',
                 ]);
             }
             $asset = CleaningSpecialServiceEquipment::query()->whereKey($equipment->id)->lockForUpdate()->firstOrFail();
@@ -84,17 +84,41 @@ final class CleaningEquipmentHandoverService
         }, 3);
     }
 
-    public function handover(CleaningEquipmentReservation $reservation, User $admin, string $note): CleaningEquipmentReservation
+    public function handover(CleaningEquipmentReservation $reservation, User $admin, string $note, ?int $recipientWorkerId = null): CleaningEquipmentReservation
     {
         $this->adminOperations->assertOperator($admin);
 
-        return DB::transaction(function () use ($reservation, $admin, $note): CleaningEquipmentReservation {
+        return DB::transaction(function () use ($reservation, $admin, $note, $recipientWorkerId): CleaningEquipmentReservation {
+            $booking = $reservation->cleaning_booking_id === null ? null
+                : CleaningBooking::query()->whereKey($reservation->cleaning_booking_id)->lockForUpdate()->firstOrFail();
+            $visit = $booking?->contract_version === 'v3'
+                ? $booking->sessions()->whereKey($reservation->cleaning_booking_session_id)->lockForUpdate()->firstOrFail()
+                : null;
             $locked = CleaningEquipmentReservation::query()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
             if ($locked->status === 'handed_over' || $locked->status === 'acknowledged') {
                 return $locked;
             }
             if ($locked->status !== 'reserved') {
                 throw ValidationException::withMessages(['equipment' => ['Only reserved equipment can be handed over.']]);
+            }
+            if ($visit !== null) {
+                if ($visit->isTerminal() || ! app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visit)) {
+                    throw ValidationException::withMessages(['equipment' => ['The visit is not open for equipment handover.']]);
+                }
+                if ($visit->supervision_mode === \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR) {
+                    $locked->supervisor_user_id = app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($booking);
+                    $locked->worker_id = null;
+                } else {
+                    $workers = $visit->workerAssignments()->whereNull('released_at')
+                        ->whereIn('status', \Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus::acceptedValues())
+                        ->pluck('worker_id')->map(fn ($id): int => (int) $id)->unique()->values();
+                    $recipient = $recipientWorkerId ?? ($workers->count() === 1 ? $workers->first() : null);
+                    if ($recipient === null || ! $workers->containsStrict($recipient)) {
+                        throw ValidationException::withMessages(['recipientWorkerId' => ['Select an assigned worker for this visit.']]);
+                    }
+                    $locked->worker_id = $recipient;
+                    $locked->supervisor_user_id = null;
+                }
             }
             if ($locked->worker_id === null && $locked->supervisor_user_id === null) {
                 throw ValidationException::withMessages(['worker' => ['A worker or supervisor must be assigned before equipment handover.']]);

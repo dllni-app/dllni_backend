@@ -105,10 +105,6 @@ try {
         'is_active' => true,
     ]);
 
-    $worker->zones()->createMany([
-        ['neighborhood_id' => $damascusNeighborhood->id, 'name' => $damascusNeighborhood->name_ar, 'is_active' => true],
-        ['neighborhood_id' => $homsNeighborhood->id, 'name' => $homsNeighborhood->name_ar, 'is_active' => true],
-    ]);
 
     $wrongRole = User::factory()->create([
         'name' => 'PW Wrong Role '.$runSuffix,

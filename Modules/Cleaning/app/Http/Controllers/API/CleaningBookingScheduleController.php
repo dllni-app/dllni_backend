@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Services\CleaningBookingCustomerScheduleService;
+use Modules\Cleaning\Services\CleaningBookingReviewService;
 use Modules\Cleaning\Services\CleaningBookingWorkerScheduleService;
 use Modules\Cleaning\Services\CleaningBookingWorkerSessionVisibilityService;
 use Modules\User\Services\EventAssistanceReviewService;
@@ -80,6 +81,7 @@ final class CleaningBookingScheduleController
                 'status' => $cleaning_booking->status?->value ?? (string) $cleaning_booking->status,
                 'hasReview' => $hasReview,
                 'canReview' => $canReview,
+                ...app(CleaningBookingReviewService::class)->forActor($cleaning_booking, $user),
                 'schedule' => $schedule,
                 ...($daily !== null ? ['dailyBooking' => $daily] : []),
                 ...$requirements,

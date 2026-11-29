@@ -24,7 +24,7 @@ final class WorkerController
     public function index(WorkerFilterRequest $request): AnonymousResourceCollection
     {
         $workers = Worker::getQuery()
-            ->with(['user', 'media', 'zones.neighborhood'])
+            ->with(['user', 'media'])
             ->paginate($request->get('perPage', 10));
 
         return WorkerResource::collection($workers);
@@ -42,14 +42,14 @@ final class WorkerController
         }
 
         return WorkerResource::make(
-            $worker->load(['user', 'zones.neighborhood', 'trustLogs', 'media'])
+            $worker->load(['user', 'trustLogs', 'media'])
         );
     }
 
     public function show(Worker $worker): WorkerResource
     {
         $worker->load([
-            'user', 'zones.neighborhood', 'trustLogs', 'media',
+            'user', 'trustLogs', 'media',
         ]);
 
         return WorkerResource::make($worker);
@@ -67,7 +67,7 @@ final class WorkerController
         }
 
         return WorkerResource::make(
-            $updated->load(['user', 'zones.neighborhood', 'trustLogs', 'media'])
+            $updated->load(['user', 'trustLogs', 'media'])
         );
     }
 

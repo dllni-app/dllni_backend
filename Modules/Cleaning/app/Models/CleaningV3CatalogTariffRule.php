@@ -43,6 +43,21 @@ final class CleaningV3CatalogTariffRule extends Model
                 ]);
             }
             $item->version->assertEditable();
+            if (app(\Modules\Cleaning\Services\CleaningV3MaterialSupply::class)->isCostOnly($item)) {
+                throw ValidationException::withMessages(['tariff' => 'Cost-only materials do not have workload tariffs.']);
+            }
+
+            // A material tariff is a draft snapshot of the type's single
+            // authoritative price, not an independently editable price.
+            if ($item->source_type === 'material') {
+                $price = CleaningMaterialType::query()->with('unit')->find($item->source_id)?->catalogUnitPrice();
+                if ($price === null) {
+                    throw ValidationException::withMessages([
+                        'unit_price' => 'حدد سعراً موجباً ووحدة مفعلة لنوع المادة في كتالوج المواد.',
+                    ]);
+                }
+                $rule->unit_price = $price;
+            }
 
             // Read raw input before Laravel's decimal:2 casting can round an
             // invalid three-decimal financial input into a valid-looking one.

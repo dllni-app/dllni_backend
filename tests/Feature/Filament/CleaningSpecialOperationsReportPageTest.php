@@ -22,6 +22,6 @@ it('exposes the specialized operational report only to authorized dashboard view
     $this->get(CleaningSpecialOperationsReport::getUrl(panel: 'admin'))
         ->assertOk()
         ->assertSee('تقرير تشغيل الخدمات الخاصة')
-        ->assertSee('عدالة فرص المتخصصين')
+        ->assertSee('توزيع فرص العمال في الخدمات الإضافية')
         ->assertSee('استخدام المعدات وحالات الصيانة');
 });

@@ -29,6 +29,10 @@ final class CleaningBookingSessionInteractionService
     ): WorkerCustomerRating {
         $this->assertCustomerSession($booking, $session, $customerId);
 
+        if (app(CleaningBookingReviewService::class)->isGroup($booking)) {
+            throw ValidationException::withMessages(['rating' => ['Review the completed group booking instead.']]);
+        }
+
         if ($this->sessionStatus($session) !== CleaningBookingSessionStatus::Completed) {
             throw ValidationException::withMessages([
                 'status' => ['A session can only be reviewed after customer-confirmed completion.'],

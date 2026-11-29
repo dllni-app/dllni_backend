@@ -51,11 +51,6 @@ it('notifies and broadcasts new cleaning bookings to eligible workers', function
             ],
         ],
     ]);
-    $worker->zones()->create([
-        'neighborhood_id' => $neighborhood->id,
-        'name' => (string) $neighborhood->name_ar,
-        'is_active' => true,
-    ]);
 
     CleaningWorkerDeposit::query()->create([
         'worker_id' => $worker->id,
@@ -128,11 +123,6 @@ it('dispatches a preferred worker booking outside their zones when covered by an
                 ],
             ],
         ],
-    ]);
-    $worker->zones()->create([
-        'neighborhood_id' => $coveredNeighborhood->id,
-        'name' => (string) $coveredNeighborhood->name_ar,
-        'is_active' => true,
     ]);
 
     CleaningWorkerDeposit::query()->create([
@@ -323,11 +313,6 @@ it('dispatches hourly worker bookings regardless of former work-type settings', 
                     'data' => [['14:00' => '18:00']],
                 ],
             ],
-        ]);
-        $worker->zones()->create([
-            'neighborhood_id' => $neighborhood->id,
-            'name' => (string) $neighborhood->name_ar,
-            'is_active' => true,
         ]);
         CleaningWorkerDeposit::query()->create([
             'worker_id' => $worker->id,

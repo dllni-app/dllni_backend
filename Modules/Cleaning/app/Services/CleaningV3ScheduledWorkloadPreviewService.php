@@ -27,8 +27,10 @@ final class CleaningV3ScheduledWorkloadPreviewService
         mixed $scopes,
         mixed $propertyKey,
         array $appointments,
+        mixed $materialSelection = null,
     ): array {
         $prepared = $this->workload->prepareForm($catalog, $digest, $answers, $mode, $scopes, $propertyKey);
+        $materialRequirements = app(CleaningV3MaterialSupply::class)->select($prepared['materialsPreview'] ?? null, $materialSelection);
         $tasks = $prepared['tasks'];
         $equipment = app(CleaningV3EquipmentPreviewService::class)->scheduled($prepared['equipmentRequests'], $appointments);
         $labels = $catalog->items->pluck('label_ar', 'item_key');
@@ -38,6 +40,9 @@ final class CleaningV3ScheduledWorkloadPreviewService
         $visits = [];
         $total = '0.00';
         foreach ($appointments as $appointment) {
+            if ($materialRequirements !== null && $materialRequirements['lines'] !== [] && count($appointment['visits']) !== 1) {
+                throw new \DomainException('V3_DAILY_APPOINTMENT_REVIEW_REQUIRED');
+            }
             $shape = json_encode(array_map(static fn (array $visit) => [
                 $visit['requiredWorkers'], $visit['durationMinutes'],
             ], $appointment['visits']), JSON_THROW_ON_ERROR);
@@ -90,6 +95,7 @@ final class CleaningV3ScheduledWorkloadPreviewService
                         'effortMinutes' => $result['totalEffortMinutes'],
                         'estimatedBaseAmountSyp' => $amount,
                         'taskGroups' => array_values($groups),
+                        ...($materialRequirements === null ? [] : ['materialRequirements' => $materialRequirements]),
                     ];
                 }
                 if (bccomp($appointmentAmount, $prepared['estimatedBaseAmountSyp'], 2) !== 0) {
@@ -112,6 +118,7 @@ final class CleaningV3ScheduledWorkloadPreviewService
             'formFingerprint' => $prepared['formFingerprint'],
             'totalEstimatedBaseAmountSyp' => $total,
             'equipmentPreview' => $equipment,
+            ...($materialRequirements === null ? [] : ['materialsPreview' => $prepared['materialsPreview'], 'materialRequirements' => $materialRequirements]),
             'visits' => $visits,
         ];
     }

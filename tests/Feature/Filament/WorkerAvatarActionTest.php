@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\UserModuleType;
-use App\Filament\Resources\CleaningWorkers\Pages\EditCleaningWorker;
+use App\Filament\Resources\CleaningWorkers\CleaningWorkerResource;
+use App\Filament\Resources\Workers\WorkerResource;
 use App\Filament\Resources\Workers\Pages\EditWorker;
 use App\Models\User;
 use App\Models\Worker;
@@ -40,7 +41,9 @@ it('replaces the worker avatar from the cleaning worker edit page', function ():
         ->addMedia(UploadedFile::fake()->image('old-worker.jpg'))
         ->toMediaCollection('avatar');
 
-    Livewire::test(EditCleaningWorker::class, ['record' => $worker->getRouteKey()])
+    $this->get(CleaningWorkerResource::getUrl('edit', ['record' => $worker], isAbsolute: false))
+        ->assertRedirect(WorkerResource::getUrl('edit', ['record' => $worker], isAbsolute: false));
+    Livewire::test(EditWorker::class, ['record' => $worker->getRouteKey()])
         ->assertActionExists('changeAvatar')
         ->callAction('changeAvatar', data: [
             'avatar' => UploadedFile::fake()->image('new-worker.jpg'),

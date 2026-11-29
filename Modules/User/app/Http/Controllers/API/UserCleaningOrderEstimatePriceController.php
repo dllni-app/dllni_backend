@@ -57,7 +57,6 @@ final class UserCleaningOrderEstimatePriceController
             $estimation = $service->estimate(
                 (string) $validated['propertyType'],
                 (array) $validated['propertyDetails'],
-                isset($validated['serviceIds']) ? (array) $validated['serviceIds'] : null,
             );
             $singleVisitEstimatedHours = (float) $estimation['estimatedHours'];
 
@@ -142,7 +141,6 @@ final class UserCleaningOrderEstimatePriceController
                         $addressLatitude,
                         $addressLongitude,
                         $assignmentMode === 'preferred_worker' ? ($validated['preferredWorkerId'] ?? null) : null,
-                        isset($validated['serviceIds']) ? (array) $validated['serviceIds'] : null,
                         (bool) ($validated['requestMaterials'] ?? false),
                         is_array($validated['specialServices'] ?? null) ? $validated['specialServices'] : [],
                         $requestedWorkers,

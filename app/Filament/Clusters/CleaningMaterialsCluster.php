@@ -19,6 +19,8 @@ final class CleaningMaterialsCluster extends Cluster
 
     protected static ?SubNavigationPosition $subNavigationPosition = SubNavigationPosition::Top;
 
+    protected static ?string $clusterBreadcrumb = 'مواد ومعدات التنظيف';
+
     public static function getNavigationGroup(): ?string
     {
         return \App\Filament\Support\AdminNavigationGroup::cleaning();

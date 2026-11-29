@@ -79,9 +79,9 @@ test('only authorized draft administrators can run the nonpublishing Filament ma
     $this->actingAs($admin);
 
     Livewire\Livewire::test(
-        App\Filament\Resources\CleaningV3CatalogVersions\Pages\EditCleaningV3CatalogVersion::class,
-        ['record' => $version->getRouteKey()],
-    )->callAction('reviewDraftManifest')->assertHasNoErrors();
+        App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor::class,
+        ['ownerRecord' => $version, 'pageClass' => App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes::class],
+    )->callTableAction('reviewDraftManifest')->assertHasNoErrors();
 
     expect($version->fresh()->status)->toBe('draft')
         ->and($version->fresh()->published_at)->toBeNull()

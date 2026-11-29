@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CleaningWorkers\Schemas;
 
 use App\Enums\WorkerCustomerRatingType;
+use App\Filament\Resources\Workers\Pages\ViewWorker;
+use Filament\Actions\Action;
+use App\Filament\Resources\Workers\Support\WorkerDashboardData as Data;
+use App\Filament\Resources\Workers\Support\WorkerDashboardHistory as History;
+use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
+use App\Filament\Resources\Disputes\DisputeResource;
 use App\Models\Worker;
 use App\Models\WorkerCustomerRating;
-use App\Models\WorkerZone;
 use BackedEnum;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
@@ -24,167 +28,187 @@ final class CleaningWorkerInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        return $schema->components([
-            Grid::make(12)
+        return $schema->columns(1)->components(self::sections());
+    }
+
+    /** The shared operational profile, excluding administrative finance. */
+    public static function sections(): array
+    {
+        return [
+            'summary' => Section::make('ملخص العامل')
+                ->description('البيانات الأساسية وحالة حساب العامل في تطبيق التنظيف.')
                 ->schema([
-                    Section::make('ملخص العامل')
-                        ->description('البيانات الأساسية وحالة حساب العامل في تطبيق التنظيف.')
+                    Grid::make(4)
                         ->schema([
-                            Grid::make(4)
+                            ImageEntry::make('avatar_preview')
+                                ->label('الصورة')
+                                ->getStateUsing(fn (Worker $record): ?string => self::workerAvatarUrl($record))
+                                ->defaultImageUrl(fn (Worker $record): string => self::fallbackAvatarUrl($record))
+                                ->circular()
+                                ->imageHeight(96),
+                            Group::make()
                                 ->schema([
-                                    ImageEntry::make('avatar_preview')
-                                        ->label('الصورة')
-                                        ->getStateUsing(fn (Worker $record): ?string => self::workerAvatarUrl($record))
-                                        ->defaultImageUrl(fn (Worker $record): string => self::fallbackAvatarUrl($record))
-                                        ->circular()
-                                        ->imageHeight(96),
-                                    Group::make()
-                                        ->schema([
-                                            TextEntry::make('worker_display_name')
-                                                ->label('الاسم')
-                                                ->state(fn (Worker $record): string => $record->user?->name ?: $record->first_name ?: '-')
-                                                ->weight('bold')
-                                                ->size('lg'),
-                                            TextEntry::make('account_status')
-                                                ->label('حالة الحساب')
-                                                ->state(fn (Worker $record): string => self::accountStatusLabel($record))
-                                                ->badge()
-                                                ->color(fn (mixed $state): string => self::accountStatusColor($state)),
-                                            TextEntry::make('user.phone')
-                                                ->label('رقم الهاتف')
-                                                ->placeholder('-')
-                                                ->copyable(),
-                                            TextEntry::make('user.email')
-                                                ->label('البريد الإلكتروني')
-                                                ->placeholder('-')
-                                                ->copyable(),
-                                        ])
-                                        ->columns(3)
-                                        ->columnSpan(3),
-                                ]),
-                        ])
-                        ->columnSpanFull(),
-
-                    Section::make('إحصائيات')
-                        ->description('نفس مؤشرات الأداء المعروضة للعامل داخل cleaning_owner_app.')
-                        ->schema([
-                            TextEntry::make('statistics_total_completed_jobs')
-                                ->label('الطلبات المكتملة')
-                                ->state(fn (Worker $record): string => self::formatInteger($record->total_completed_jobs))
-                                ->icon(Heroicon::OutlinedCheckCircle)
-                                ->weight('bold'),
-                            TextEntry::make('statistics_average_rating')
-                                ->label('متوسط التقييم')
-                                ->state(fn (Worker $record): string => self::formatStars(self::reviewsSummary($record)['average']))
-                                ->icon(Heroicon::OutlinedStar)
-                                ->weight('bold'),
-                            TextEntry::make('statistics_trust_score')
-                                ->label('درجة الثقة')
-                                ->state(fn (Worker $record): string => self::formatInteger($record->trust_score))
-                                ->suffix(' / 100')
-                                ->icon(Heroicon::OutlinedShieldCheck)
-                                ->weight('bold'),
-                            TextEntry::make('statistics_acceptance_rate')
-                                ->label('نسبة قبول الطلبات')
-                                ->state(fn (Worker $record): string => self::formatDecimal($record->acceptance_rate))
-                                ->suffix('%')
-                                ->icon(Heroicon::OutlinedArrowTrendingUp)
-                                ->weight('bold'),
-                            TextEntry::make('statistics_cancellation_rate')
-                                ->label('نسبة إلغاء الطلبات')
-                                ->state(fn (Worker $record): string => self::formatDecimal($record->cancellation_rate))
-                                ->suffix('%')
-                                ->icon(Heroicon::OutlinedArrowTrendingDown)
-                                ->weight('bold'),
-                            TextEntry::make('statistics_open_disputes_count')
-                                ->label('النزاعات المفتوحة')
-                                ->state(fn (Worker $record): string => self::formatInteger($record->open_disputes_count))
-                                ->icon(Heroicon::OutlinedExclamationTriangle)
-                                ->weight('bold'),
-                        ])
-                        ->columns(3)
-                        ->columnSpanFull(),
-
-                    Section::make('التقييمات والتعليقات')
-                        ->description('يعرض ملخص التقييمات، ومن قام بالتقييم، وقيمة التقييم، والتعليق المرتبط به.')
-                        ->schema([
-                            TextEntry::make('reviews_average')
-                                ->label('متوسط التقييم')
-                                ->state(fn (Worker $record): string => self::formatStars(self::reviewsSummary($record)['average']))
-                                ->icon(Heroicon::OutlinedStar)
-                                ->weight('bold'),
-                            TextEntry::make('reviews_total')
-                                ->label('إجمالي التقييمات')
-                                ->state(fn (Worker $record): string => self::formatInteger(self::reviewsSummary($record)['total']))
-                                ->icon(Heroicon::OutlinedChatBubbleLeftRight)
-                                ->weight('bold'),
-                            TextEntry::make('reviews_distribution')
-                                ->label('توزيع التقييمات')
-                                ->state(fn (Worker $record): array => self::ratingDistribution($record))
-                                ->listWithLineBreaks()
-                                ->placeholder('لا توجد تقييمات بعد.'),
-                            TextEntry::make('reviews_empty_state')
-                                ->hiddenLabel()
-                                ->state('لا توجد تقييمات من العملاء حتى الآن.')
-                                ->visible(fn (Worker $record): bool => self::customerReviews($record)->isEmpty())
-                                ->color('gray')
-                                ->columnSpanFull(),
-                            RepeatableEntry::make('customer_reviews')
-                                ->label('تفاصيل التقييمات')
-                                ->getStateUsing(fn (Worker $record): array => self::reviewEntries($record))
-                                ->visible(fn (Worker $record): bool => self::customerReviews($record)->isNotEmpty())
-                                ->schema([
-                                    TextEntry::make('customer_name')
-                                        ->label('من قام بالتقييم')
-                                        ->weight('bold'),
-                                    TextEntry::make('customer_phone')
-                                        ->label('رقم العميل')
+                                    TextEntry::make('worker_display_name')
+                                        ->label('الاسم')
+                                        ->state(fn (Worker $record): string => $record->user?->name ?: $record->first_name ?: '-')
+                                        ->weight('bold')
+                                        ->size('lg'),
+                                    TextEntry::make('account_status')
+                                        ->label('حالة الحساب')
+                                        ->state(fn (Worker $record): string => Data::accountStatus($record))
+                                        ->formatStateUsing(fn (string $state): string => __('cleaning_admin.worker_workspace.account.'.$state))
+                                        ->badge()
+                                        ->color(fn (mixed $state): string => $state === 'active' ? 'success' : 'gray'),
+                                    TextEntry::make('id')->label(__('cleaning_admin.workers.fields.id')),
+                                    TextEntry::make('work_services')
+                                        ->label(__('cleaning_admin.worker_workspace.services'))
+                                        ->state(fn (Worker $record): array => Data::services($record))->badge()
+                                        ->helperText(fn (Worker $record): ?string => $record->preferred_work_types === null ? __('cleaning_admin.worker_workspace.default_services') : null),
+                                    TextEntry::make('request_readiness')
+                                        ->label(__('cleaning_admin.worker_workspace.dispatch'))
+                                        ->state(fn (Worker $record): string => Data::dispatchReason($record))
+                                        ->formatStateUsing(fn (string $state): string => __('cleaning_admin.worker_workspace.reasons.'.$state))
+                                        ->helperText(__('cleaning_admin.worker_workspace.dispatch_note'))
+                                        ->badge()->color(fn (string $state): string => $state === 'eligible' ? 'success' : 'warning'),
+                                    TextEntry::make('user.phone')
+                                        ->label('رقم الهاتف')
                                         ->placeholder('-')
                                         ->copyable(),
-                                    TextEntry::make('rating')
-                                        ->label('التقييم')
-                                        ->formatStateUsing(fn (mixed $state): string => self::formatStars((float) $state))
-                                        ->badge()
-                                        ->color(fn (mixed $state): string => self::ratingColor($state)),
-                                    TextEntry::make('rating_type')
-                                        ->label('نوع التقييم')
-                                        ->badge()
-                                        ->color('info'),
-                                    TextEntry::make('booking_reference')
-                                        ->label('الطلب'),
-                                    TextEntry::make('created_at')
-                                        ->label('تاريخ التقييم'),
-                                    TextEntry::make('comment')
-                                        ->label('بماذا قيّم العامل؟')
-                                        ->placeholder('لم يكتب العميل تعليقاً.')
-                                        ->columnSpanFull(),
+                                    TextEntry::make('user.email')
+                                        ->label('البريد الإلكتروني')
+                                        ->placeholder('-')
+                                        ->copyable(),
                                 ])
                                 ->columns(3)
+                                ->columnSpan(3),
+                        ]),
+                ])
+                ->columnSpanFull(),
+            'statistics' => Section::make('إحصائيات')
+                ->schema([
+                    TextEntry::make('completed_work_records')
+                        ->label(__('cleaning_admin.worker_workspace.completed_records'))
+                        ->state(fn (Worker $record): int => History::completedCount($record))
+                        ->visible(fn (): bool => CleaningBookingResource::canViewAny())->weight('bold'),
+                    TextEntry::make('statistics_average_rating')
+                        ->label('متوسط التقييم')
+                        ->state(fn (Worker $record): string => self::ratingLabel($record))
+                        ->icon(Heroicon::OutlinedStar)
+                        ->weight('bold'),
+                    TextEntry::make('statistics_trust_score')
+                        ->label('درجة الثقة')
+                        ->state(fn (Worker $record): string => self::formatInteger($record->trust_score))
+                        ->suffix(__('cleaning_admin.worker_workspace.points'))
+                        ->icon(Heroicon::OutlinedShieldCheck)
+                        ->weight('bold'),
+                    TextEntry::make('statistics_reviews_count')
+                        ->label(__('cleaning_admin.worker_workspace.customer_rating_count'))
+                        ->state(fn (Worker $record): int => Data::ratingCount($record)),
+                    TextEntry::make('historical_recorded_rating')
+                        ->label(__('cleaning_admin.worker_workspace.legacy_average'))
+                        ->state(fn (Worker $record): ?string => $record->average_rating === null ? null : number_format((float) $record->average_rating, 1))
+                        ->visible(fn (Worker $record): bool => Data::ratingCount($record) === 0 && (float) $record->average_rating > 0),
+                    TextEntry::make('statistics_acceptance_rate')
+                        ->label('نسبة قبول الطلبات')
+                        ->label(__('cleaning_admin.worker_workspace.recorded_acceptance_rate'))
+                        ->state(fn (Worker $record): ?float => self::performance($record)['acceptance_rate'])
+                        ->formatStateUsing(fn ($state): string => number_format((float) $state, 1).'%')
+                        ->helperText(fn (Worker $record): string => __('cleaning_admin.worker_workspace.accepted_rejected', self::performance($record)))
+                        ->placeholder('—')
+                        ->visible(fn (): bool => CleaningBookingResource::canViewAny())
+                        ->icon(Heroicon::OutlinedArrowTrendingUp)
+                        ->weight('bold'),
+                    TextEntry::make('statistics_cancellation_rate')
+                        ->label('نسبة إلغاء الطلبات')
+                        ->label(__('cleaning_admin.worker_workspace.accepted_cancellation_rate'))
+                        ->state(fn (Worker $record): ?float => self::performance($record)['cancellation_rate'])
+                        ->formatStateUsing(fn ($state): string => number_format((float) $state, 1).'%')
+                        ->helperText(fn (Worker $record): string => __('cleaning_admin.worker_workspace.cancelled_accepted', self::performance($record)))
+                        ->placeholder('—')
+                        ->visible(fn (): bool => CleaningBookingResource::canViewAny())
+                        ->icon(Heroicon::OutlinedArrowTrendingDown)
+                        ->weight('bold'),
+                    TextEntry::make('statistics_open_disputes_count')
+                        ->label('النزاعات المفتوحة')
+                        ->label(__('cleaning_admin.worker_workspace.related_open_disputes'))
+                        ->state(fn (Worker $record): ?int => self::performance($record)['open_disputes'])
+                        ->visible(fn (): bool => CleaningBookingResource::canViewAny() && DisputeResource::canViewAny())
+                        ->icon(Heroicon::OutlinedExclamationTriangle)
+                        ->weight('bold'),
+                ])
+                ->columns(3)
+                ->columnSpanFull(),
+            'reviews' => Section::make('التقييمات والتعليقات')
+                ->headerActions([
+                    Action::make('customerToWorkerRatings')
+                        ->label(__('cleaning_admin.worker_workspace.customer_to_worker'))
+                        ->visible(fn ($livewire): bool => $livewire instanceof ViewWorker)
+                        ->color(fn ($livewire): string => self::direction($livewire) === 'customer_to_worker' ? 'primary' : 'gray')
+                        ->action(fn ($livewire) => $livewire->selectRatingDirection('customer_to_worker')),
+                    Action::make('workerToCustomerRatings')
+                        ->label(__('cleaning_admin.worker_workspace.worker_to_customer'))
+                        ->visible(fn ($livewire): bool => $livewire instanceof ViewWorker)
+                        ->color(fn ($livewire): string => self::direction($livewire) === 'worker_to_customer' ? 'primary' : 'gray')
+                        ->action(fn ($livewire) => $livewire->selectRatingDirection('worker_to_customer')),
+                ])
+                ->schema([
+                    TextEntry::make('reviews_average')
+                        ->label('متوسط التقييم')
+                        ->state(fn (Worker $record): string => self::ratingLabel($record))
+                        ->icon(Heroicon::OutlinedStar)
+                        ->weight('bold'),
+                    TextEntry::make('reviews_total')
+                        ->label('إجمالي التقييمات')
+                        ->state(fn (Worker $record): string => self::formatInteger(Data::ratingCount($record)))
+                        ->icon(Heroicon::OutlinedChatBubbleLeftRight)
+                        ->weight('bold'),
+                    TextEntry::make('reviews_distribution')
+                        ->label('توزيع التقييمات')
+                        ->state(fn (Worker $record): array => self::ratingDistribution($record))
+                        ->listWithLineBreaks()
+                        ->placeholder('لا توجد تقييمات بعد.'),
+                    TextEntry::make('reviews_empty_state')
+                        ->hiddenLabel()
+                        ->state(__('cleaning_admin.worker_workspace.no_ratings'))
+                        ->visible(fn (Worker $record, $livewire): bool => self::directReviews($record, self::direction($livewire))->isEmpty())
+                        ->color('gray')
+                        ->columnSpanFull(),
+                    RepeatableEntry::make('customer_reviews')
+                        ->label('تفاصيل التقييمات')
+                        ->getStateUsing(fn (Worker $record, $livewire): array => self::reviewEntries($record, self::direction($livewire)))
+                        ->visible(fn (Worker $record, $livewire): bool => self::directReviews($record, self::direction($livewire))->isNotEmpty())
+                        ->schema([
+                            TextEntry::make('customer_name')
+                                ->label(__('cleaning_admin.booking_workspace.customer'))
+                                ->weight('bold'),
+                            TextEntry::make('customer_phone')
+                                ->label('رقم العميل')
+                                ->placeholder('-')
+                                ->copyable(),
+                            TextEntry::make('rating')
+                                ->label('التقييم')
+                                ->formatStateUsing(fn (mixed $state): string => self::formatStars((float) $state))
+                                ->badge()
+                                ->color(fn (mixed $state): string => self::ratingColor($state)),
+                            TextEntry::make('rating_type')
+                                ->label('نوع التقييم')
+                                ->badge()
+                                ->color('info'),
+                            TextEntry::make('booking_reference')
+                                ->label('الطلب'),
+                            TextEntry::make('created_at')
+                                ->label('تاريخ التقييم'),
+                            TextEntry::make('comment')
+                                ->label('بماذا قيّم العامل؟')
+                                ->placeholder('لم يكتب العميل تعليقاً.')
                                 ->columnSpanFull(),
                         ])
                         ->columns(3)
                         ->columnSpanFull(),
-
-                    Section::make('مناطق العمل')
-                        ->description('الأحياء والمناطق التي اختار العامل استقبال طلبات التنظيف ضمنها.')
-                        ->schema([
-                            TextEntry::make('work_areas_empty_state')
-                                ->hiddenLabel()
-                                ->state('لم يحدد العامل مناطق عمل بعد.')
-                                ->visible(fn (Worker $record): bool => self::workAreaEntries($record) === [])
-                                ->color('gray')
-                                ->columnSpanFull(),
-                            ViewEntry::make('work_areas')
-                                ->hiddenLabel()
-                                ->getStateUsing(fn (Worker $record): array => self::workAreaEntries($record))
-                                ->visible(fn (Worker $record): bool => self::workAreaEntries($record) !== [])
-                                ->view('filament.resources.workers.infolists.work-areas')
-                                ->columnSpanFull(),
-                        ])
-                        ->columnSpanFull(),
                 ])
+                ->columns(3)
                 ->columnSpanFull(),
-        ]);
+        ];
     }
 
     private static function workerAvatarUrl(Worker $worker): ?string
@@ -224,12 +248,23 @@ final class CleaningWorkerInfolist
      */
     private static function customerReviews(Worker $worker): Collection
     {
+        return self::directReviews($worker, WorkerCustomerRatingType::CustomerToWorker->value);
+    }
+
+    private static function direction($livewire): string
+    {
+        return $livewire instanceof ViewWorker && $livewire->ratingDirection === 'worker_to_customer'
+            ? 'worker_to_customer' : 'customer_to_worker';
+    }
+
+    private static function directReviews(Worker $worker, string $direction): Collection
+    {
         $worker->loadMissing(['customerRatings.customer']);
 
         return $worker->customerRatings
             ->filter(
                 fn (WorkerCustomerRating $rating): bool => self::enumValue($rating->rating_type)
-                    === WorkerCustomerRatingType::CustomerToWorker->value,
+                    === $direction,
             )
             ->sortByDesc('created_at')
             ->values();
@@ -283,9 +318,9 @@ final class CleaningWorkerInfolist
     /**
      * @return array<int, array<string, mixed>>
      */
-    private static function reviewEntries(Worker $worker): array
+    private static function reviewEntries(Worker $worker, string $direction): array
     {
-        return self::customerReviews($worker)
+        return self::directReviews($worker, $direction)
             ->map(fn (WorkerCustomerRating $review): array => [
                 'customer_name' => $review->customer?->name ?: 'مستخدم غير متاح',
                 'customer_phone' => $review->customer?->phone,
@@ -301,8 +336,8 @@ final class CleaningWorkerInfolist
     private static function ratingTypeLabel(mixed $ratingType): string
     {
         return match (self::enumValue($ratingType)) {
-            WorkerCustomerRatingType::CustomerToWorker->value => 'تقييم العميل للعامل',
-            WorkerCustomerRatingType::WorkerToCustomer->value => 'تقييم العامل للعميل',
+            WorkerCustomerRatingType::CustomerToWorker->value => __('cleaning_admin.worker_workspace.customer_to_worker'),
+            WorkerCustomerRatingType::WorkerToCustomer->value => __('cleaning_admin.worker_workspace.worker_to_customer'),
             default => 'غير محدد',
         };
     }
@@ -335,27 +370,6 @@ final class CleaningWorkerInfolist
         return $value instanceof BackedEnum ? (string) $value->value : (string) $value;
     }
 
-    /**
-     * @return array<int, array{name:string,city:?string,status:string}>
-     */
-    private static function workAreaEntries(Worker $worker): array
-    {
-        $worker->loadMissing(['zones.neighborhood']);
-
-        return $worker->zones
-            ->sortByDesc(fn (WorkerZone $zone): bool => (bool) $zone->is_active)
-            ->map(fn (WorkerZone $zone): array => [
-                'name' => $zone->neighborhood?->name_ar
-                    ?: $zone->name
-                    ?: $zone->neighborhood?->name_en
-                    ?: '-',
-                'city' => $zone->neighborhood?->city_name,
-                'status' => $zone->is_active ? 'نشطة' : 'غير نشطة',
-            ])
-            ->values()
-            ->all();
-    }
-
     private static function formatInteger(mixed $value): string
     {
         return number_format((float) ($value ?? 0), 0, '.', ',');
@@ -364,6 +378,17 @@ final class CleaningWorkerInfolist
     private static function formatDecimal(mixed $value): string
     {
         return number_format((float) ($value ?? 0), 1, '.', ',');
+    }
+
+    private static function ratingLabel(Worker $worker): string
+    {
+        $rating = Data::rating($worker);
+        return $rating === null ? __('cleaning_admin.worker_workspace.unrated') : self::formatStars($rating);
+    }
+
+    private static function performance(Worker $worker): array
+    {
+        return once(fn () => History::performance($worker));
     }
 
     private static function formatStars(float $rating): string

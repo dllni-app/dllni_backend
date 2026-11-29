@@ -124,6 +124,15 @@ final class CleaningV3CommercialPricePreviewService
                 if ($event === null && bccomp(bcadd($base, $addons, 2), $w['estimatedBaseAmountSyp'], 2) !== 0) {
                     throw new DomainException('V3_TASK_PRICE_CONSERVATION_FAILED');
                 }
+                $materialRequirements = $w['materialRequirements'] ?? null;
+                if ($materialRequirements !== null) {
+                    if ($material !== '0.00' || $event !== null) {
+                        throw new DomainException('V3_MATERIAL_REQUIREMENTS_INVALID');
+                    }
+                    $material = $this->money($materialRequirements['totalAmountSyp'] ?? null);
+                    app(CleaningV3MaterialSupply::class)->assertSigned($materialRequirements, $material);
+                    $addons = bcadd($addons, $material, 2);
+                }
                 $eq = $this->money($e['estimatedEquipmentAmountSyp']);
                 $workers = $visit['requiredWorkers'];
                 $supervisor = $event === null && $workers > 1 ? $this->ceil(bcdiv(bcmul($supervisorRate, (string) $visit['durationMinutes'], 2), '60', 6)) : '0.00';
@@ -152,6 +161,7 @@ final class CleaningV3CommercialPricePreviewService
                     'billingMode' => $event === null ? 'task' : 'event',
                     'plannedMinutes' => $visit['durationMinutes'],
                     'materialAmountSyp' => $material,
+                    ...($materialRequirements === null ? [] : ['materialRequirements' => $materialRequirements]),
                     ...($manualTeam ? ['supervisorVisitCompensation' => $fixedVisitCompensation, 'commissionAdded' => true] : []),
                     'eventRateSyp' => $eventTariff['unitPriceSyp'] ?? $eventRate,
                     'eventRateMinutes' => $eventTariff !== null ? 60 : ($eventRate !== null ? 30 : null),

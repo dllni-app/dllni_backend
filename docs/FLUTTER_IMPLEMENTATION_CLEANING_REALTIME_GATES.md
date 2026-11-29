@@ -127,7 +127,7 @@ Under **`auth:sanctum`** (not exhaustive — see module `Modules/Cleaning/routes
 | ---- | -------- |
 | Worker dashboard | `GET /api/v1/cleaning/worker/homepage`, `GET /api/v1/cleaning/worker/statistics`, `GET /api/v1/cleaning/worker/profile` |
 | Worker account | `GET/PUT …/cleaning/worker/account/...` |
-| Config | `GET …/cleaning-services`, `GET …/cleaning-billing-policies`, pricing nested routes |
+| Config | `GET …/cleaning/special-services`, `GET …/cleaning-billing-policies` |
 | Time warnings | `GET …/cleaning-time-warnings`, `POST …/cleaning-time-warnings/{id}/accept|reject` |
 
 ---

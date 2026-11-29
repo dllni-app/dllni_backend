@@ -3,8 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\UserModuleType;
-use App\Filament\Resources\CleaningWorkers\Pages\EditCleaningWorker;
-use App\Filament\Resources\CleaningWorkers\Pages\ViewCleaningWorker;
+use App\Filament\Resources\Workers\Pages\EditWorker;
+use App\Filament\Resources\Workers\Pages\ViewWorker;
 use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerTrustLog;
@@ -33,7 +33,7 @@ it('adjusts trust score from the cleaning worker view action and logs the change
         'trust_score' => 80,
     ]);
 
-    Livewire::test(ViewCleaningWorker::class, ['record' => $worker->getRouteKey()])
+    Livewire::test(ViewWorker::class, ['record' => $worker->getRouteKey()])
         ->assertActionExists('adjustTrustScore')
         ->callAction('adjustTrustScore', data: [
             'trust_score' => 65,
@@ -65,7 +65,7 @@ it('exposes the trust adjustment action on the cleaning worker edit page', funct
         'trust_score' => 70,
     ]);
 
-    Livewire::test(EditCleaningWorker::class, ['record' => $worker->getRouteKey()])
+    Livewire::test(EditWorker::class, ['record' => $worker->getRouteKey()])
         ->assertActionExists('adjustTrustScore')
         ->callAction('adjustTrustScore', data: [
             'trust_score' => 90,

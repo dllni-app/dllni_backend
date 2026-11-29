@@ -80,10 +80,13 @@ final class CleaningBookingResource extends Resource
 
     public static function infolist(Schema $schema): Schema
     {
-        $schema = CleaningBookingInfolist::configure($schema);
-        $existingComponents = $schema->getComponents(withHidden: true, withOriginalKeys: true);
+        return self::detailSchema($schema);
+    }
 
-        return $schema->components([
+    public static function detailSchema(Schema $schema, array $additional = []): Schema
+    {
+        $sections = CleaningBookingInfolist::sections();
+        $sections['execution'][] =
             Section::make('الخريطة ومسار العاملين')
                 ->description('يعرض آخر موقع محفوظ لكل عامل والمسار الفعلي المسجل أثناء توجهه إلى موقع الحجز.')
                 ->schema([
@@ -93,8 +96,21 @@ final class CleaningBookingResource extends Resource
                         ->view('filament.resources.cleaning-bookings.infolists.worker-tracking')
                         ->columnSpanFull(),
                 ])
+                ->columnSpanFull();
+        foreach ($additional as $key => $components) {
+            $sections[$key] = [...$sections[$key], ...$components];
+        }
+
+        return $schema->columns(1)->components([
+            \Filament\Schemas\Components\Tabs::make(__('cleaning_admin.booking_workspace.detail_summary'))
+                ->tabs([
+                    \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.booking_workspace.detail_summary'))->schema($sections['summary']),
+                    \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.booking_workspace.detail_execution'))->schema($sections['execution']),
+                    \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.booking_workspace.detail_finance'))->schema($sections['finance']),
+                    \Filament\Schemas\Components\Tabs\Tab::make(__('cleaning_admin.booking_workspace.detail_exceptions'))->schema($sections['exceptions']),
+                ])
+                ->extraAttributes(['class' => 'cleaning-booking-task-tabs'])
                 ->columnSpanFull(),
-            ...$existingComponents,
         ]);
     }
 
@@ -118,17 +134,18 @@ final class CleaningBookingResource extends Resource
             ])
             ->pushColumns([
                 TextColumn::make('open_dispute_status')
-                    ->label('نزاع مفتوح')
-                    ->getStateUsing(function (CleaningBooking $record): string {
+                    ->label(__('cleaning_admin.booking_workspace.open_dispute'))
+                    ->getStateUsing(function (CleaningBooking $record): ?string {
                         $count = (int) ($record->open_disputes_count ?? 0)
                             + (int) ($record->open_support_cases_count ?? 0);
 
-                        return $count > 0 ? 'open' : 'none';
+                        return $count > 0 ? 'open' : null;
                     })
                     ->badge()
-                    ->formatStateUsing(fn (string $state): string => $state === 'open' ? 'يوجد نزاع مفتوح' : 'لا يوجد نزاع مفتوح')
-                    ->color(fn (string $state): string => $state === 'open' ? 'danger' : 'gray')
-                    ->icon(fn (string $state): string => $state === 'open' ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-check-circle'),
+                    ->formatStateUsing(fn (): string => __('cleaning_admin.booking_workspace.dispute_exists'))
+                    ->color('danger')
+                    ->icon('heroicon-o-exclamation-triangle')
+                    ->placeholder('—'),
             ]);
     }
 

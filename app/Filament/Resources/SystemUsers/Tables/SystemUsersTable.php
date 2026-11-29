@@ -17,6 +17,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Modules\Cleaning\Services\SupervisedTeamService;
 
 final class SystemUsersTable
 {
@@ -64,6 +65,7 @@ final class SystemUsersTable
                     ->label('نوع الحساب')
                     ->options([
                         'customer' => 'عميل',
+                        'supervisor' => __('cleaning_admin.supervisors.singular'),
                         UserModuleType::CleaningWorker->value => 'عامل تنظيف',
                         UserModuleType::RestaurantSeller->value => 'بائع مطعم',
                         UserModuleType::SupermarketSeller->value => 'بائع سوبرماركت',
@@ -80,6 +82,10 @@ final class SystemUsersTable
                             return $query
                                 ->whereNull('module_type')
                                 ->whereDoesntHave('roles');
+                        }
+
+                        if ($accountType === 'supervisor') {
+                            return $query->whereHas('roles', fn (Builder $role): Builder => $role->where('name', SupervisedTeamService::ROLE));
                         }
 
                         return $query->where('module_type', $accountType);
@@ -156,6 +162,9 @@ final class SystemUsersTable
 
     public static function accountTypeLabel(User $record): string
     {
+        if ($record->hasRole(SupervisedTeamService::ROLE)) {
+            return __('cleaning_admin.supervisors.singular');
+        }
         return match ($record->module_type) {
             UserModuleType::CleaningWorker => 'عامل تنظيف',
             UserModuleType::RestaurantSeller => 'بائع مطعم',

@@ -5,28 +5,113 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CleaningHomeTypes\Pages;
 
 use App\Filament\Resources\CleaningHomeTypes\CleaningHomeTypeResource;
+use App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor;
+use App\Filament\Support\CleaningCatalogPricingAccess;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Forms\Components\Select;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Schemas\Components\Livewire;
+use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Url;
+use Modules\Cleaning\Models\CleaningV3CatalogVersion;
+use Modules\Cleaning\Services\CleaningV3AdminCatalogPublication;
+use Modules\Cleaning\Services\CleaningV3QaEnvironment;
 
 final class ListCleaningHomeTypes extends ListRecords
 {
     protected static string $resource = CleaningHomeTypeResource::class;
 
+    #[Url(as: 'pricing')]
+    public ?int $pricingDraft = null;
+
     public function getTitle(): string|Htmlable
     {
-        return 'أنواع واجهة التنظيف';
+        return __('cleaning_catalog.approval.definitions');
     }
 
-    public function getSubheading(): ?string
+    public function content(Schema $schema): Schema
     {
-        return 'إدارة أسماء وصور أنواع العقارات والمناسبات، واستخدام السحب والإفلات لتغيير ترتيب ظهورها في التطبيق.';
+        if ($this->pricingDraft === null) {
+            return parent::content($schema);
+        }
+
+        abort_unless(CleaningCatalogPricingAccess::canViewAny(), 403);
+        $draft = self::drafts()->findOrFail($this->pricingDraft);
+
+        return $schema->components([
+            Livewire::make(CatalogPricingEditor::class, [
+                'ownerRecord' => $draft,
+                'pageClass' => self::class,
+            ])->key('catalog-pricing-'.$draft->id),
+        ]);
     }
 
     protected function getHeaderActions(): array
     {
+        if ($this->pricingDraft !== null) {
+            return [
+                Action::make('backToDefinitions')->label(__('cleaning_catalog.approval.back'))
+                    ->color('gray')->url(CleaningHomeTypeResource::getUrl('index')),
+            ];
+        }
+
         return [
-            CreateAction::make()->label('إضافة نوع جديد'),
+            CreateAction::make()->label(__('cleaning_catalog.approval.add_property')),
+            Action::make('reviewPricing')
+                ->label(__('cleaning_catalog.approval.review'))
+                ->icon('heroicon-o-clipboard-document-check')
+                ->visible(fn (): bool => CleaningCatalogPricingAccess::canViewAny() && self::drafts()->exists())
+                ->authorize(fn (): bool => CleaningCatalogPricingAccess::canViewAny())
+                ->schema([
+                    Select::make('draft')->label(__('cleaning_catalog.approval.pending'))
+                        ->options(fn (): array => self::drafts()->orderByDesc('updated_at')->pluck('title', 'id')->all())
+                        ->default(fn () => self::drafts()->count() === 1 ? self::drafts()->value('id') : null)
+                        ->required(),
+                ])
+                ->action(function (array $data): void {
+                    $draft = self::drafts()->findOrFail($data['draft']);
+                    $this->redirect(CleaningHomeTypeResource::getUrl('index', ['pricing' => $draft->id]));
+                }),
+            Action::make('preparePricing')
+                ->label(__('cleaning_catalog.approval.prepare'))
+                ->icon('heroicon-o-pencil-square')
+                ->visible(fn (): bool => CleaningCatalogPricingAccess::canCreate() && ! self::drafts()->exists())
+                ->authorize(fn (): bool => CleaningCatalogPricingAccess::canCreate())
+                ->requiresConfirmation()
+                ->action(function (): void {
+                    try {
+                        $draft = DB::transaction(function (): CleaningV3CatalogVersion {
+                            $pointer = DB::table('cleaning_v3_catalog_publication')->where('id', 1)->lockForUpdate()->first();
+                            if ($pointer === null) {
+                                throw new \DomainException('V3_PUBLICATION_REGISTRY_UNAVAILABLE');
+                            }
+                            $existing = self::drafts()->first();
+                            if ($existing !== null) {
+                                return $existing;
+                            }
+                            if ($pointer->catalog_version_id !== null) {
+                                abort_unless(CleaningV3AdminCatalogPublication::authorized(), 403);
+                                return app(CleaningV3AdminCatalogPublication::class)->duplicate(
+                                    CleaningV3CatalogVersion::query()->findOrFail($pointer->catalog_version_id)
+                                );
+                            }
+                            return CleaningV3CatalogVersion::query()->create(['title' => __('cleaning_catalog.approval.pending')]);
+                        });
+                        $this->redirect(CleaningHomeTypeResource::getUrl('index', ['pricing' => $draft->id]));
+                    } catch (\DomainException|\Illuminate\Validation\ValidationException $e) {
+                        Notification::make()->title(__('cleaning_catalog.approval.unavailable'))->danger()->send();
+                    }
+                }),
         ];
+    }
+
+    private static function drafts(): \Illuminate\Database\Eloquent\Builder
+    {
+        return CleaningV3CatalogVersion::query()->where('status', CleaningV3CatalogVersion::DRAFT)
+            ->where('version_key', '!=', CleaningV3QaEnvironment::CATALOG_KEY);
     }
 }

@@ -15,6 +15,7 @@ use Modules\Cleaning\Models\CleaningEquipmentReservation;
 use Modules\Cleaning\Services\CleaningEquipmentHandoverService;
 use Modules\Cleaning\Services\CleaningGroupCustodyPolicy;
 use Modules\Cleaning\Services\CleaningMaterialInventoryService;
+use Modules\Cleaning\Services\CleaningV3MaterialPreparation;
 use Modules\Cleaning\Services\SupervisedTeamService;
 
 final class CleaningInventoryCustodyController
@@ -26,14 +27,18 @@ final class CleaningInventoryCustodyController
         $worker = $request->user()?->worker;
         abort_unless($worker instanceof Worker, 403, 'Worker account required.');
         $row = CleaningBooking::query()->findOrFail($booking);
-        $assigned = (int) $row->worker_id === (int) $worker->id || $row->workerAssignments()
-            ->where('worker_id', $worker->id)
-            ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())->exists();
+        $assigned = $row->contract_version === 'v3'
+            ? $row->sessions()->where('status', '!=', 'superseded')
+                ->whereHas('workerAssignments', fn ($query) => $query->where('worker_id', $worker->id)
+                    ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())->whereNull('released_at'))->exists()
+            : ((int) $row->worker_id === (int) $worker->id || $row->workerAssignments()
+                ->where('worker_id', $worker->id)
+                ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())->exists());
         abort_unless($assigned, 404, 'Booking not found.');
 
         // Materials for a supervised group are issued to its supervisor. Workers
         // see only individually assigned reusable assets in that case.
-        return response()->json(['data' => $this->inventory($row, $worker, app(CleaningGroupCustodyPolicy::class)->usesSupervisorCustody($row))]);
+        return response()->json(['data' => $this->inventory($row, $worker, app(CleaningGroupCustodyPolicy::class)->usesSupervisorMaterialCustody($row))]);
     }
 
     public function showSupervisor(Request $request, int $booking): JsonResponse
@@ -79,14 +84,14 @@ final class CleaningInventoryCustodyController
 
     private function inventory(CleaningBooking $booking, ?Worker $worker = null, bool $hideGroupMaterials = false, bool $showMaterialPrices = false): array
     {
-        $booking->loadMissing(['materialKit', 'materials.material.materialType.unit']);
+        $booking->loadMissing(['materialKit', 'materials.material.materialType.unit', 'materials.materialType', 'materials.unit']);
         $kit = $hideGroupMaterials ? null : $booking->materialKit;
         $materials = $hideGroupMaterials ? [] : $booking->materials->map(fn (CleaningBookingMaterial $line): array => [
             'id' => $line->id,
             'materialId' => $line->cleaning_material_id,
             'name' => $line->material?->name,
-            'type' => $line->material?->materialType?->name,
-            'unit' => $line->material?->materialType?->unit?->symbol,
+            'type' => $line->materialType?->name ?? $line->material?->materialType?->name,
+            'unit' => $line->unit?->symbol ?? $line->material?->materialType?->unit?->symbol,
             'issuedQuantity' => (float) $line->quantity,
             'usedQuantity' => $line->used_quantity === null ? null : (float) $line->used_quantity,
             'returnedQuantity' => $line->returned_quantity === null ? null : (float) $line->returned_quantity,
@@ -110,6 +115,8 @@ final class CleaningInventoryCustodyController
 
         return [
             'bookingId' => $booking->id,
+            'materialStatus' => app(CleaningV3MaterialPreparation::class)->displayStatus($booking),
+            'materialCustodian' => app(CleaningGroupCustodyPolicy::class)->usesSupervisorMaterialCustody($booking) ? 'supervisor' : 'worker',
             'materialKit' => $kit ? [
                 'id' => $kit->id, 'status' => $kit->status,
                 'receivedByWorkerId' => $kit->received_by_worker_id,
@@ -156,7 +163,7 @@ final class CleaningInventoryCustodyController
     {
         $booking = CleaningBooking::query()->findOrFail($bookingId);
         $supervisor = $this->user($request);
-        app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($booking, $supervisor);
+        app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($booking, $supervisor, materialCustody: true);
 
         return $booking;
     }

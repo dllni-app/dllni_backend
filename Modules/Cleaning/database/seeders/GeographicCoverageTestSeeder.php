@@ -8,7 +8,6 @@ use App\Enums\GenderPreference;
 use App\Enums\UserModuleType;
 use App\Models\User;
 use App\Models\Worker;
-use App\Models\WorkerZone;
 use Illuminate\Database\Seeder;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBooking;
@@ -37,35 +36,11 @@ final class GeographicCoverageTestSeeder extends Seeder
                 $worker = $this->upsertWorker($workerIndex);
                 $workerIds[] = $worker->id;
 
-                WorkerZone::updateOrCreate(
-                    [
-                        'worker_id' => $worker->id,
-                        'name' => $zoneName,
-                    ],
-                    [
-                        'polygon' => null,
-                        'is_active' => true,
-                    ]
-                );
 
                 $workerIndex++;
             }
         }
 
-        // Ensure inactive zones do not affect geographic coverage KPI.
-        $firstWorkerId = $workerIds[0] ?? null;
-        if ($firstWorkerId !== null) {
-            WorkerZone::updateOrCreate(
-                [
-                    'worker_id' => $firstWorkerId,
-                    'name' => 'منطقة غير فعالة',
-                ],
-                [
-                    'polygon' => null,
-                    'is_active' => false,
-                ]
-            );
-        }
 
         $customer = User::updateOrCreate(
             ['email' => 'coverage.customer@dllni.sy'],
@@ -143,11 +118,10 @@ final class GeographicCoverageTestSeeder extends Seeder
             $travelFee = 10.00;
 
             CleaningBooking::updateOrCreate(
-                ['booking_number' => $bookingNumber],
+                ['seed_reference' => $bookingNumber],
                 [
                     'customer_id' => $customerId,
                     'worker_id' => $workerIds[($i - 1) % count($workerIds)] ?? null,
-                    'booking_number' => $bookingNumber,
                     'status' => $statuses[($i - 1) % count($statuses)],
                     'property_type' => $propertyType,
                     'property_details' => [
@@ -186,11 +160,10 @@ final class GeographicCoverageTestSeeder extends Seeder
             $travelFee = 25.00;
 
             CleaningBooking::updateOrCreate(
-                ['booking_number' => $bookingNumber],
+                ['seed_reference' => $bookingNumber],
                 [
                     'customer_id' => $customerId,
                     'worker_id' => $workerIds[($i - 1) % count($workerIds)] ?? null,
-                    'booking_number' => $bookingNumber,
                     'status' => $statuses[($i - 1) % count($statuses)],
                     'property_type' => $propertyType,
                     'property_details' => [

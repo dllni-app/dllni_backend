@@ -32,7 +32,7 @@ final class CleaningDirtinessLevelResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string

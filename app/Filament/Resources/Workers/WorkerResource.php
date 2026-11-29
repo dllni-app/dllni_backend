@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Workers;
 
+use App\Filament\Resources\CleaningWorkers\CleaningWorkerResource;
+use App\Filament\Resources\CleaningWorkers\Tables\CleaningWorkersTable;
+use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\Workers\Pages\CreateWorker;
 use App\Filament\Resources\Workers\Pages\EditWorker;
 use App\Filament\Resources\Workers\Pages\ListWorkers;
 use App\Filament\Resources\Workers\Pages\ViewWorker;
-use App\Filament\Resources\Workers\RelationManagers\CustomerRatingsRelationManager;
-use App\Filament\Resources\Workers\RelationManagers\CustomerReviewsRelationManager;
 use App\Filament\Resources\Workers\Schemas\WorkerForm;
 use App\Filament\Resources\Workers\Schemas\WorkerInfolist;
 use App\Filament\Resources\Workers\Tables\WorkersTable;
@@ -40,6 +41,12 @@ final class WorkerResource extends Resource
         return __('cleaning_admin.workers.nav_label');
     }
 
+    public static function getNavigationItems(): array
+    {
+        return array_map(fn ($item) => $item->isActiveWhen(fn (): bool => UserResource::isSupervisorCreationRequest()
+            || \Filament\Support\original_request()->routeIs(static::getNavigationItemActiveRoutePattern())), parent::getNavigationItems());
+    }
+
     public static function getNavigationTooltip(): ?string
     {
         return __('cleaning_admin.workers.tooltip');
@@ -67,12 +74,16 @@ final class WorkerResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return WorkersTable::configure($table);
+        // The same worker entity is listed once. Reuse the cleaning table
+        // only for principals already authorized to see that workspace.
+        return CleaningWorkerResource::canViewAny()
+            ? CleaningWorkersTable::configure($table, unified: true)
+            : WorkersTable::configure($table);
     }
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['user', 'zones', 'trustLogs', 'deposit']);
+        return parent::getEloquentQuery()->with(['user', 'trustLogs', 'deposit', 'customerRatings.customer', 'media']);
     }
 
     public static function canViewAny(): bool
@@ -98,14 +109,6 @@ final class WorkerResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return self::hasPermission('workers.delete');
-    }
-
-    public static function getRelations(): array
-    {
-        return [
-            CustomerReviewsRelationManager::class,
-            CustomerRatingsRelationManager::class,
-        ];
     }
 
     public static function getPages(): array

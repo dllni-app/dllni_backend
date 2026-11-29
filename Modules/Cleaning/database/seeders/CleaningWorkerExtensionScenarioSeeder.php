@@ -93,7 +93,7 @@ final class CleaningWorkerExtensionScenarioSeeder extends Seeder
         $isOffice = $row['property_type'] === 'office';
 
         $booking = CleaningBooking::updateOrCreate(
-            ['booking_number' => $row['prefix'].'-'.$case['suffix'].'-0001'],
+            ['seed_reference' => $row['prefix'].'-'.$case['suffix'].'-0001'],
             [
                 'customer_id' => $customer->id,
                 'worker_id' => $assigned ? $worker->id : null,

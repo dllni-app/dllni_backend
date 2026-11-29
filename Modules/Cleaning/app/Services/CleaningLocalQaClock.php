@@ -53,7 +53,7 @@ final class CleaningLocalQaClock
 
         $booking = $session->booking;
 
-        if ($booking === null || ! in_array((string) $booking->booking_number, config('cleaning_qa.bookings', []), true)) {
+        if ($booking === null || ! in_array((string) ($booking->seed_reference ?? $booking->booking_number), config('cleaning_qa.bookings', []), true)) {
             return false;
         }
 

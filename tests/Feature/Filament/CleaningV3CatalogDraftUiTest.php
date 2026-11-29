@@ -2,59 +2,44 @@
 
 declare(strict_types=1);
 
-use App\Filament\Resources\CleaningV3CatalogVersions\CleaningV3CatalogVersionResource;
-use App\Filament\Resources\CleaningV3CatalogVersions\Pages\CreateCleaningV3CatalogVersion;
+use App\Filament\Resources\CleaningHomeTypes\CleaningHomeTypeResource;
+use App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes;
+use App\Filament\Support\CleaningCatalogPricingAccess;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Modules\Cleaning\Models\CleaningV3CatalogVersion;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
-use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
-it('renders the authorized V3 draft catalog pages and persists a draft through Filament', function (): void {
-    app(PermissionRegistrar::class)->forgetCachedPermissions();
+it('prepares and reviews prices inside booking definitions without a separate versions resource', function (): void {
     $admin = User::factory()->create();
     $admin->assignRole(Role::findOrCreate('admin', 'web'));
     $this->actingAs($admin);
-
-    $index = CleaningV3CatalogVersionResource::getUrl('index', isAbsolute: false);
-    $create = CleaningV3CatalogVersionResource::getUrl('create', isAbsolute: false);
-
-    $this->get($index)->assertOk()->assertSee('مسودات كتالوج');
-    $this->get($create)->assertOk()->assertSee('اسم المسودة');
-
-    Livewire::test(CreateCleaningV3CatalogVersion::class)
-        ->fillForm(['title' => 'QA admin draft', 'notes' => 'Not approved, not published'])
-        ->call('create')
-        ->assertHasNoFormErrors();
-
-    $draft = CleaningV3CatalogVersion::query()->where('title', 'QA admin draft')->firstOrFail();
-    expect($draft->status)->toBe('draft')
-        ->and($draft->created_by)->toBe($admin->id)
+    $url = CleaningHomeTypeResource::getUrl('index', isAbsolute: false);
+    $this->get($url)->assertOk()->assertSee(__('cleaning_catalog.approval.prepare'));
+    Livewire::test(ListCleaningHomeTypes::class)->callAction('preparePricing')->assertHasNoErrors();
+    $draft = CleaningV3CatalogVersion::query()->where('status', 'draft')->firstOrFail();
+    expect($draft->created_by)->toBe($admin->id)
         ->and($draft->published_at)->toBeNull()
         ->and($draft->published_digest)->toBeNull();
-
-    $this->get(CleaningV3CatalogVersionResource::getUrl('edit', ['record' => $draft], isAbsolute: false))
-        ->assertOk()->assertSee('QA admin draft');
+    $this->get(CleaningHomeTypeResource::getUrl('index', ['pricing' => $draft->id], isAbsolute: false))
+        ->assertOk()->assertSee(__('cleaning_catalog.approval.back'));
+    Livewire::test(ListCleaningHomeTypes::class)->callAction('reviewPricing', data: ['draft' => $draft->id])->assertHasNoErrors();
 });
 
-it('blocks unrelated users from V3 catalog admin pages', function (): void {
-    app(PermissionRegistrar::class)->forgetCachedPermissions();
+it('requires both catalog access and pricing review permission before rendering the editor', function (): void {
+    $draft = CleaningV3CatalogVersion::query()->create(['title' => 'Restricted draft']);
     $user = User::factory()->create();
-    $role = Role::findOrCreate('v3_ui_no_access', 'web');
-    $user->assignRole($role);
+    $user->assignRole(Role::findOrCreate('catalog_definition_reader', 'web'));
+    $user->givePermissionTo(Permission::findOrCreate('cleaning-home-types.view', 'web'));
     $this->actingAs($user);
-
-    expect(CleaningV3CatalogVersionResource::canViewAny())->toBeFalse();
-
-    $page = $this->get(CleaningV3CatalogVersionResource::getUrl('index', isAbsolute: false));
-    expect($page->status())->not->toBe(200);
-
-    $permission = Permission::findOrCreate('cleaning-v3-catalog.view', 'web');
-    $user->givePermissionTo($permission);
-    app(PermissionRegistrar::class)->forgetCachedPermissions();
-    expect(CleaningV3CatalogVersionResource::canCreate())->toBeFalse();
+    expect(CleaningCatalogPricingAccess::canViewAny())->toBeFalse();
+    $this->get(CleaningHomeTypeResource::getUrl('index', ['pricing' => $draft->id], isAbsolute: false))->assertForbidden();
+    $user->givePermissionTo(Permission::findOrCreate('cleaning-v3-catalog.view', 'web'));
+    expect(CleaningCatalogPricingAccess::canViewAny())->toBeTrue()
+        ->and(CleaningCatalogPricingAccess::canEdit($draft))->toBeFalse()
+        ->and(CleaningCatalogPricingAccess::canCreate())->toBeFalse();
 });

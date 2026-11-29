@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\Cleaning\Models;
 
-use App\Models\BookingReview;
 use App\Models\BookingStatusLog;
+use App\Models\BookingReview;
 use App\Models\CancellationPolicy;
 use App\Models\User;
 use App\Models\WorkerCustomerRating;
@@ -14,7 +14,6 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Modules\Cleaning\Enums\EventBookingStatus;
 use Modules\Cleaning\Enums\EventType;
@@ -49,6 +48,7 @@ final class EventBooking extends Model
         'base_price',
         'travel_fee',
         'total_price',
+        'service_lines',
         'terms_accepted',
         'cancelled_at',
     ];
@@ -66,13 +66,6 @@ final class EventBooking extends Model
     public function billingPolicy(): BelongsTo
     {
         return $this->belongsTo(CleaningBillingPolicy::class, 'billing_policy_id');
-    }
-
-    public function services(): BelongsToMany
-    {
-        return $this->belongsToMany(CleaningService::class, 'event_booking_service')
-            ->withPivot(['quantity', 'unit_price', 'total_price'])
-            ->withTimestamps();
     }
 
     public function timeWarnings(): MorphMany
@@ -120,6 +113,7 @@ final class EventBooking extends Model
             'base_price' => 'integer',
             'travel_fee' => 'integer',
             'total_price' => 'integer',
+            'service_lines' => 'array',
             'terms_accepted' => 'boolean',
             'cancelled_at' => 'datetime',
         ];

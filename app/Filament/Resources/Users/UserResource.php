@@ -27,6 +27,30 @@ final class UserResource extends Resource
 
     protected static ?int $navigationSort = 16;
 
+    public static function canCreateSupervisor(): bool
+    {
+        $actor = auth()->user();
+
+        return $actor instanceof User
+            && User::query()->whereKey($actor->getKey())->where('is_active', true)->exists()
+            && $actor->hasAnyRole(['admin', 'Super Admin'])
+            && static::canCreate();
+    }
+
+    public static function isSupervisorCreationRequest(): bool
+    {
+        $request = \Filament\Support\original_request();
+
+        return $request->routeIs(static::getRouteBaseName().'.create')
+            && $request->query('account') === 'supervisor';
+    }
+
+    public static function getNavigationItems(): array
+    {
+        return array_map(fn ($item) => $item->isActiveWhen(fn (): bool => ! static::isSupervisorCreationRequest()
+            && \Filament\Support\original_request()->routeIs(static::getNavigationItemActiveRoutePattern())), parent::getNavigationItems());
+    }
+
     public static function getNavigationGroup(): ?string
     {
         return \App\Filament\Support\AdminNavigationGroup::general();

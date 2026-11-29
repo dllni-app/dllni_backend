@@ -34,7 +34,7 @@ final class CleaningMaterialTypeResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string
@@ -56,7 +56,8 @@ final class CleaningMaterialTypeResource extends Resource
     {
         return $schema->components([
             TextInput::make('name')->label(__('cleaning_catalog.materials.fields.name'))->required(),
-            Select::make('cleaning_material_unit_id')->label(__('cleaning_catalog.materials.fields.unit'))->relationship('unit', 'name')->searchable()->preload()->required(),
+            Select::make('cleaning_material_unit_id')->label(__('cleaning_catalog.materials.fields.unit'))->relationship('unit', 'name')->searchable()->preload()->required()
+                ->disabled(fn (?CleaningMaterialType $record): bool => $record?->hasInventoryOrCatalogReferences() ?? false),
             TextInput::make('price_per_unit')->label(__('cleaning_catalog.materials.fields.price_per_unit'))->numeric()->minValue(0)->required(),
             Toggle::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->default(true),
             Repeater::make('quantityRules')
@@ -124,7 +125,8 @@ final class CleaningMaterialTypeResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return self::allowed('pricing.delete');
+        return self::allowed('pricing.delete') && $record instanceof CleaningMaterialType
+            && ! $record->hasInventoryOrCatalogReferences() && ! $record->quantityRules()->exists();
     }
 
     private static function allowed(string $permission): bool

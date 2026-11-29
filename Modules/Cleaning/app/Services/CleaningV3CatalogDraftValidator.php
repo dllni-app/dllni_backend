@@ -11,7 +11,6 @@ use Modules\Cleaning\Models\CleaningEventType;
 use Modules\Cleaning\Models\CleaningHomeType;
 use Modules\Cleaning\Models\CleaningMaterialType;
 use Modules\Cleaning\Models\CleaningRoomType;
-use Modules\Cleaning\Models\CleaningService;
 use Modules\Cleaning\Models\CleaningSpecialService;
 use Modules\Cleaning\Models\CleaningSpecialServiceEquipment;
 use Modules\Cleaning\Models\CleaningV3CatalogVersion;
@@ -22,7 +21,6 @@ final class CleaningV3CatalogDraftValidator
     private const SOURCES = [
         'property' => CleaningHomeType::class,
         'room' => CleaningRoomType::class,
-        'service' => CleaningService::class,
         'special_service' => CleaningSpecialService::class,
         'material' => CleaningMaterialType::class,
         'equipment' => CleaningSpecialServiceEquipment::class,
@@ -32,7 +30,9 @@ final class CleaningV3CatalogDraftValidator
     public function assertActiveSource(string $type, int $id): void
     {
         $model = self::SOURCES[$type] ?? null;
-        if ($model === null || $id < 1 || ! $model::query()->whereKey($id)->where('is_active', true)->exists()) {
+        if ($model === null || $id < 1 || ! $model::query()->whereKey($id)->where('is_active', true)
+            ->when($type === 'property', fn ($query) => $query->where('section', CleaningHomeType::SECTION_PROPERTY))
+            ->exists()) {
             throw ValidationException::withMessages([
                 'source_id' => 'The item must reference an active record in the existing cleaning catalog.',
             ]);
@@ -54,9 +54,11 @@ final class CleaningV3CatalogDraftValidator
         }
 
         $equipmentIds = [];
+        $materialIds = [];
+        $costOnly = $items->where('is_enabled', true)->contains(fn ($item) => app(CleaningV3MaterialSupply::class)->isCostOnly($item));
         foreach ($items as $item) {
             $inputRules = is_array($item->input_rules) ? $item->input_rules : [];
-            $allowedInputRules = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'splitUnitQuantity'];
+            $allowedInputRules = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode'];
             if (array_diff(array_keys($inputRules), $allowedInputRules) !== []) {
                 $problems[] = 'UNSUPPORTED_INPUT_RULES:'.$item->item_key;
             }
@@ -103,6 +105,29 @@ final class CleaningV3CatalogDraftValidator
             if (! $item->is_enabled) {
                 continue;
             }
+            if (array_key_exists('materialRoomSize', $inputRules)
+                && (! app(CleaningV3MaterialSupply::class)->roomMappingValid($item)
+                    || ($version->status === CleaningV3CatalogVersion::DRAFT
+                        && $inputRules['materialRoomCode'] !== \Modules\Cleaning\Models\CleaningRoomType::query()->whereKey($item->source_id)->value('code')))) {
+                $problems[] = 'INVALID_MATERIAL_ROOM_MAPPING:'.$item->item_key;
+            }
+            if ($costOnly && $item->source_type === 'material') {
+                if (! app(CleaningV3MaterialSupply::class)->isCostOnly($item)
+                    || $item->required || $item->tariffRules->isNotEmpty() || isset($materialIds[$item->source_id])) {
+                    $problems[] = 'INVALID_COST_ONLY_MATERIAL:'.$item->item_key;
+                }
+                $materialIds[$item->source_id] = true;
+                if ($version->status === CleaningV3CatalogVersion::DRAFT) {
+                    try {
+                        if (($inputRules['materialSupply'] ?? null) != app(CleaningV3MaterialSupply::class)->snapshot((int) $item->source_id)) {
+                            $problems[] = 'MATERIAL_SNAPSHOT_CHANGED:'.$item->item_key;
+                        }
+                    } catch (DomainException $e) {
+                        $problems[] = $e->getMessage().':'.$item->item_key;
+                    }
+                }
+                continue;
+            }
 
             if (! app(CleaningV3TaskSplitPolicy::class)->valid($item)) {
                 $problems[] = 'INVALID_TASK_SPLIT_POLICY:'.$item->item_key;
@@ -128,6 +153,14 @@ final class CleaningV3CatalogDraftValidator
                 $problems[] = 'INVALID_EQUIPMENT_CONFIGURATION:'.$item->item_key;
             }
             $rules = $item->tariffRules->where('is_enabled', true);
+            if ($version->status === CleaningV3CatalogVersion::DRAFT && $item->source_type === 'material') {
+                $canonicalPrice = CleaningMaterialType::query()->with('unit')->find($item->source_id)?->catalogUnitPrice();
+                if ($canonicalPrice === null) {
+                    $problems[] = 'MATERIAL_TYPE_PRICE_UNAVAILABLE:'.$item->item_key;
+                } elseif ($rules->contains(static fn ($rule): bool => (string) $rule->unit_price !== $canonicalPrice)) {
+                    $problems[] = 'MATERIAL_TYPE_PRICE_CHANGED:'.$item->item_key;
+                }
+            }
             if ($item->source_type === 'event_type' && ($item->measurement_mode !== 'hour'
                 || $rules->contains(static fn ($rule): bool => $rule->cleaning_mode !== 'regular'
                     || $rule->scope_key !== 'whole' || (float) $rule->unit_effort_minutes !== 60.0))) {

@@ -7,10 +7,26 @@ namespace Modules\Cleaning\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 final class CleaningEventType extends Model
 {
-    protected $fillable = ['name', 'slug', 'sort_order', 'is_active'];
+    protected $fillable = ['name', 'slug', 'icon_key', 'description', 'sort_order', 'is_active'];
+
+    protected static function booted(): void
+    {
+        self::creating(function (self $event): void {
+            if (blank($event->slug)) {
+                $base = Str::limit(Str::slug($event->name, '_'), 50, '') ?: 'event';
+                $slug = $base;
+                while (self::query()->where('slug', $slug)->exists()) {
+                    $slug = $base.'_'.Str::lower(Str::random(8));
+                }
+                $event->slug = $slug;
+            }
+            $event->sort_order ??= ((int) self::query()->max('sort_order')) + 1;
+        });
+    }
 
     public function fields(): HasMany
     {

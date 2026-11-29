@@ -146,23 +146,17 @@ Base path: `/api/v1/` (all under `auth:sanctum`).
 
 **Index query params:** `filter[bookingId]`, `filter[bookingType]`, `filter[sentAtFrom]`, `filter[sentAtTo]` (if supported).
 
-### 3.6 Cleaning services and pricing (full CRUD)
+### 3.6 Special services catalog
 
-| Method    | Path                             | Description            |
-| --------- | -------------------------------- | ---------------------- |
-| GET       | `/api/v1/cleaning-services`      | List cleaning services |
-| GET       | `/api/v1/cleaning-services/{id}` | Show one               |
-| POST      | `/api/v1/cleaning-services`      | Create                 |
-| PUT/PATCH | `/api/v1/cleaning-services/{id}` | Update                 |
-| DELETE    | `/api/v1/cleaning-services/{id}` | Delete                 |
+| Method | Path | Description |
+| ------ | ---- | ----------- |
+| GET | `/api/v1/cleaning/special-services` | Read the special-services catalog |
 
-| Method    | Path                                                   | Description                |
-| --------- | ------------------------------------------------------ | -------------------------- |
-| GET       | `/api/v1/cleaning-services/{cleaning_service}/pricing` | List pricing for service   |
-| GET       | `/api/v1/pricing/{id}`                                 | Show one pricing (shallow) |
-| POST      | `/api/v1/cleaning-services/{cleaning_service}/pricing` | Create pricing             |
-| PUT/PATCH | `/api/v1/pricing/{id}`                                 | Update pricing             |
-| DELETE    | `/api/v1/pricing/{id}`                                 | Delete pricing             |
+The endpoint reads the existing special-service definitions directly. Optional
+query parameters: `filter[isActive]` (defaults to true), `filter[search]`, and
+`perPage` (1–100, defaults to 100). Manage definitions through the existing
+Filament special-services resource. The retired general service and nested
+pricing CRUD endpoints are not registered.
 
 ### 3.7 Cleaning billing policies (full CRUD)
 

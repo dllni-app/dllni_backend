@@ -52,7 +52,6 @@ final class CleaningScheduleChangeApprovalService
             ->whereHas('user', fn ($query) => $query->where('is_active', true))
             ->when($excludedWorkerIds !== [], fn ($query) => $query->whereNotIn('id', $excludedWorkerIds))
             ->when($genderPreference !== '' && $genderPreference !== 'any', fn ($query) => $query->where('gender', $genderPreference))
-            ->when($booking->neighborhood_id !== null, fn ($query) => $query->coversNeighborhood((int) $booking->neighborhood_id))
             ->with('user')
             ->orderBy('id')
             ->limit((int) config('cleaning_specialist_planning.candidate_limit', 500))

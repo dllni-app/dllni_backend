@@ -233,6 +233,12 @@ final class DepositService
             return 'suspended';
         }
 
+        return $this->fundingStatus($worker);
+    }
+
+    /** Financial account status independent of administrative suspension and trust. */
+    public function fundingStatus(Worker $worker): string
+    {
         if (! $this->isFinancialAccountActive($worker)) {
             return 'inactive';
         }

@@ -119,6 +119,18 @@ final class CleaningV3WorkRequirements
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
+    /** Internal check for fulfillment of a persisted, signed material requirement. */
+    public function assertConfirmedVisitGroups(array $signed, string $quoteId, CleaningBookingSession $visit): void
+    {
+        $persisted = $visit->pricing_snapshot;
+        $entry = collect($signed['workRequirementsDigests'] ?? [])->firstWhere('occurrenceKey', $visit->occurrence_key);
+        if (! is_array($persisted) || ($persisted['quoteId'] ?? null) !== $quoteId
+            || $entry === null || $entry['appointmentKey'] !== $visit->appointment_key
+            || ! hash_equals($entry['digest'], $this->digest($visit->appointment_key, $visit->occurrence_key, $persisted['taskGroups'] ?? null))) {
+            throw new DomainException('V3_WORK_REQUIREMENTS_MISMATCH');
+        }
+    }
+
     private function safeGroups(mixed $groups): array
     {
         if (! is_array($groups) || ! array_is_list($groups) || $groups === [] || count($groups) > 40) {

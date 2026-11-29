@@ -19,6 +19,6 @@ final class ListSystemUsers extends ListRecords
 
     public function getSubheading(): ?string
     {
-        return 'عرض حسابات العملاء والعاملين والبائعين والسائقين والتحكم بحالة الوصول إلى النظام.';
+        return 'عرض حسابات العملاء والعاملين والمشرفين والبائعين والسائقين والتحكم بحالة الوصول إلى النظام.';
     }
 }

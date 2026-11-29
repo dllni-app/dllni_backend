@@ -17,18 +17,26 @@ use Throwable;
 
 final class WorkerDepositActions
 {
-    public static function make(): array
+    public static function make(?\Closure $authorized = null): array
     {
+        $actions = [
+            self::deposit(),
+            self::allowanceLimit(),
+            self::settleFullDebt(),
+            self::refund(),
+            self::reactivate(),
+        ];
+        if ($authorized !== null) {
+            foreach ($actions as $action) {
+                $action->authorize($authorized);
+            }
+        }
+
         return [
-            ActionGroup::make([
-                self::deposit(),
-                self::allowanceLimit(),
-                self::settleFullDebt(),
-                self::refund(),
-                self::reactivate(),
-            ])
+            ActionGroup::make($actions)
                 ->label(__('cleaning_admin.workers.finance.group'))
                 ->icon('heroicon-o-banknotes')
+                ->visible($authorized ?? true)
                 ->button(),
         ];
     }

@@ -19,6 +19,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Modules\Cleaning\Models\CleaningSpecialService;
@@ -35,7 +36,7 @@ final class CleaningSpecialServiceResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string
@@ -149,7 +150,10 @@ final class CleaningSpecialServiceResource extends Resource
                     ->toggleable(),
                 IconColumn::make('is_active')->label(__('cleaning_special_services.fields.is_active'))->boolean(),
             ])
-            ->filters([TernaryFilter::make('is_active')->label(__('cleaning_special_services.fields.is_active'))])
+            ->filters([
+                SelectFilter::make('cleaning_special_service_category_id')->label(__('cleaning_special_services.fields.category'))->relationship('category', 'name')->searchable()->preload(),
+                TernaryFilter::make('is_active')->label(__('cleaning_special_services.fields.is_active')),
+            ])
             ->defaultSort('name');
     }
 

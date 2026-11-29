@@ -7,26 +7,14 @@ use App\Models\User;
 use App\Models\Worker;
 use App\Notifications\Cleaning\NewOrderRequestNotification;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningNeighborhood;
 use Modules\Cleaning\Services\CleaningGeographicDispatchService;
 
-function neighborhoodCoverageAllDayHours(): array
-{
-    return [
-        'monday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-        'tuesday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-        'wednesday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-        'thursday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-        'friday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-        'saturday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-        'sunday' => ['available' => true, 'data' => [['00:00' => '23:59']]],
-    ];
-}
-
-function createCoveredWorker(CleaningNeighborhood $neighborhood, array $attributes = []): array
+function createGeographicWorker(CleaningNeighborhood $neighborhood, array $attributes = []): array
 {
     $user = User::factory()->create();
     $worker = Worker::factory()->financiallyEligible()->create(array_merge([
@@ -38,82 +26,25 @@ function createCoveredWorker(CleaningNeighborhood $neighborhood, array $attribut
         'home_address' => 'Worker Home',
         'home_latitude' => 36.20,
         'home_longitude' => 37.15,
-        'default_working_hours' => neighborhoodCoverageAllDayHours(),
     ], $attributes));
-
-    $worker->zones()->create([
-        'neighborhood_id' => $neighborhood->id,
-        'name' => $neighborhood->name_ar,
-        'is_active' => true,
+    DB::table('worker_latest_locations')->insert([
+        'worker_id' => $worker->id,
+        'latitude' => $attributes['home_latitude'] ?? 36.20,
+        'longitude' => $attributes['home_longitude'] ?? 37.15,
+        'recorded_at' => now(),
+        'updated_at' => now(),
     ]);
 
     return [$user, $worker];
 }
 
-it('updates worker work areas using neighborhood ids and returns neighborhood payload', function (): void {
-    $neighborhoodA = CleaningNeighborhood::factory()->create(['name_ar' => 'Aziziyah', 'name_en' => 'Aziziyah']);
-    $neighborhoodB = CleaningNeighborhood::factory()->create(['name_ar' => 'Jamiliyah', 'name_en' => 'Jamiliyah']);
-    [$user, $worker] = createCoveredWorker($neighborhoodA);
-    $worker->zones()->create([
-        'name' => 'Legacy Zone',
-        'is_active' => true,
-    ]);
-
-    Sanctum::actingAs($user);
-
-    $response = $this->putJson('/api/v1/cleaning/worker/account/work-areas', [
-        'zones' => [
-            ['neighborhoodId' => $neighborhoodA->id, 'isActive' => true],
-            ['neighborhoodId' => $neighborhoodB->id, 'isActive' => false],
-        ],
-    ]);
-
-    $response->assertOk()
-        ->assertJsonCount(2, 'zones')
-        ->assertJsonPath('zones.0.neighborhoodId', $neighborhoodA->id);
-
-    $this->assertDatabaseHas('worker_zones', [
-        'worker_id' => $worker->id,
-        'neighborhood_id' => $neighborhoodA->id,
-        'name' => 'Aziziyah',
-        'is_active' => true,
-    ]);
-    $this->assertDatabaseHas('worker_zones', [
-        'worker_id' => $worker->id,
-        'neighborhood_id' => $neighborhoodB->id,
-        'name' => 'Jamiliyah',
-        'is_active' => false,
-    ]);
-    $this->assertDatabaseMissing('worker_zones', [
-        'worker_id' => $worker->id,
-        'name' => 'Legacy Zone',
-    ]);
-});
-
-it('rejects inactive neighborhoods when updating worker work areas', function (): void {
-    $inactiveNeighborhood = CleaningNeighborhood::factory()->create([
-        'name_ar' => 'Inactive Zone',
-        'is_active' => false,
-    ]);
-    [$user] = createCoveredWorker(CleaningNeighborhood::factory()->create(['name_ar' => 'Covered Zone']));
-
-    Sanctum::actingAs($user);
-
-    $this->putJson('/api/v1/cleaning/worker/account/work-areas', [
-        'zones' => [
-            ['neighborhoodId' => $inactiveNeighborhood->id],
-        ],
-    ])->assertUnprocessable()
-        ->assertJsonValidationErrors(['zones.0.neighborhoodId']);
-});
-
-it('dispatches to nearby workers regardless of selected neighborhoods', function (): void {
+it('dispatches by live GPS without configured worker areas', function (): void {
     Notification::fake();
 
     $neighborhoodA = CleaningNeighborhood::factory()->create(['name_ar' => 'Aziziyah']);
     $neighborhoodB = CleaningNeighborhood::factory()->create(['name_ar' => 'Jamiliyah']);
-    [$userA] = createCoveredWorker($neighborhoodA);
-    [$userB] = createCoveredWorker($neighborhoodB, ['home_latitude' => 36.50, 'home_longitude' => 37.50]);
+    [$userA] = createGeographicWorker($neighborhoodA);
+    [$userB] = createGeographicWorker($neighborhoodB, ['home_latitude' => 36.50, 'home_longitude' => 37.50]);
 
     $booking = CleaningBooking::factory()->create([
         'status' => CleaningBookingStatus::Pending->value,
@@ -133,10 +64,11 @@ it('dispatches to nearby workers regardless of selected neighborhoods', function
 });
 
 it('keeps the geographic radius bypass for urgent same-day bookings', function (): void {
+    $this->travelTo(\Carbon\Carbon::parse('2026-11-28 09:00:00', 'Asia/Damascus'));
     Notification::fake();
 
     $neighborhood = CleaningNeighborhood::factory()->create(['name_ar' => 'Urgent coverage']);
-    [$user, $worker] = createCoveredWorker($neighborhood, [
+    [$user, $worker] = createGeographicWorker($neighborhood, [
         'home_latitude' => 36.50,
         'home_longitude' => 37.50,
     ]);
@@ -144,8 +76,8 @@ it('keeps the geographic radius bypass for urgent same-day bookings', function (
     $booking = CleaningBooking::factory()->create([
         'status' => CleaningBookingStatus::Pending->value,
         'worker_id' => null,
-        'scheduled_date' => now()->toDateString(),
-        'scheduled_time' => now()->addHour()->format('H:i'),
+        'scheduled_date' => now('Asia/Damascus')->toDateString(),
+        'scheduled_time' => now('Asia/Damascus')->addHour()->format('H:i'),
         'gender_preference' => 'any',
         'address_latitude' => 36.20,
         'address_longitude' => 37.15,
@@ -169,7 +101,7 @@ it('keeps the geographic radius bypass for urgent same-day bookings', function (
 it('shows only pending bookings within dispatch radius even without notifications', function (): void {
     $neighborhoodA = CleaningNeighborhood::factory()->create(['name_ar' => 'Aziziyah']);
     $neighborhoodB = CleaningNeighborhood::factory()->create(['name_ar' => 'Jamiliyah']);
-    [$user] = createCoveredWorker($neighborhoodA);
+    [$user] = createGeographicWorker($neighborhoodA);
 
     Sanctum::actingAs($user);
 
@@ -213,7 +145,7 @@ it('shows only pending bookings within dispatch radius even without notification
 it('blocks accepting bookings outside the geographic dispatch radius', function (): void {
     $neighborhoodA = CleaningNeighborhood::factory()->create(['name_ar' => 'Aziziyah']);
     $neighborhoodB = CleaningNeighborhood::factory()->create(['name_ar' => 'Jamiliyah']);
-    [$user] = createCoveredWorker($neighborhoodA);
+    [$user] = createGeographicWorker($neighborhoodA);
 
     Sanctum::actingAs($user);
 

@@ -9,7 +9,7 @@ use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
-use Filament\Tables\Columns\ImageColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -22,23 +22,12 @@ final class CleaningHomeTypesTable
     {
         return $table
             ->columns([
-                ImageColumn::make('image')
-                    ->label('الصورة')
-                    ->square()
-                    ->getStateUsing(fn (CleaningHomeType $record): ?string => $record->imageUrl()),
+                ViewColumn::make('icon_key')->label('الأيقونة')
+                    ->state(fn (CleaningHomeType $record): string => $record->icon_key ?: $record->booking_value)
+                    ->view('filament.cleaning-admin.catalog-icon'),
                 TextColumn::make('title')
                     ->label('الاسم')
                     ->searchable()
-                    ->sortable(),
-                TextColumn::make('section')
-                    ->label('القسم')
-                    ->badge()
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        CleaningHomeType::SECTION_PROPERTY => 'التنظيفات',
-                        CleaningHomeType::SECTION_OCCASION => 'المناسبات',
-                        default => $state,
-                    })
-                    ->color(fn (string $state): string => $state === CleaningHomeType::SECTION_OCCASION ? 'warning' : 'info')
                     ->sortable(),
                 IconColumn::make('is_active')
                     ->label('ظاهر')
@@ -58,12 +47,6 @@ final class CleaningHomeTypesTable
                     ->label($isReordering ? 'إنهاء تغيير الترتيب' : 'تغيير الترتيب بالسحب والإفلات'),
             )
             ->filters([
-                SelectFilter::make('section')
-                    ->label('القسم')
-                    ->options([
-                        CleaningHomeType::SECTION_PROPERTY => 'التنظيفات',
-                        CleaningHomeType::SECTION_OCCASION => 'المناسبات',
-                    ]),
                 TernaryFilter::make('is_active')
                     ->label('ظاهر في التطبيق'),
             ])
@@ -76,8 +59,6 @@ final class CleaningHomeTypesTable
                     ->requiresConfirmation()
                     ->modalDescription('سيختفي النوع من التطبيق، وتبقى الطلبات السابقة محفوظة دون تغيير.'),
             ])
-            ->emptyStateHeading('لا توجد أنواع لواجهة التنظيف')
-            ->emptyStateDescription('أضف أنواع العقارات أو المناسبات التي يجب أن تظهر في تطبيق المستخدم.')
-            ->modifyQueryUsing(fn ($query) => $query->orderBy('section')->orderBy('sort_order')->orderBy('id'));
+            ->emptyStateHeading('لا توجد عقارات');
     }
 }

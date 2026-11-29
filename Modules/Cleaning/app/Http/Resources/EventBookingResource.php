@@ -54,7 +54,7 @@ final class EventBookingResource extends JsonResource
                 'name' => $this->customer->name,
                 'email' => $this->customer->email,
             ]),
-            'services' => $this->whenLoaded('services'),
+            'services' => $this->service_lines ?? [],
             'billingPolicy' => $this->whenLoaded('billingPolicy'),
             'timeWarnings' => $this->whenLoaded('timeWarnings'),
             'disputes' => $this->whenLoaded('disputes'),

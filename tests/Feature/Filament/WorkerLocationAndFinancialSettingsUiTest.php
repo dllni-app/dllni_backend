@@ -31,9 +31,9 @@ it('omits retired mission-start and working-hours settings from worker details a
         'home_address' => 'Old location',
         'home_latitude' => 36.2308,
         'home_longitude' => 37.1279,
-        'default_working_hours' => [
+        'default_working_hours' => json_encode([
             'sunday' => ['available' => true, 'data' => [['08:00' => '17:00']]],
-        ],
+        ], JSON_THROW_ON_ERROR),
     ]);
 
     $this->get(WorkerResource::getUrl('view', ['record' => $worker], isAbsolute: false))

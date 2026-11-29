@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Modules\Cleaning\Models\CleaningRoomType;
 use Modules\Cleaning\Support\CleaningFinancialDefaults;
 use Modules\Cleaning\Support\CleaningRuntimeSettings;
+use Modules\Cleaning\Support\CleaningCatalogIcons;
 
 final class UserCleaningRoomTypesController
 {
@@ -31,6 +32,10 @@ final class UserCleaningRoomTypesController
                     'code' => $type->code,
                     'name' => $type->name,
                     'iconKey' => $type->icon_key,
+                    'iconUrl' => CleaningCatalogIcons::url($type->icon_key),
+                    'sortOrder' => $type->sort_order,
+                    'regularDescription' => $type->regular_description,
+                    'deepDescription' => $type->deep_description,
                     'regularHourlyRate' => (float) $type->regular_hourly_rate,
                     'deepHourlyRate' => (float) $type->deep_hourly_rate,
                     'suggestedMinutesBySize' => $bySize,

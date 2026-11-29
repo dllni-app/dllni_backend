@@ -3,9 +3,9 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\CleaningNeighborhoods\Pages\ListCleaningNeighborhoods;
+use App\Filament\Resources\CleaningNeighborhoods\Tables\CleaningNeighborhoodsTable;
+use Filament\Tables\Table;
 use App\Models\User;
-use App\Models\Worker;
-use App\Models\WorkerZone;
 use Livewire\Livewire;
 use Modules\Cleaning\Models\CleaningNeighborhood;
 use Spatie\Permission\Models\Role;
@@ -22,31 +22,13 @@ beforeEach(function (): void {
     $this->actingAs($adminUser);
 });
 
-it('shows worker count and high/low coverage per neighborhood', function (): void {
-    $wellCovered = CleaningNeighborhood::factory()->create(['name_ar' => 'حي مغطى']);
-    $poorlyCovered = CleaningNeighborhood::factory()->create(['name_ar' => 'حي ضعيف']);
+it('preserves the neighborhood catalog without worker coverage columns', function (): void {
+    $first = CleaningNeighborhood::factory()->create();
+    $second = CleaningNeighborhood::factory()->create();
 
-    $workers = Worker::factory()->count(8)->create();
-    foreach ($workers as $worker) {
-        WorkerZone::query()->create([
-            'worker_id' => $worker->id,
-            'neighborhood_id' => $wellCovered->id,
-            'name' => 'zone',
-            'is_active' => true,
-        ]);
-    }
-
-    WorkerZone::query()->create([
-        'worker_id' => $workers->first()->id,
-        'neighborhood_id' => $poorlyCovered->id,
-        'name' => 'zone',
-        'is_active' => true,
-    ]);
-
-    Livewire::test(ListCleaningNeighborhoods::class)
-        ->assertCanSeeTableRecords([$wellCovered, $poorlyCovered])
-        ->assertTableColumnStateSet('workers_count', 8, record: $wellCovered)
-        ->assertTableColumnStateSet('workers_count', 1, record: $poorlyCovered)
-        ->assertTableColumnStateSet('coverage_level', 'high', record: $wellCovered)
-        ->assertTableColumnStateSet('coverage_level', 'low', record: $poorlyCovered);
+    $table = CleaningNeighborhoodsTable::configure(Table::make(new ListCleaningNeighborhoods()));
+    expect($table->getColumn('name_ar'))->not->toBeNull()
+        ->and($table->getColumn('workers_count'))->toBeNull()
+        ->and($table->getColumn('coverage_level'))->toBeNull();
+    expect(CleaningNeighborhood::query()->whereKey([$first->id, $second->id])->count())->toBe(2);
 });

@@ -102,7 +102,10 @@ final class CleaningTimePeriodPricingService
                 if (isset($room['estimatedHours'])) {
                     $singleRoomDetails['room_estimated_hours'] = [$room['roomType'].'.'.$room['size'].'.1' => $room['estimatedHours']];
                 }
-                $single = $this->estimator->price((string) $input['propertyType'], $singleRoomDetails, null, null, null, null, false, [], (int) $schedule['numberOfWorkers']);
+                $single = $this->estimator->price(
+                    (string) $input['propertyType'], $singleRoomDetails, null, null,
+                    requestMaterials: false, workerCount: (int) $schedule['numberOfWorkers'],
+                );
                 $line = $single['roomPricingLines'][0] ?? null;
                 if ($line === null) {
                     $this->invalid('rooms', 'لا يتوفر تسعير لهذه الغرفة.');

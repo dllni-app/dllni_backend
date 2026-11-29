@@ -49,6 +49,7 @@ final class DatabaseSeeder extends Seeder
             }
 
             $this->call(CleaningDemoBookingPriceNormalizer::class);
+            $this->call(CleaningReviewHistorySeeder::class);
         }
 
         $this->call(SyrianPoundSeedPriceNormalizer::class);

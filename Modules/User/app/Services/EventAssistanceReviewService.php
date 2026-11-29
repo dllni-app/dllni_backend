@@ -23,6 +23,9 @@ final class EventAssistanceReviewService
      */
     public function submit(CleaningBooking $booking, array $validated): array
     {
+        if (app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)->isGroup($booking)) {
+            throw ValidationException::withMessages(['rating' => ['Review the group booking instead.']]);
+        }
         if ((string) $booking->property_type !== UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE) {
             throw ValidationException::withMessages([
                 'booking' => ['This review flow is only available for event assistance bookings.'],
@@ -46,6 +49,10 @@ final class EventAssistanceReviewService
 
         return DB::transaction(function () use ($booking, $reviewsByWorker): array {
             $locked = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            if (app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)->isGroup($locked)) {
+                throw ValidationException::withMessages(['rating' => ['Review the group booking instead.']]);
+            }
 
             if ($locked->status !== CleaningBookingStatus::Completed) {
                 throw ValidationException::withMessages([

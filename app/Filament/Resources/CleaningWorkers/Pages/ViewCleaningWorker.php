@@ -16,6 +16,14 @@ final class ViewCleaningWorker extends ViewRecord
 {
     protected static string $resource = CleaningWorkerResource::class;
 
+    public function mount(int|string $record): void
+    {
+        parent::mount($record);
+        if (\App\Filament\Resources\Workers\WorkerResource::canView($this->record)) {
+            $this->redirect(\App\Filament\Resources\Workers\WorkerResource::getUrl('view', ['record' => $this->record]));
+        }
+    }
+
     protected function getHeaderWidgets(): array
     {
         return [
@@ -26,7 +34,7 @@ final class ViewCleaningWorker extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            AdjustWorkerTrustScoreAction::make(),
+            AdjustWorkerTrustScoreAction::make()->authorize(fn (): bool => self::getResource()::canEdit($this->record)),
             ...WorkerSuspensionActions::make(),
             ResetAccountPasswordAction::make(),
             EditAction::make(),

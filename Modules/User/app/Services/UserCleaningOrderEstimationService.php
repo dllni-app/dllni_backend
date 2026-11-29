@@ -121,7 +121,6 @@ final class UserCleaningOrderEstimationService
         mixed $addressLatitude,
         mixed $addressLongitude,
         mixed $preferredWorkerId = null,
-        ?array $serviceIds = null,
     ): array {
         $normalizedPropertyType = $this->normalizePropertyType($propertyType);
 
@@ -148,7 +147,7 @@ final class UserCleaningOrderEstimationService
         );
     }
 
-    public function estimate(string $propertyType, array $propertyDetails, ?array $serviceIds = null): array
+    public function estimate(string $propertyType, array $propertyDetails): array
     {
         $normalizedPropertyType = $this->normalizePropertyType($propertyType);
 
@@ -197,7 +196,6 @@ final class UserCleaningOrderEstimationService
         mixed $addressLatitude,
         mixed $addressLongitude,
         mixed $preferredWorkerId = null,
-        ?array $serviceIds = null,
         bool $requestMaterials = false,
         array $specialServices = [],
         int $workerCount = 1,
@@ -209,7 +207,6 @@ final class UserCleaningOrderEstimationService
             $addressLatitude,
             $addressLongitude,
             $preferredWorkerId,
-            $serviceIds,
         );
         $regularCalculation = null;
 

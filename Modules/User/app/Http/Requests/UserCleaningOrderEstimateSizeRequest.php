@@ -59,8 +59,7 @@ final class UserCleaningOrderEstimateSizeRequest extends FormRequest
             'propertyDetails.eventType' => [Rule::requiredIf($isEventAssistance), 'string', Rule::in(UserCleaningOrderEstimationService::EVENT_TYPES)],
             'propertyDetails.guestCount' => [Rule::requiredIf($isEventAssistance), 'integer', 'min:1', 'max:5000'],
             'propertyDetails.venueType' => [Rule::requiredIf($isEventAssistance), 'string', Rule::in($this->availableVenueTypes())],
-            'serviceIds' => [Rule::requiredIf($isEventAssistance), 'array', 'min:1'],
-            'serviceIds.*' => ['integer', 'distinct', 'exists:cleaning_services,id'],
+            'serviceIds' => ['prohibited'],
         ];
     }
 

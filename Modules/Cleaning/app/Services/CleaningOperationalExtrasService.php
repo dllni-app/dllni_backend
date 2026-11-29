@@ -22,18 +22,28 @@ final class CleaningOperationalExtrasService
 
     public function receiveMaterialKit(CleaningBooking $booking, Worker $worker): CleaningBookingMaterialKit
     {
-        if (app(CleaningGroupCustodyPolicy::class)->usesSupervisorCustody($booking)) {
-            throw ValidationException::withMessages(['kit' => 'A supervised-team material kit must be received by its assigned supervisor.']);
-        }
-        $this->assertAssigned($booking, $worker);
-
         return DB::transaction(function () use ($booking, $worker): CleaningBookingMaterialKit {
+            $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            if (app(CleaningGroupCustodyPolicy::class)->usesSupervisorMaterialCustody($booking)) {
+                throw ValidationException::withMessages(['kit' => 'A supervised-team material kit must be received by its assigned supervisor.']);
+            }
+            $this->assertAssigned($booking, $worker);
+            if ($booking->contract_version === 'v3') {
+                abort_unless($booking->sessions()->whereNotIn('status', ['cancelled', 'skipped', 'superseded'])
+                    ->whereHas('workerAssignments', fn ($query) => $query->where('worker_id', $worker->id)
+                        ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())->whereNull('released_at'))->exists(), 403);
+            }
             $kit = CleaningBookingMaterialKit::query()
                 ->where('cleaning_booking_id', $booking->id)
                 ->lockForUpdate()
                 ->firstOrFail();
             if ($kit->status === CleaningBookingMaterialKit::RECEIVED) {
+                abort_unless((int) $kit->received_by_worker_id === (int) $worker->id
+                    && $kit->received_by_supervisor_user_id === null, 403, 'Material kit is held by another custodian.');
                 return $kit;
+            }
+            if (in_array($booking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
+                throw ValidationException::withMessages(['kit' => 'The booking is no longer active.']);
             }
             if ($kit->status !== CleaningBookingMaterialKit::READY) {
                 throw ValidationException::withMessages(['kit' => ['The material kit is not ready for handover.']]);
@@ -45,7 +55,7 @@ final class CleaningOperationalExtrasService
             ])->save();
 
             return $kit->fresh() ?? $kit;
-        });
+        }, 3);
     }
 
     public function startSpecialService(CleaningBookingSpecialService $line, Worker $worker): CleaningBookingSpecialService

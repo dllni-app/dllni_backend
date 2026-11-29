@@ -38,6 +38,12 @@ final class CleaningV3CashSettlementBasis
                 || self::cents($visit['materialAmountSyp'] ?? null) > self::cents($row['addonsAmountSyp'])) {
                 throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
             }
+            if (array_key_exists('materialRequirements', $visit)) {
+                if ($visit['billingMode'] !== 'task' || ! is_array($visit['materialRequirements'])) {
+                    throw new DomainException('V3_MATERIAL_REQUIREMENTS_INVALID');
+                }
+                app(CleaningV3MaterialSupply::class)->assertSigned($visit['materialRequirements'], $visit['materialAmountSyp']);
+            }
             if (array_key_exists('commissionAdded', $visit) && $visit['commissionAdded'] !== true) {
                 throw new DomainException('INVALID_V3_TEAM_CASH_POLICY');
             }

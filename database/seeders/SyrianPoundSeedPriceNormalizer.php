@@ -14,8 +14,6 @@ final class SyrianPoundSeedPriceNormalizer extends Seeder
     public function run(): void
     {
         // Cleaning catalog/configuration prices.
-        $this->normalizeColumns('cleaning_services', ['price']);
-        $this->normalizeColumns('service_pricing', ['base_price', 'price_per_sqm']);
         $this->normalizeFixedServiceAddons();
         $this->normalizeColumns('travel_cost_configs', ['cost_per_km', 'fixed_fee']);
         $this->normalizeCleaningFinancialSettings();

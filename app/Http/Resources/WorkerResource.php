@@ -7,7 +7,6 @@ namespace App\Http\Resources;
 use App\Enums\WorkerCustomerRatingType;
 use App\Models\Worker;
 use App\Models\WorkerCustomerRating;
-use App\Models\WorkerZone;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -46,10 +45,6 @@ final class WorkerResource extends JsonResource
                 'email' => $this->user->email,
                 'phone' => $this->user->phone,
             ]),
-            'zones' => $this->whenLoaded('zones', fn () => $this->zones
-                ->map(fn (WorkerZone $zone): array => $this->serializeZone($zone))
-                ->values()
-                ->all()),
             'trustLogs' => $this->whenLoaded('trustLogs'),
             'createdAt' => $this->created_at?->toDateTimeString(),
             'updatedAt' => $this->updated_at?->toDateTimeString(),
@@ -70,21 +65,4 @@ final class WorkerResource extends JsonResource
         return (float) $this->average_rating;
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function serializeZone(WorkerZone $zone): array
-    {
-        $neighborhood = $zone->relationLoaded('neighborhood') ? $zone->neighborhood : null;
-
-        return [
-            'id' => $zone->id,
-            'neighborhoodId' => $zone->neighborhood_id !== null ? (int) $zone->neighborhood_id : null,
-            'name' => $zone->name,
-            'nameAr' => $neighborhood?->name_ar,
-            'nameEn' => $neighborhood?->name_en,
-            'cityName' => $neighborhood?->city_name,
-            'isActive' => (bool) $zone->is_active,
-        ];
-    }
 }

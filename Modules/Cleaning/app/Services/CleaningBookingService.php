@@ -63,7 +63,6 @@ final class CleaningBookingService
                 'gender_preference',
                 'cancellation_policy_id',
                 'billing_policy_id',
-                'booking_number',
                 'property_type',
                 'property_details',
                 'estimated_sqm',

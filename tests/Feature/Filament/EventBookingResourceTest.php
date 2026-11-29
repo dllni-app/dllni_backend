@@ -9,9 +9,7 @@ use App\Models\User;
 use Livewire\Livewire;
 use Modules\Cleaning\Enums\EventBookingStatus;
 use Modules\Cleaning\Enums\EventType;
-use Modules\Cleaning\Enums\ServiceCategory;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
-use Modules\Cleaning\Models\CleaningService;
 use Modules\Cleaning\Models\EventBooking;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -48,13 +46,6 @@ it('renders event booking details on the Filament view page', function (): void 
         'is_active' => true,
         'is_default' => false,
     ]);
-    $service = CleaningService::create([
-        'name' => 'Event QA Service',
-        'slug' => 'event-qa-service',
-        'category' => ServiceCategory::EventAssistance->value,
-        'description' => 'Service for the Filament detail test.',
-        'is_active' => true,
-    ]);
     $booking = EventBooking::factory()->create([
         'customer_id' => $customer->id,
         'cancellation_policy_id' => $cancellationPolicy->id,
@@ -74,11 +65,13 @@ it('renders event booking details on the Filament view page', function (): void 
         'total_price' => 225,
         'terms_accepted' => true,
     ]);
-    $booking->services()->attach($service->id, [
+    $booking->update(['service_lines' => [[
+        'id' => 100,
+        'name' => 'Event QA Service',
         'quantity' => 2,
-        'unit_price' => 15,
-        'total_price' => 30,
-    ]);
+        'unitPrice' => '15.00',
+        'totalPrice' => '30.00',
+    ]]]);
 
     $this->get(EventBookingResource::getUrl('view', ['record' => $booking], isAbsolute: false))
         ->assertSuccessful()
@@ -101,6 +94,6 @@ it('renders event booking details on the Filament view page', function (): void 
         ->assertSee((string) (int) $booking->total_price)
         ->assertSee($cancellationPolicy->name)
         ->assertSee($billingPolicy->name)
-        ->assertSee($service->name)
+        ->assertSee('Event QA Service')
         ->assertSee('30');
 });

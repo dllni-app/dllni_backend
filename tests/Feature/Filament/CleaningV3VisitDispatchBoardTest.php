@@ -3,14 +3,18 @@
 declare(strict_types=1);
 
 use App\Filament\Resources\CleaningV3VisitDispatches\CleaningV3VisitDispatchResource;
+use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
+use App\Filament\Resources\CleaningBookings\Pages\ListCleaningBookings;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningBookingSession;
 use Modules\Cleaning\Services\CleaningV3VisitDispatchService;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
@@ -53,7 +57,7 @@ function v3BoardFixture(bool $v3 = true): array
 test('Filament V3 shortage board excludes orphaned searches without durable operational admission', function (): void {
     [$openBooking, $openVisit] = v3BoardFixture(true);
     [$resolvedBooking, $resolvedVisit] = v3BoardFixture(true);
-    v3BoardFixture(false);
+    [$legacyBooking] = v3BoardFixture(false);
 
     DB::table('cleaning_v3_visit_dispatches')
         ->where('cleaning_booking_session_id', $resolvedVisit->id)
@@ -69,11 +73,28 @@ test('Filament V3 shortage board excludes orphaned searches without durable oper
     expect(CleaningV3VisitDispatchResource::canViewAny())->toBeTrue();
 
     $url = CleaningV3VisitDispatchResource::getUrl('index', isAbsolute: false);
-    $this->get($url)->assertOk()
-        ->assertDontSee((string) $openBooking->booking_number)
-        ->assertDontSee((string) $resolvedBooking->booking_number);
+    $target = CleaningBookingResource::getUrl('index', ['tab' => 'understaffed'], isAbsolute: false);
+    expect(CleaningV3VisitDispatchResource::shouldRegisterNavigation())->toBeFalse();
+    $this->get($url)->assertRedirect($target);
+    $this->get($target)->assertOk();
+    Livewire::test(ListCleaningBookings::class)
+        ->set('activeTab', 'understaffed')
+        ->assertCanSeeTableRecords([$legacyBooking])
+        ->assertCanNotSeeTableRecords([$openBooking, $resolvedBooking]);
 
     $this->assertDatabaseCount('cleaning_v3_dispatch_notice_intents', 0);
+});
+
+test('dispatch-only permission retains its restricted read-only entry without booking access', function (): void {
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+    $user = User::factory()->create(['is_active' => true]);
+    $user->assignRole(Role::findOrCreate('Customer Support', 'web'));
+    $user->givePermissionTo(Permission::findOrCreate('cleaning-v3-dispatch.view', 'web'));
+    $this->actingAs($user);
+    expect(CleaningBookingResource::canViewAny())->toBeFalse()
+        ->and(CleaningV3VisitDispatchResource::shouldRegisterNavigation())->toBeTrue();
+    $this->get(CleaningV3VisitDispatchResource::getUrl('index', isAbsolute: false))->assertOk();
+    $this->get(CleaningBookingResource::getUrl('index', isAbsolute: false))->assertForbidden();
 });
 
 test('the V3 dispatch admin page is read-only and rejects unrelated users', function (): void {

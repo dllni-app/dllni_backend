@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Models\WorkerZone;
 use App\Services\DeliverySystemAlertGenerator;
 use App\Services\RestaurantSystemAlertGenerator;
 use App\Services\SupermarketSystemAlertGenerator;
@@ -217,44 +216,15 @@ Schedule::command('delivery:recover-driver-trust')->daily();
 Artisan::command('cleaning:map-legacy-zones-to-neighborhoods {--dry-run}', function (CleaningNeighborhoodResolver $resolver): int {
     $dryRun = (bool) $this->option('dry-run');
     $summary = [
-        'worker_zones_mapped' => 0,
-        'worker_zones_unmatched' => 0,
         'user_addresses_mapped' => 0,
         'user_addresses_unmatched' => 0,
         'cleaning_bookings_mapped' => 0,
         'cleaning_bookings_unmatched' => 0,
     ];
     $unmatched = [
-        'worker_zones' => [],
         'user_addresses' => [],
         'cleaning_bookings' => [],
     ];
-
-    WorkerZone::query()
-        ->whereNull('neighborhood_id')
-        ->orderBy('id')
-        ->chunkById(100, function ($zones) use ($resolver, $dryRun, &$summary, &$unmatched): void {
-            foreach ($zones as $zone) {
-                $name = is_string($zone->name) ? mb_trim($zone->name) : '';
-                $neighborhood = $name !== '' ? $resolver->resolve(null, $name, activeOnly: false) : null;
-
-                if ($neighborhood === null) {
-                    $summary['worker_zones_unmatched']++;
-                    $unmatched['worker_zones'][] = ['id' => $zone->id, 'name' => $zone->name];
-
-                    continue;
-                }
-
-                $summary['worker_zones_mapped']++;
-
-                if (! $dryRun) {
-                    $zone->forceFill([
-                        'neighborhood_id' => $neighborhood->id,
-                        'name' => $neighborhood->name_ar,
-                    ])->save();
-                }
-            }
-        });
 
     UserAddress::query()
         ->whereNull('neighborhood_id')

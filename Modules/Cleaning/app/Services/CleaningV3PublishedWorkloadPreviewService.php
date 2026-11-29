@@ -277,10 +277,12 @@ final class CleaningV3PublishedWorkloadPreviewService
         }
 
         $result = $this->prepare($catalog, $digest, $lines);
+        $materials = app(CleaningV3MaterialSupply::class)->options($catalog, $fields, $normalized, $mode, $resolvedScopes);
 
         return [
             ...$result,
             'equipmentRequests' => $equipmentRequests,
+            ...($materials === null ? [] : ['materialsPreview' => $materials]),
             'cleaningMode' => $mode,
             'propertyKey' => $propertyKey,
             'pricedItemKeys' => array_values(array_unique(array_column($lines, 'itemKey'))),

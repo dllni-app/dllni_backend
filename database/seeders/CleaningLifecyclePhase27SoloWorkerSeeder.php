@@ -9,7 +9,6 @@ use App\Models\CleaningWorkerDeposit;
 use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
-use App\Models\WorkerZone;
 use Illuminate\Database\Seeder;
 use RuntimeException;
 
@@ -58,16 +57,6 @@ final class CleaningLifecyclePhase27SoloWorkerSeeder extends Seeder
             'withdrawn_total' => 0,
             'is_active' => true,
         ]);
-        foreach ($source->zones as $zone) {
-            WorkerZone::query()->firstOrCreate([
-                'worker_id' => $worker->id,
-                'name' => 'QA Solo – '.$zone->name,
-            ], [
-                'polygon' => $zone->polygon,
-                'neighborhood_id' => $zone->neighborhood_id,
-                'is_active' => true,
-            ]);
-        }
         $session = \Modules\Cleaning\Models\CleaningBookingSession::findOrFail(48);
         WorkerAvailability::query()->firstOrCreate([
             'worker_id' => $worker->id,

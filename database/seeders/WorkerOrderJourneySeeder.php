@@ -119,7 +119,7 @@ final class WorkerOrderJourneySeeder extends Seeder
         // Demo fixtures describe snapshots across *past* lifecycle states;
         // applying live preferred-worker eligibility/notification observers
         // to historical snapshots would incorrectly dispatch real work.
-        $booking = CleaningBooking::query()->firstOrNew(['booking_number' => $number]);
+        $booking = CleaningBooking::query()->firstOrNew(['seed_reference' => $number]);
         $booking->forceFill([
                 'customer_id' => $customer->id,
                 'worker_id' => $isPending ? null : $worker->id,

@@ -71,7 +71,7 @@ final class EventBookingResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['customer', 'cancellationPolicy', 'billingPolicy', 'services']);
+            ->with(['customer', 'cancellationPolicy', 'billingPolicy']);
     }
 
     public static function canViewAny(): bool

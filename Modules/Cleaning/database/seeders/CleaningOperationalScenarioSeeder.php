@@ -59,9 +59,9 @@ final class CleaningOperationalScenarioSeeder extends Seeder
         ];
 
         $bookings = DB::table('cleaning_bookings')
-            ->whereIn('booking_number', array_values($numbers))
+            ->whereIn('seed_reference', array_values($numbers))
             ->get()
-            ->keyBy('booking_number');
+            ->keyBy('seed_reference');
 
         foreach ($numbers as $number) {
             if (! $bookings->has($number)) {
@@ -112,24 +112,6 @@ final class CleaningOperationalScenarioSeeder extends Seeder
 
     private function seedLegacyCatalogRelations(array $refs): void
     {
-        $materials = DB::table('cleaning_materials')->orderBy('id')->get();
-        foreach ($materials as $material) {
-            DB::table('cleaning_material_quantity_rules')->updateOrInsert(
-                [
-                    'cleaning_material_id' => $material->id,
-                    'room_type' => null,
-                    'room_size' => null,
-                    'cleaning_mode' => 'regular',
-                ],
-                [
-                    'quantity_per_room' => 0.100,
-                    'is_active' => true,
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ],
-            );
-        }
-
         $levels = DB::table('cleaning_dirtiness_levels')->orderBy('sort_order')->get();
         $services = DB::table('cleaning_special_services')->orderBy('id')->get();
         foreach ($services as $service) {
@@ -245,14 +227,6 @@ final class CleaningOperationalScenarioSeeder extends Seeder
                     'created_at' => now(),
                     'updated_at' => now(),
                 ],
-            );
-        }
-
-        $serviceId = DB::table('cleaning_services')->where('slug', 'standard-apartment-cleaning')->value('id');
-        if ($serviceId) {
-            DB::table('cleaning_booking_service')->updateOrInsert(
-                ['cleaning_booking_id' => $refs['completed']->id, 'cleaning_service_id' => $serviceId],
-                ['quantity' => 1, 'unit_price' => 200, 'total_price' => 200, 'created_at' => now(), 'updated_at' => now()],
             );
         }
 
@@ -596,16 +570,6 @@ final class CleaningOperationalScenarioSeeder extends Seeder
                 'requested_at' => now()->subMinutes(25),
                 'created_at' => now(),
                 'updated_at' => now(),
-            ],
-        );
-
-        DB::table('booking_reviews')->updateOrInsert(
-            ['booking_id' => $refs['completed']->id, 'booking_type' => self::MORPH, 'customer_id' => $refs['completed']->customer_id],
-            [
-                'rating' => 5,
-                'comment' => 'العامل ملتزم بالموعد والتنظيف ممتاز، خصوصاً المطبخ والحمام.',
-                'created_at' => now()->subDay(),
-                'updated_at' => now()->subDay(),
             ],
         );
 

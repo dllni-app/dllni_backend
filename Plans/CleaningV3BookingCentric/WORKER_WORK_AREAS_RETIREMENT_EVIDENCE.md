@@ -1,0 +1,9 @@
+# Worker work-area retirement and main financial profile parity
+
+- Source of truth: local main at 7eaeb21d; implementation remains on dev.
+- Retired work-area UI, filter, geographic coverage page and API, worker zone model/relations, writes, seed fixtures and area-based preferred/specific-worker and reschedule filtering. Retained neighborhood/address catalog and live GPS radius policy, urgent bypass, financial eligibility and schedule checks. Historical worker_zones schema/rows retained inactive to avoid destructive migration.
+- Removed the administrative status/trust-log tab, retaining existing trust score and account actions. Restored main WorkerInfolist financial summary/deposit summary fields, section layout and exact nine financial helper implementations. Removed expanded settlement table and extra finance widget; did not revert operational settlement or deposit safeguards.
+- Removed area models, route, use case, bloc, repository/transport, generated wiring and account menu in worker app; removed customer worker service areas display and model. Supervisor app had no affected area UI.
+- Targeted backend: 16 passed / 155 assertions, plus retired geographic coverage page and preserved existing neighborhood access restriction 1 passed / 3 assertions. Live GPS tests use current worker location fixtures rather than removed home-address coverage. PHP syntax checked 132 changed files. Nine helper methods compared to main and matched.
+- Worker Flutter targeted tests 72 passed; follow-up recovery test passed again. Customer worker profile tests 5 passed. Additional Dart analysis timed out; no full emulator or release validation. Local Playwright worker profile verified all four tabs at 1440/1280/1024; no horizontal overflow, page error or HTTP 5xx.
+- No database reset, destructive migration, commit, push or deployment. Foundry not available; native Filament components reused.

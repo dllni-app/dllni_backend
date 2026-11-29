@@ -18,14 +18,11 @@ use Modules\Cleaning\Enums\CleaningBillingMode;
 use Modules\Cleaning\Enums\CleaningBookingSessionStatus;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
-use Modules\Cleaning\Enums\ServiceCategory;
 use Modules\Cleaning\Events\CleaningBookingTrackingUpdated;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningBookingSession;
 use Modules\Cleaning\Models\CleaningBookingWorkerAssignment;
-use Modules\Cleaning\Models\CleaningService;
-use Modules\Cleaning\Models\ServicePricing;
 use Modules\Cleaning\Services\CleaningPricingCalculator;
 use Modules\Cleaning\Services\DepositService;
 use Modules\User\Services\UserCleaningOrderEstimationService;
@@ -1182,43 +1179,11 @@ it('rejects invalid cleaning mode values in user cleaning requests', function ()
     ]);
 });
 
-it('keeps legacy managed cleaning services informational and out of regular pricing', function (): void {
+it('rejects retired service selections and keeps regular room pricing unchanged', function (): void {
     $user = User::factory()->create();
     Sanctum::actingAs($user);
 
-    $serviceA = CleaningService::query()->create([
-        'name' => 'Deep clean add-on',
-        'slug' => 'deep-clean-addon-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'Deep cleaning',
-        'is_active' => true,
-    ]);
-    $serviceB = CleaningService::query()->create([
-        'name' => 'Kitchen add-on',
-        'slug' => 'kitchen-clean-addon-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'Kitchen focused cleaning',
-        'is_active' => true,
-    ]);
-
-    ServicePricing::query()->create([
-        'cleaning_service_id' => $serviceA->id,
-        'property_type' => 'apartment',
-        'living_room_size' => 'small',
-        'base_price' => 100,
-        'price_per_sqm' => null,
-        'min_hours' => 1,
-    ]);
-    ServicePricing::query()->create([
-        'cleaning_service_id' => $serviceB->id,
-        'property_type' => 'apartment',
-        'living_room_size' => 'small',
-        'base_price' => 80,
-        'price_per_sqm' => null,
-        'min_hours' => 1,
-    ]);
-
-    $response = postJson('/api/v1/user/cleaning/orders/estimate-price', [
+    $payload = [
         'propertyType' => 'apartment',
         'propertyDetails' => [
             'rooms' => 2,
@@ -1226,8 +1191,10 @@ it('keeps legacy managed cleaning services informational and out of regular pric
             'bathrooms' => 1,
             'living_room_size' => 'small',
         ],
-        'serviceIds' => [$serviceA->id, $serviceB->id],
-    ]);
+    ];
+    postJson('/api/v1/user/cleaning/orders/estimate-price', $payload + ['serviceIds' => [999001, 999002]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['serviceIds']);
+    $response = postJson('/api/v1/user/cleaning/orders/estimate-price', $payload);
 
     $response->assertOk();
     expect((float) $response->json('pricing.basePrice'))->toBe(282.0);
@@ -1236,43 +1203,11 @@ it('keeps legacy managed cleaning services informational and out of regular pric
     expect($response->json('pricing.serviceLines'))->toHaveCount(0);
 });
 
-it('keeps legacy managed cleaning services informational and out of deep pricing', function (): void {
+it('rejects retired service selections and keeps deep room pricing unchanged', function (): void {
     $user = User::factory()->create();
     Sanctum::actingAs($user);
 
-    $serviceA = CleaningService::query()->create([
-        'name' => 'Deep clean add-on',
-        'slug' => 'deep-clean-addon-flow-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'Deep cleaning',
-        'is_active' => true,
-    ]);
-    $serviceB = CleaningService::query()->create([
-        'name' => 'Kitchen add-on',
-        'slug' => 'kitchen-clean-addon-flow-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'Kitchen focused cleaning',
-        'is_active' => true,
-    ]);
-
-    ServicePricing::query()->create([
-        'cleaning_service_id' => $serviceA->id,
-        'property_type' => 'apartment',
-        'living_room_size' => 'small',
-        'base_price' => 100,
-        'price_per_sqm' => null,
-        'min_hours' => 1,
-    ]);
-    ServicePricing::query()->create([
-        'cleaning_service_id' => $serviceB->id,
-        'property_type' => 'apartment',
-        'living_room_size' => 'small',
-        'base_price' => 80,
-        'price_per_sqm' => null,
-        'min_hours' => 1,
-    ]);
-
-    $response = postJson('/api/v1/user/cleaning/orders/estimate-price', [
+    $payload = [
         'propertyType' => 'apartment',
         'propertyDetails' => [
             'rooms' => 2,
@@ -1281,8 +1216,10 @@ it('keeps legacy managed cleaning services informational and out of deep pricing
             'living_room_size' => 'small',
             'cleaning_mode' => 'deep',
         ],
-        'serviceIds' => [$serviceA->id, $serviceB->id],
-    ]);
+    ];
+    postJson('/api/v1/user/cleaning/orders/estimate-price', $payload + ['serviceIds' => [999001, 999002]])
+        ->assertUnprocessable()->assertJsonValidationErrors(['serviceIds']);
+    $response = postJson('/api/v1/user/cleaning/orders/estimate-price', $payload);
 
     $response->assertOk();
     expect((float) $response->json('pricing.basePrice'))->toBe(1125.0);
@@ -1421,7 +1358,7 @@ it('creates regular cleaning order with selected service names', function (): vo
 
     $booking = CleaningBooking::query()->findOrFail($orderId);
     expect($booking->cleaning_services)->toBe(['Balcony cleaning', 'Window cleaning']);
-    expect(DB::table('cleaning_booking_service')->where('cleaning_booking_id', $orderId)->count())->toBe(0);
+    expect(\Illuminate\Support\Facades\Schema::hasTable('cleaning_booking_service'))->toBeFalse();
 });
 
 it('allows schedule-only update on a pending cleaning order', function (): void {
@@ -1580,7 +1517,7 @@ it('updates regular cleaning order service names', function (): void {
 
     $booking = CleaningBooking::query()->findOrFail($orderId);
     expect($booking->cleaning_services)->toBe(['Regular service B', 'Regular service C']);
-    expect(DB::table('cleaning_booking_service')->where('cleaning_booking_id', $orderId)->count())->toBe(0);
+    expect(\Illuminate\Support\Facades\Schema::hasTable('cleaning_booking_service'))->toBeFalse();
 });
 
 it('cancels pending cleaning order and rejects cancelling completed order', function (): void {
@@ -1829,7 +1766,7 @@ it('creates event assistance order with custom service and does not sync booking
         'property_type' => 'event_assistance',
         'gender_preference' => 'male',
     ]);
-    expect(DB::table('cleaning_booking_service')->where('cleaning_booking_id', $orderId)->count())->toBe(0);
+    expect(\Illuminate\Support\Facades\Schema::hasTable('cleaning_booking_service'))->toBeFalse();
 });
 
 it('updates event assistance hours and custom service without service-based pricing', function (): void {
@@ -1880,7 +1817,7 @@ it('updates event assistance hours and custom service without service-based pric
     expect($update->json('order.propertyDetails.guest_count'))->toBe(60);
     expect($update->json('order.propertyDetails.custom_service'))->toBe('Updated manual support');
 
-    expect(DB::table('cleaning_booking_service')->where('cleaning_booking_id', $orderId)->count())->toBe(0);
+    expect(\Illuminate\Support\Facades\Schema::hasTable('cleaning_booking_service'))->toBeFalse();
 });
 
 it('validates required event assistance fields and rejects serviceIds', function (): void {

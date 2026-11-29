@@ -6,7 +6,6 @@ use App\Enums\AlertSeverity;
 use App\Enums\AlertType;
 use App\Enums\SystemAlertStatus;
 use App\Filament\Pages\CleaningOverview;
-use App\Filament\Pages\GeographicCoverage;
 use App\Filament\Pages\RestaurantSectionHub;
 use App\Filament\Pages\SupermarketSectionHub;
 use App\Filament\Pages\SupermarketStatsPage;
@@ -85,26 +84,10 @@ it('injects the latin digits script into the admin panel head', function (): voi
         ->assertSee("numberingSystem = 'latn'", escape: false);
 });
 
-it('allows an admin to load cleaning neighborhoods and geographic coverage pages', function (): void {
+it('keeps the existing neighborhood administration restriction and retires the worker coverage page', function (): void {
     $this->get(CleaningNeighborhoodResource::getUrl('index', [], isAbsolute: false))
-        ->assertSuccessful();
-    $this->get(GeographicCoverage::getUrl([], isAbsolute: false))
-        ->assertSuccessful();
-});
-
-it('keeps geographic coverage read-only and links to canonical neighborhood management', function (): void {
-    $neighborhood = CleaningNeighborhood::factory()->create([
-        'name_ar' => 'Coverage test neighborhood',
-    ]);
-
-    Livewire::test(GeographicCoverage::class)
-        ->assertCanSeeTableRecords([$neighborhood])
-        ->assertTableActionDoesNotExist('edit', record: $neighborhood)
-        ->assertTableActionDoesNotExist('toggle_active', record: $neighborhood)
-        ->assertTableBulkActionDoesNotExist('activate')
-        ->assertTableBulkActionDoesNotExist('deactivate')
-        ->assertSee(CleaningNeighborhoodResource::getUrl('index', [], isAbsolute: false), escape: false)
-        ->assertDontSee(CleaningNeighborhoodResource::getUrl('create', [], isAbsolute: false), escape: false);
+        ->assertForbidden();
+    $this->get('/admin/geographic-coverage')->assertNotFound();
 });
 
 it('allows an admin to load and submit the cleaning neighborhood create form', function (): void {

@@ -14,6 +14,7 @@ final class CleaningSupervisorCashReport extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
     protected static ?int $navigationSort = 23;
+    protected static bool $shouldRegisterNavigation = false;
     protected string $view = 'filament.cleaning-admin.pages.supervisor-cash-report';
 
     public static function canAccess(): bool
@@ -34,6 +35,12 @@ final class CleaningSupervisorCashReport extends Page
     public function getTitle(): string
     {
         return 'محاسبة مشرفي التنظيف';
+    }
+
+    public function mount(): void
+    {
+        abort_unless(static::canAccess(), 403);
+        $this->redirect(CleaningFinancialReport::getUrl(['section' => 'supervisors']));
     }
 
     public function accounts(): array

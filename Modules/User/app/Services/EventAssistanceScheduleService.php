@@ -120,7 +120,6 @@ final class EventAssistanceScheduleService
                 $addressLatitude,
                 $addressLongitude,
                 $preferredWorkerId,
-                null,
                 $requestMaterials && $sessionIndex === 0,
                 $this->specialServicesForSession($specialServices, (int) $session['sequence']),
                 max(1, $requiredWorkers),

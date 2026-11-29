@@ -162,6 +162,8 @@ final class CleaningSuiteConfigController
                     'id' => (int) $type->id,
                     'name' => (string) $type->name,
                     'slug' => (string) $type->slug,
+                    'iconKey' => $type->icon_key,
+                    'iconUrl' => \Modules\Cleaning\Support\CleaningCatalogIcons::url($type->icon_key ?: $type->slug, 'other'),
                     'fields' => $type->fields->map(static fn ($field): array => [
                         'id' => (int) $field->id,
                         'key' => (string) $field->key,

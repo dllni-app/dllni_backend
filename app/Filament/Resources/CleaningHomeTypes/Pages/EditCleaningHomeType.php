@@ -12,6 +12,13 @@ final class EditCleaningHomeType extends EditRecord
 {
     protected static string $resource = CleaningHomeTypeResource::class;
 
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        $data['section'] = \Modules\Cleaning\Models\CleaningHomeType::SECTION_PROPERTY;
+
+        return $data;
+    }
+
     protected function getHeaderActions(): array
     {
         return [

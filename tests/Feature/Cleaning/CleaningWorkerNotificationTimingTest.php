@@ -33,11 +33,6 @@ it('ignores legacy working-hour preferences when dispatching orders', function (
                 $dayKey => ['available' => true, 'data' => [['09:00' => '11:00']]],
             ],
         ]);
-        $outsideWorker->zones()->create([
-            'name' => 'Zone A',
-            'neighborhood_id' => $neighborhood->id,
-            'is_active' => true,
-        ]);
 
         $insideUser = \App\Models\User::factory()->create(['email' => 'worker-inside-hours@example.com']);
         $insideWorker = Worker::factory()->financiallyEligible()->create([
@@ -48,11 +43,6 @@ it('ignores legacy working-hour preferences when dispatching orders', function (
             'default_working_hours' => [
                 $dayKey => ['available' => true, 'data' => [['14:00' => '18:00']]],
             ],
-        ]);
-        $insideWorker->zones()->create([
-            'name' => 'Zone B',
-            'neighborhood_id' => $neighborhood->id,
-            'is_active' => true,
         ]);
 
         $booking = CleaningBooking::factory()->create([

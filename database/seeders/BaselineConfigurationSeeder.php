@@ -12,7 +12,6 @@ use Modules\Cleaning\Database\Seeders\CleaningBillingPolicySeeder;
 use Modules\Cleaning\Database\Seeders\CleaningDepositSettingsSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningFinancialSettingsSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningHomeTypeSeeder;
-use Modules\Cleaning\Database\Seeders\CleaningServiceSeeder;
 
 final class BaselineConfigurationSeeder extends Seeder
 {
@@ -35,7 +34,6 @@ final class BaselineConfigurationSeeder extends Seeder
         $this->callWhenTableEmpty('cleaning_financial_settings', CleaningFinancialSettingsSeeder::class);
         $this->callWhenTableEmpty('cleaning_home_types', CleaningHomeTypeSeeder::class);
         $this->callWhenTableEmpty('cleaning_neighborhoods', AleppoNeighborhoodSeeder::class);
-        $this->callWhenTableEmpty('cleaning_services', CleaningServiceSeeder::class);
     }
 
     /** @param class-string<Seeder> $seeder */

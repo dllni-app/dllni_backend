@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CleaningAttendanceIncidents\Schemas;
 
 use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
-use App\Filament\Resources\CleaningWorkers\CleaningWorkerResource;
+use App\Filament\Resources\Workers\WorkerResource;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment;
+use Modules\Cleaning\Models\CleaningBooking;
 
 final class CleaningAttendanceIncidentInfolist
 {
@@ -17,7 +18,6 @@ final class CleaningAttendanceIncidentInfolist
     {
         return $schema->components([
             Section::make('ملخص البلاغ')
-                ->description('حالة بلاغ التأخر أو عدم التوجه كما سجلها العميل، بدون أي تعديل يدوي على الحالة التشغيلية.')
                 ->schema([
                     TextEntry::make('incident_type')
                         ->label('نوع البلاغ')
@@ -54,26 +54,23 @@ final class CleaningAttendanceIncidentInfolist
                 ])
                 ->columns(3),
 
-            Section::make('الطلب والزيارة')
+            Section::make('الحجز')
                 ->schema([
                     TextEntry::make('booking_reference')
                         ->label('طلب التنظيف')
                         ->state(fn (CleaningBookingSessionWorkerAssignment $record): string => self::bookingReference($record))
-                        ->url(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->session?->booking !== null
+                        ->url(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->session?->booking !== null && CleaningBookingResource::canView($record->session->booking)
                             ? CleaningBookingResource::getUrl('view', ['record' => $record->session->booking])
                             : null),
-                    TextEntry::make('session.sequence')
-                        ->label('رقم الزيارة')
-                        ->formatStateUsing(fn (mixed $state): string => $state !== null ? 'زيارة '.(int) $state : '-'),
                     TextEntry::make('session.scheduled_date')
-                        ->label('تاريخ الزيارة')
+                        ->label('تاريخ الحجز')
                         ->date('Y-m-d')
                         ->placeholder('-'),
                     TextEntry::make('session.scheduled_time')
-                        ->label('وقت الزيارة')
+                        ->label('موعد الحجز')
                         ->placeholder('-'),
                     TextEntry::make('session.status')
-                        ->label('حالة الزيارة')
+                        ->label('حالة العمل')
                         ->formatStateUsing(fn (mixed $state): string => self::enumValue($state))
                         ->badge(),
                     TextEntry::make('session.coverage_status')
@@ -88,8 +85,8 @@ final class CleaningAttendanceIncidentInfolist
                     TextEntry::make('worker_name')
                         ->label('العامل')
                         ->state(fn (CleaningBookingSessionWorkerAssignment $record): string => self::workerName($record))
-                        ->url(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->worker !== null
-                            ? CleaningWorkerResource::getUrl('view', ['record' => $record->worker])
+                        ->url(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->worker !== null && WorkerResource::canView($record->worker)
+                            ? WorkerResource::getUrl('view', ['record' => $record->worker])
                             : null),
                     TextEntry::make('worker.user.phone')
                         ->label('رقم العامل')
@@ -108,7 +105,7 @@ final class CleaningAttendanceIncidentInfolist
                         ->dateTime('Y-m-d H:i')
                         ->placeholder('-'),
                     TextEntry::make('released_reason')
-                        ->label('سبب تحرير الإسناد')
+                        ->label('سبب الاستبدال أو الإلغاء')
                         ->placeholder('-')
                         ->columnSpanFull(),
                 ])
@@ -124,8 +121,8 @@ final class CleaningAttendanceIncidentInfolist
         }
 
         return filled($booking->booking_number)
-            ? (string) $booking->booking_number
-            : '#'.(int) $booking->id;
+            ? CleaningBooking::displayNumber((string) $booking->booking_number)
+            : CleaningBooking::displayNumber(CleaningBooking::numberForId((int) $booking->id));
     }
 
     private static function workerName(CleaningBookingSessionWorkerAssignment $record): string

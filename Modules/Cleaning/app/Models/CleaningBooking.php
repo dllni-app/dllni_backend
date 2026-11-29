@@ -18,7 +18,6 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Modules\Cleaning\Enums\CleaningAssignmentMode;
@@ -49,6 +48,38 @@ final class CleaningBooking extends Model
 
     public const WORKER_SCOPE_SPECIFIC = 'specific';
 
+    protected $hidden = ['seed_reference'];
+
+    public static function numberForId(int $id): string
+    {
+        return sprintf('CLN-%06d', $id);
+    }
+
+    public static function displayNumber(string $number): string
+    {
+        return '#'.ltrim($number, '#');
+    }
+
+    /** Finalize the public number before created observers, including quiet V3 inserts. */
+    protected function insertAndSetId(Builder $query, $attributes)
+    {
+        if (filled($attributes['booking_number'] ?? null)) {
+            parent::insertAndSetId($query, $attributes);
+
+            return;
+        }
+
+        $this->getConnection()->transaction(function () use ($query, $attributes): void {
+            // The unique non-null column needs a temporary value until the database allocates the ID.
+            $attributes['booking_number'] = 'CLN-PENDING-'.\Illuminate\Support\Str::uuid();
+            parent::insertAndSetId($query, $attributes);
+            $number = self::numberForId((int) $this->getKey());
+            $this->getConnection()->table($this->getTable())->where($this->getKeyName(), $this->getKey())
+                ->update(['booking_number' => $number]);
+            $this->setAttribute('booking_number', $number);
+        });
+    }
+
     protected $fillable = [
         'customer_id',
         'worker_id',
@@ -72,6 +103,7 @@ final class CleaningBooking extends Model
         'cancellation_policy_id',
         'billing_policy_id',
         'booking_number',
+        'seed_reference',
         'status',
         'booking_kind',
         'capability_schema_version',
@@ -80,6 +112,7 @@ final class CleaningBooking extends Model
         'property_details',
         'event_dynamic_answers',
         'cleaning_services',
+        'service_lines',
         'address_latitude',
         'address_longitude',
         'neighborhood_id',
@@ -224,13 +257,6 @@ final class CleaningBooking extends Model
         return $this->belongsTo(CleaningBillingPolicy::class, 'billing_policy_id');
     }
 
-    public function services(): BelongsToMany
-    {
-        return $this->belongsToMany(CleaningService::class, 'cleaning_booking_service')
-            ->withPivot(['quantity', 'unit_price', 'total_price'])
-            ->withTimestamps();
-    }
-
     public function addons(): HasMany
     {
         return $this->hasMany(BookingAddon::class);
@@ -323,6 +349,7 @@ final class CleaningBooking extends Model
             'property_details' => 'array',
             'event_dynamic_answers' => 'array',
             'cleaning_services' => 'array',
+            'service_lines' => 'array',
             'worker_finished_cleaning_services' => 'array',
             'worker_finished_property_rooms' => 'array',
             'estimated_sqm' => 'decimal:2',

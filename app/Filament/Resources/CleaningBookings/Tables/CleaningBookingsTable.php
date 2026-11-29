@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningBookings\Tables;
 
+use App\Filament\Resources\CleaningBookings\Actions\CancelCleaningBookingAction;
 use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
 use App\Models\Worker;
+use App\Models\User;
 use BackedEnum;
 use Carbon\Carbon;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -30,7 +34,10 @@ use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment;
+use Modules\Cleaning\Models\CleaningBookingWorkerAssignment;
+use Modules\Cleaning\Models\CleaningSupervisorAssignment;
 use Modules\Cleaning\Services\CleaningBookingAdminPricingService;
+use Modules\Cleaning\Services\CleaningBookingFinancialExposureService;
 use Modules\Cleaning\Services\CleaningBookingTeamPresentation;
 use Modules\Cleaning\Services\CleaningBookingTeamService;
 use Modules\Cleaning\Services\CleaningOperationsReportingService;
@@ -48,11 +55,16 @@ final class CleaningBookingsTable
         return $table
             ->columns([
                 TextColumn::make('booking_number')
-                    ->label(self::headerLabel('رقم الحجز', 'المعرّف الفريد للحجز.'))
-                    ->searchable()
+                    ->label(__('cleaning_admin.booking_workspace.booking'))
+                    ->formatStateUsing(fn (string $state): string => CleaningBooking::displayNumber($state))
+                    ->description(fn (CleaningBooking $record): string => $record->dashboardKindLabel())
+                    ->url(fn (CleaningBooking $record): ?string => CleaningBookingResource::canView($record)
+                        ? CleaningBookingResource::getUrl('view', ['record' => $record]) : null)
+                    ->weight(FontWeight::Medium)
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where('booking_number', 'like', '%'.ltrim($search, '#').'%'))
                     ->sortable(),
                 TextColumn::make('status')
-                    ->label(self::headerLabel('الحالة', 'الحالة الحالية للحجز.'))
+                    ->label(__('cleaning_admin.booking_workspace.status'))
                     ->badge()
                     ->color(fn ($state): string => self::statusColor($state))
                     ->formatStateUsing(function ($state, CleaningBooking $record): string {
@@ -63,7 +75,8 @@ final class CleaningBookingsTable
                     ->label(self::headerLabel('نوع الحجز', 'يميز بين تنظيف عادي، تنظيف عميق، وطلب مساعدة مناسبة.'))
                     ->getStateUsing(fn (CleaningBooking $record): string => $record->dashboardKindLabel())
                     ->badge()
-                    ->color(fn (CleaningBooking $record): string => $record->dashboardKindColor()),
+                    ->color(fn (CleaningBooking $record): string => $record->dashboardKindColor())
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('event_progress')
                     ->label(self::headerLabel('تقدم المناسبة', 'عدد أيام المناسبة المكتملة من إجمالي أيام التنفيذ.'))
                     ->getStateUsing(function (CleaningBooking $record): string {
@@ -80,7 +93,7 @@ final class CleaningBookingsTable
                     })
                     ->badge()
                     ->color('info')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('event_next_appointment')
                     ->label(self::headerLabel('موعد المناسبة القادم', 'أقرب يوم تنفيذ غير منتهٍ ضمن نفس رقم الحجز.'))
                     ->getStateUsing(function (CleaningBooking $record): string {
@@ -100,34 +113,36 @@ final class CleaningBookingsTable
 
                         return $next->scheduled_date?->format('Y-m-d').' '.self::time($next->scheduled_time);
                     })
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('cancelled_by_role')
                     ->label(self::headerLabel('مصدر الإلغاء', 'يوضح الجهة التي ألغت الحجز.'))
                     ->badge()
                     ->color(fn ($state): string => self::cancellationSourceColor($state))
                     ->formatStateUsing(fn ($state): string => self::cancellationSourceLabel($state))
                     ->placeholder('-')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('customer.name')
-                    ->label(self::headerLabel('العميل', 'العميل الذي طلب الخدمة.'))
+                    ->label(__('cleaning_admin.booking_workspace.customer'))
                     ->searchable(),
                 TextColumn::make('assigned_workers')
                     ->label(self::headerLabel('العاملون المستلمون', 'العاملون المقبولون لهذا الطلب.'))
                     ->getStateUsing(fn (CleaningBooking $record): array => self::assignedWorkerNames($record))
                     ->badge()
                     ->color('success')
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('preferred_workers')
                     ->label(self::headerLabel('العاملون المفضلون', 'قد يحتوي الحجز على أكثر من عامل مفضل.'))
                     ->getStateUsing(fn (CleaningBooking $record): array => self::preferredWorkerNames($record))
                     ->badge()
                     ->color('info')
                     ->placeholder('-')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('number_of_workers')
                     ->label(self::headerLabel('عدد العاملين المطلوب', 'عدد العاملين المطلوبين لتنفيذ الحجز.'))
                     ->formatStateUsing(fn ($state): string => self::integer($state))
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('estimated_duration_display')
                     ->label(self::headerLabel('مدة العمل المتوقعة', 'المدة التقديرية للعمل في هذا الحجز بالساعات.'))
                     ->getStateUsing(fn (CleaningBooking $record): string => CleaningV3DisplayFormatter::duration(
@@ -135,56 +150,82 @@ final class CleaningBookingsTable
                             ?? (int) round(max(0.0, (float) ($record->estimated_hours ?: $record->total_hours ?: 0)) * 60)
                     ))
                     ->badge()
-                    ->color('info'),
+                    ->color('info')
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('team_progress')
+                    ->label(__('cleaning_admin.booking_workspace.team'))
+                    ->extraAttributes(['dir' => 'ltr', 'style' => 'unicode-bidi:isolate'])
+                    ->getStateUsing(function (CleaningBooking $record): string {
+                        $counts = app(CleaningBookingTeamPresentation::class)->counts($record, preferLoaded: true);
+                        return $counts['accepted'].' / '.$counts['required'];
+                    }),
+                TextColumn::make('dispatch_deadline')
+                    ->label(__('cleaning_admin.dispatch.deadline'))
+                    ->state(fn (CleaningBooking $record): ?string => app(CleaningOperationsReportingService::class)->dispatchReviewRows($record)[0]['deadline'] ?? null)
+                    ->description(function (CleaningBooking $record): ?string {
+                        $row = app(CleaningOperationsReportingService::class)->dispatchReviewRows($record)[0] ?? null;
+                        return $row === null ? null : __('cleaning_admin.dispatch.states.'.$row['status']);
+                    })
+                    ->visible(fn ($livewire): bool => \App\Filament\Resources\CleaningV3VisitDispatches\CleaningV3VisitDispatchResource::canViewAny()
+                        && ($livewire->activeTab === 'understaffed' || data_get($livewire->tableFilters, 'review_condition.value') === 'understaffed'))
+                    ->placeholder('—'),
                 TextColumn::make('accepted_workers')
                     ->label(self::headerLabel('العاملون المقبولون', 'عدد العمال المقبولين لهذا الطلب.'))
-                    ->getStateUsing(fn (CleaningBooking $record): int => app(CleaningBookingTeamPresentation::class)->counts($record)['accepted'])
+                    ->getStateUsing(fn (CleaningBooking $record): int => app(CleaningBookingTeamPresentation::class)->counts($record, preferLoaded: true)['accepted'])
                     ->badge()
-                    ->color(fn (int $state): string => $state > 0 ? 'info' : 'gray'),
+                    ->color(fn (int $state): string => $state > 0 ? 'info' : 'gray')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('remaining_workers')
                     ->label(self::headerLabel('العاملون المتبقون', 'العدد المتبقي من العمال لتنفيذ هذا الطلب.'))
-                    ->getStateUsing(fn (CleaningBooking $record): int => app(CleaningBookingTeamPresentation::class)->counts($record)['remaining'])
+                    ->getStateUsing(fn (CleaningBooking $record): int => app(CleaningBookingTeamPresentation::class)->counts($record, preferLoaded: true)['remaining'])
                     ->badge()
-                    ->color(fn (int $state): string => $state > 0 ? 'warning' : 'success'),
+                    ->color(fn (int $state): string => $state > 0 ? 'warning' : 'success')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('property_details.event_type')
                     ->label(self::headerLabel('نوع المناسبة', 'نوع المناسبة في طلبات مساعدة المناسبات.'))
                     ->formatStateUsing(fn (?string $state): string => self::eventTypeLabel($state))
                     ->placeholder('-')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('scheduled_date')
-                    ->label(self::headerLabel('التاريخ', 'تاريخ تنفيذ الخدمة.'))
+                    ->label(__('cleaning_admin.booking_workspace.appointment'))
                     ->date('Y-m-d')
+                    ->description(fn (CleaningBooking $record): string => self::time($record->scheduled_time))
                     ->sortable(),
                 TextColumn::make('scheduled_time')
                     ->label(self::headerLabel('الوقت', 'وقت بداية الخدمة بنظام 12 ساعة.'))
-                    ->formatStateUsing(fn ($state): string => self::time($state)),
+                    ->formatStateUsing(fn ($state): string => self::time($state))
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('total_price')
-                    ->label(self::headerLabel('الإجمالي', 'المبلغ الإجمالي بأرقام صحيحة.'))
+                    ->label(__('cleaning_admin.booking_workspace.amount'))
                     ->formatStateUsing(fn ($state, CleaningBooking $record): string => ($record->getAttributes()['contract_version'] ?? null) === 'v3'
                         ? CleaningV3DisplayFormatter::money($record->getRawOriginal('total_price')) : self::money($state))
                     ->weight(FontWeight::Bold)
-                    ->color('success')
+                    ->color('gray')
                     ->tooltip(fn (CleaningBooking $record): string => self::priceFormula($record))
                     ->sortable(),
                 TextColumn::make('worker_payout')
-                    ->label(self::headerLabel('مستحقات العامل', 'إجمالي المستحقات المحسوبة للعاملين.'))
-                    ->getStateUsing(fn (CleaningBooking $record): float => self::workerPayoutAmount($record))
-                    ->formatStateUsing(fn ($state): string => self::money($state))
+                    ->label(__('cleaning_admin.booking_workspace.assignment_amount'))
+                    ->getStateUsing(fn (CleaningBooking $record): ?string => $record->contract_version === 'v3'
+                        ? (($amount = app(CleaningBookingFinancialExposureService::class)->v3AssignmentAmounts($record)['total'] ?? null) === null
+                            ? null : CleaningV3DisplayFormatter::money($amount))
+                        : self::money(self::workerPayoutAmount($record)))
+                    ->placeholder(__('cleaning_admin.booking_workspace.unavailable'))
                     ->weight(FontWeight::Bold)
                     ->color('info')
                     ->tooltip(fn (CleaningBooking $record): string => self::workerPayoutFormula($record))
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('disputes_count')
                     ->getStateUsing(fn (CleaningBooking $record): int => (int) ($record->disputes_count ?? 0))
-                    ->label(self::headerLabel('عدد النزاعات', 'عدد النزاعات المرتبطة بالحجز.')),
+                    ->label(self::headerLabel('عدد النزاعات', 'عدد النزاعات المرتبطة بالحجز.'))
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('created_at')
+                    ->label(__('cleaning_admin.booking_workspace.created'))
+                    ->dateTime('Y-m-d H:i')
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->with([
-                    'customer',
-                    'worker.user',
-                    'preferredWorker.user',
-                    'rooms',
-                    'workerAssignments.worker.user',
                     'sessions.workerAssignments.worker.user',
                 ])
                 ->withCount([
@@ -193,6 +234,100 @@ final class CleaningBookingsTable
                     'acceptedWorkerAssignments',
                 ]))
             ->filters([
+                Filter::make('scheduled_range')
+                    ->label(__('cleaning_admin.booking_workspace.date_range'))
+                    ->schema([
+                        DatePicker::make('from')->label(__('cleaning_admin.booking_workspace.from')),
+                        DatePicker::make('until')->label(__('cleaning_admin.booking_workspace.until'))->afterOrEqual('from'),
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $from = $data['from'] ?? null;
+                        $until = $data['until'] ?? null;
+                        if (! $from && ! $until) {
+                            return $query;
+                        }
+                        $date = fn (Builder $q): Builder => $q
+                            ->when($from, fn (Builder $q): Builder => $q->whereDate('scheduled_date', '>=', $from))
+                            ->when($until, fn (Builder $q): Builder => $q->whereDate('scheduled_date', '<=', $until));
+                        return $query->where(fn (Builder $q): Builder => $q
+                            ->whereHas('sessions', fn (Builder $s): Builder => $date($s)->where('status', '!=', 'superseded'))
+                            ->orWhere(fn (Builder $legacy): Builder => $date($legacy)->whereDoesntHave('sessions')));
+                    }),
+                Filter::make('operational_hold')
+                    ->label(__('cleaning_admin.booking_workspace.hold'))
+                    ->query(fn (Builder $query): Builder => app(CleaningOperationsReportingService::class)->heldBookingsQuery($query)),
+                SelectFilter::make('review_condition')
+                    ->label(__('cleaning_admin.booking_workspace.review_type'))
+                    ->options(fn (): array => [
+                        'understaffed' => __('cleaning_admin.booking_workspace.understaffed'),
+                        'supervisor_review' => __('cleaning_admin.booking_workspace.supervisor_review'),
+                        'preparation_review' => __('cleaning_admin.booking_workspace.preparation_review'),
+                        ...(\Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized() ? [
+                            'financial_review' => __('cleaning_admin.booking_workspace.financial_review'),
+                        ] : []),
+                        ...(\App\Filament\Resources\CleaningScheduleChangeRequests\CleaningScheduleChangeRequestResource::canViewAny() ? [
+                            'pending_schedule_change' => __('cleaning_admin.booking_workspace.pending_schedule_change'),
+                        ] : []),
+                        'pending_price_change' => __('cleaning_admin.booking_workspace.pending_price_change'),
+                        'pending_extension' => __('cleaning_admin.booking_workspace.pending_extension'),
+                        ...(\App\Filament\Resources\CleaningCustomerIncidents\CleaningCustomerIncidentResource::canViewAny() ? [
+                            'customer_incident' => __('cleaning_admin.booking_workspace.customer_incident'),
+                        ] : []),
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $reporting = app(CleaningOperationsReportingService::class);
+                        return match ($data['value'] ?? null) {
+                            'understaffed' => $reporting->understaffedBookingsQuery($query),
+                            'supervisor_review' => $reporting->supervisorReviewBookingsQuery($query),
+                            'preparation_review' => $reporting->preparationReviewBookingsQuery($query),
+                            'financial_review' => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
+                                ? $reporting->financialReviewBookingsQuery($query) : $query->whereRaw('1 = 0'),
+                            'pending_schedule_change' => \App\Filament\Resources\CleaningScheduleChangeRequests\CleaningScheduleChangeRequestResource::canViewAny()
+                                ? $reporting->pendingScheduleChangesQuery($query) : $query->whereRaw('1 = 0'),
+                            'pending_price_change' => $reporting->pendingPriceChangesQuery($query),
+                            'pending_extension' => $reporting->pendingExtensionsQuery($query),
+                            'customer_incident' => \App\Filament\Resources\CleaningCustomerIncidents\CleaningCustomerIncidentResource::canViewAny()
+                                ? $reporting->customerIncidentBookingsQuery($query) : $query->whereRaw('1 = 0'),
+                            default => $query,
+                        };
+                    }),
+                Filter::make('worker')
+                    ->label(__('cleaning_admin.booking_workspace.worker'))
+                    ->schema([
+                        Select::make('id')->label(__('cleaning_admin.booking_workspace.worker'))->searchable()
+                            ->getSearchResultsUsing(fn (string $search): array => self::assignedWorkersQuery()
+                                ->where('first_name', 'like', '%'.$search.'%')->orderBy('first_name')->limit(50)->pluck('first_name', 'id')->all())
+                            ->getOptionLabelUsing(fn ($value): ?string => self::assignedWorkersQuery()->whereKey($value)->value('first_name')),
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        if (! filled($data['id'] ?? null)) {
+                            return $query;
+                        }
+                        $workerId = (int) $data['id'];
+                        return $query->where(fn (Builder $scope): Builder => $scope
+                            ->whereHas('sessions', fn (Builder $session): Builder => $session
+                                ->where('status', '!=', 'superseded')
+                                ->whereHas('workerAssignments', fn (Builder $assignment): Builder => $assignment
+                                    ->where('worker_id', $workerId)->whereNull('released_at')
+                                    ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())))
+                            ->orWhere(fn (Builder $legacy): Builder => $legacy->whereDoesntHave('sessions')
+                                ->where(fn (Builder $assignment): Builder => $assignment
+                                    ->whereHas('acceptedWorkerAssignments', fn (Builder $a): Builder => $a->where('worker_id', $workerId))
+                                    ->orWhere('worker_id', $workerId))));
+                    }),
+                Filter::make('supervisor')
+                    ->label(__('cleaning_admin.booking_workspace.supervisor'))
+                    ->schema([
+                        Select::make('id')->label(__('cleaning_admin.booking_workspace.supervisor'))->searchable()
+                            ->getSearchResultsUsing(fn (string $search): array => self::assignedSupervisorsQuery()
+                                ->where('name', 'like', '%'.$search.'%')->orderBy('name')->limit(50)->pluck('name', 'id')->all())
+                            ->getOptionLabelUsing(fn ($value): ?string => self::assignedSupervisorsQuery()->whereKey($value)->value('name')),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        filled($data['id'] ?? null),
+                        fn (Builder $q): Builder => $q->whereHas('supervisorAssignments', fn (Builder $a): Builder => $a
+                            ->where('supervisor_user_id', (int) $data['id'])->where('active_slot', 1)->whereNull('released_at')),
+                    )),
                 SelectFilter::make('status')
                     ->label('الحالة')
                     ->options(collect(CleaningBookingStatus::cases())->mapWithKeys(fn (CleaningBookingStatus $case): array => [$case->value => $case->label()])->all()),
@@ -203,13 +338,13 @@ final class CleaningBookingsTable
                     ->label('يوجد بلاغ تأخر')
                     ->query(fn (Builder $query): Builder => $query->whereHas(
                         'sessions.workerAssignments',
-                        fn (Builder $assignmentQuery): Builder => $assignmentQuery->whereNotNull('late_reported_at'),
+                        fn (Builder $assignmentQuery): Builder => $assignmentQuery->whereNotNull('late_reported_at')->whereNull('attendance_resolved_at'),
                     )),
                 Filter::make('has_no_travel_session')
                     ->label('يوجد بلاغ عدم تنقل')
                     ->query(fn (Builder $query): Builder => $query->whereHas(
                         'sessions.workerAssignments',
-                        fn (Builder $assignmentQuery): Builder => $assignmentQuery->whereNotNull('no_travel_reported_at'),
+                        fn (Builder $assignmentQuery): Builder => $assignmentQuery->whereNotNull('no_travel_reported_at')->whereNull('attendance_resolved_at'),
                     )),
                 Filter::make('scheduled_today')
                     ->label('مجدول اليوم')
@@ -233,15 +368,10 @@ final class CleaningBookingsTable
                     )),
                 Filter::make('partial_team')
                     ->label('فريق جزئي')
-                    ->query(fn (Builder $query): Builder => $query
-                        ->whereIn('status', [CleaningBookingStatus::Pending->value, CleaningBookingStatus::PartiallyCompleted->value])
-                        ->whereHas('acceptedWorkerAssignments')),
+                    ->query(fn (Builder $query): Builder => self::teamCompletenessQuery($query, false)),
                 Filter::make('fulfilled_team')
                     ->label('فريق مكتمل')
-                    ->query(fn (Builder $query): Builder => $query->whereIn('status', [
-                        CleaningBookingStatus::WorkerAssigned->value,
-                        CleaningBookingStatus::PartiallyCompleted->value,
-                    ])),
+                    ->query(fn (Builder $query): Builder => self::teamCompletenessQuery($query, true)),
                 SelectFilter::make('property_type')
                     ->label('نوع الحجز / العقار')
                     ->options([
@@ -254,6 +384,8 @@ final class CleaningBookingsTable
                     ]),
             ])
             ->recordActions([
+                ViewAction::make()->label(__('cleaning_admin.shared.actions.view')),
+                ActionGroup::make([
                 Action::make('change_room_quantity')
                     ->label('تعديل عدد الغرف')
                     ->icon('heroicon-o-home-modern')
@@ -504,125 +636,60 @@ final class CleaningBookingsTable
                         self::notifyAdminWorkerAssignment($updated, $incoming, $oldStatus);
                         Notification::make()->title('تم استبدال العامل بنجاح')->success()->send();
                     }),
-                Action::make('cancel_booking')
-                    ->label('إلغاء الحجز')
-                    ->icon('heroicon-o-x-circle')
-                    ->color('danger')
-                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version !== 'v3' && ! in_array($record->status, [
-                        CleaningBookingStatus::Completed,
-                        CleaningBookingStatus::Cancelled,
-                        CleaningBookingStatus::UnderDispute,
-                        CleaningBookingStatus::PartiallyCompleted,
-                    ], true))
-                    ->requiresConfirmation()
-                    ->modalHeading('إلغاء الحجز')
-                    ->modalDescription('سيتم إلغاء الحجز وإرسال إشعار للعميل بأن الحجز تم إلغاؤه من قبل الإدارة.')
-                    ->form([
-                        Textarea::make('reason')
-                            ->label('سبب الإلغاء')
-                            ->required()
-                            ->maxLength(1000),
-                    ])
-                    ->action(function (CleaningBooking $record, array $data): void {
-                        $fromStatus = $record->status instanceof BackedEnum
-                            ? (string) $record->status->value
-                            : (string) $record->status;
-
-                        $cancelled = DB::transaction(function () use ($record, $data): CleaningBooking {
-                            $booking = CleaningBooking::query()
-                                ->whereKey($record->getKey())
-                                ->lockForUpdate()
-                                ->firstOrFail();
-
-                            abort_if($booking->contract_version === 'v3', 409, 'V3_CANCELLATION_POLICY_REQUIRED');
-
-                            if (in_array($booking->status, [
-                                CleaningBookingStatus::Completed,
-                                CleaningBookingStatus::Cancelled,
-                                CleaningBookingStatus::UnderDispute,
-                                CleaningBookingStatus::PartiallyCompleted,
-                            ], true)) {
-                                return $booking;
-                            }
-
-                            $cancelledAt = now();
-                            $reason = mb_trim((string) $data['reason']);
-                            $sessionIds = $booking->sessions()
-                                ->whereNotIn('status', CleaningBookingSessionStatus::terminalValues())
-                                ->pluck('id');
-
-                            if ($sessionIds->isNotEmpty()) {
-                                CleaningBookingSessionWorkerAssignment::query()
-                                    ->whereIn('cleaning_booking_session_id', $sessionIds)
-                                    ->whereNotIn('status', [
-                                        CleaningBookingWorkerAssignmentStatus::Completed->value,
-                                        CleaningBookingWorkerAssignmentStatus::Rejected->value,
-                                        CleaningBookingWorkerAssignmentStatus::Withdrawn->value,
-                                        CleaningBookingWorkerAssignmentStatus::Cancelled->value,
-                                    ])
-                                    ->update([
-                                        'status' => CleaningBookingWorkerAssignmentStatus::Cancelled->value,
-                                        'released_at' => $cancelledAt,
-                                        'released_reason' => 'ألغت الإدارة الحجز: '.$reason,
-                                    ]);
-
-                                $booking->sessions()
-                                    ->whereIn('id', $sessionIds)
-                                    ->update([
-                                        'status' => CleaningBookingSessionStatus::Cancelled->value,
-                                        'cancelled_at' => $cancelledAt,
-                                        'cancellation_reason' => $reason,
-                                        'cancelled_by_role' => 'admin',
-                                    ]);
-                            }
-
-                            $booking->forceFill([
-                                'status' => CleaningBookingStatus::Cancelled,
-                                'cancelled_at' => $cancelledAt,
-                                'cancellation_reason' => $reason,
-                                'cancelled_by_role' => 'admin',
-                                'cancellation_fee' => 0,
-                            ])->save();
-
-                            app(CleaningMaterialInventoryService::class)->releaseForBooking($booking);
-
-                            return $booking->fresh();
-                        });
-
-                        if ($cancelled->status !== CleaningBookingStatus::Cancelled) {
-                            Notification::make()
-                                ->title('تعذر إلغاء الحجز في حالته الحالية')
-                                ->danger()
-                                ->send();
-
-                            return;
-                        }
-
-                        app(CleaningLifecycleNotificationService::class)->notifyCustomer(
-                            booking: $cancelled,
-                            canonicalType: 'cleaning.booking.admin_cancelled',
-                            action: 'admin_cancelled',
-                            actorRole: 'admin',
-                            fromStatus: $fromStatus,
-                            occurredAt: $cancelled->cancelled_at?->toIso8601String(),
-                            extraData: [
-                                'cancellationReason' => $cancelled->cancellation_reason,
-                                'cancellation_reason' => $cancelled->cancellation_reason,
-                            ],
-                        );
-
-                        $record->setRawAttributes($cancelled->getAttributes(), true);
-
-                        Notification::make()
-                            ->title('تم إلغاء الحجز بنجاح')
-                            ->success()
-                            ->send();
-                    }),
+                CancelCleaningBookingAction::make(),
                 EditAction::make()
                     ->label('تعديل كامل الحجز')
                     ->visible(fn (CleaningBooking $record): bool => CleaningBookingResource::canEdit($record)),
-                ViewAction::make()->label('عرض'),
+                ])->label(__('cleaning_admin.booking_workspace.more_actions')),
             ]);
+    }
+
+    private static function teamCompletenessQuery(Builder $query, bool $complete): Builder
+    {
+        // Exact non-event V3 execution only. Preserve the existing legacy/event
+        // status-filter contract instead of reinterpreting historical groups.
+        $event = UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE;
+        $active = fn (Builder $session): Builder => $session->where('status', '!=', 'superseded');
+        $statuses = CleaningBookingWorkerAssignmentStatus::acceptedValues();
+        $countSql = "(SELECT COUNT(DISTINCT a.worker_id) FROM cleaning_booking_session_worker_assignments a
+            WHERE a.cleaning_booking_session_id = cleaning_booking_sessions.id AND a.released_at IS NULL
+            AND a.status IN (".implode(',', array_fill(0, count($statuses), '?')).")
+            AND (cleaning_booking_sessions.status <> 'completed' OR a.status = 'completed'))";
+        $requiredSql = 'CASE WHEN COALESCE(cleaning_booking_sessions.required_workers,1) < 1 THEN 1 ELSE COALESCE(cleaning_booking_sessions.required_workers,1) END';
+
+        return $query->where(function (Builder $scope) use ($complete, $event, $active, $statuses, $countSql, $requiredSql): void {
+            $scope->where(fn (Builder $daily): Builder => $daily->where('contract_version', 'v3')
+                ->where(fn (Builder $kind): Builder => $kind->whereNull('property_type')->orWhere('property_type', '!=', $event))
+                ->whereHas('sessions', $active, '=', 1)
+                ->whereHas('sessions', fn (Builder $session): Builder => $active($session)
+                    ->whereRaw($countSql.($complete ? ' >= ' : ' < ').$requiredSql, $statuses)
+                    ->when(! $complete, fn (Builder $s): Builder => $s->whereRaw($countSql.' > 0', $statuses))))
+                ->orWhere(function (Builder $legacy) use ($complete, $event): void {
+                    $legacy->where(fn (Builder $contract): Builder => $contract->whereNull('contract_version')
+                        ->orWhere('contract_version', '!=', 'v3')->orWhere('property_type', $event));
+                    if ($complete) {
+                        $legacy->whereIn('status', [CleaningBookingStatus::WorkerAssigned->value, CleaningBookingStatus::PartiallyCompleted->value]);
+                    } else {
+                        $legacy->whereIn('status', [CleaningBookingStatus::Pending->value, CleaningBookingStatus::PartiallyCompleted->value])
+                            ->whereHas('acceptedWorkerAssignments');
+                    }
+                });
+        });
+    }
+
+    private static function assignedWorkersQuery(): Builder
+    {
+        // Limit lookup options to workers already associated with cleaning
+        // bookings that this resource's booking-view permission covers.
+        return Worker::query()->where(fn (Builder $q): Builder => $q
+            ->whereIn('id', CleaningBookingSessionWorkerAssignment::query()->select('worker_id'))
+            ->orWhereIn('id', CleaningBookingWorkerAssignment::query()->select('worker_id'))
+            ->orWhereIn('id', CleaningBooking::query()->select('worker_id')->whereNotNull('worker_id')));
+    }
+
+    private static function assignedSupervisorsQuery(): Builder
+    {
+        return User::query()->whereIn('id', CleaningSupervisorAssignment::query()->select('supervisor_user_id'));
     }
 
     private static function assertDashboardWorkerEligibility(CleaningBooking $booking, Worker $worker): void
@@ -836,6 +903,9 @@ final class CleaningBookingsTable
 
     private static function priceFormula(CleaningBooking $record): string
     {
+        if ($record->contract_version === 'v3') {
+            return __('cleaning_admin.booking_workspace.amount_explanation');
+        }
         return sprintf(
             'قيمة الخدمة %s، الإضافات %s، التنقل %s، رسوم الإلغاء %s، هامش الإدارة داخل الخدمة وليس إضافة على العميل %s، إجمالي العميل %s',
             self::money($record->base_price),
@@ -849,11 +919,6 @@ final class CleaningBookingsTable
 
     private static function workerPayoutAmount(CleaningBooking $record): float
     {
-        if (($record->getAttributes()['contract_version'] ?? null) === 'v3') {
-            $session = app(CleaningBookingTeamPresentation::class)->displaySession($record);
-            return $session === null ? 0.0 : (float) $session->workerAssignments()
-                ->whereNull('released_at')->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())->sum('worker_amount');
-        }
         $assignments = $record->relationLoaded('workerAssignments')
             ? $record->workerAssignments
             : $record->workerAssignments()->get();
@@ -879,6 +944,9 @@ final class CleaningBookingsTable
 
     private static function workerPayoutFormula(CleaningBooking $record): string
     {
+        if ($record->contract_version === 'v3') {
+            return __('cleaning_admin.booking_workspace.assignment_explanation');
+        }
         $assignments = $record->relationLoaded('workerAssignments')
             ? $record->workerAssignments
             : $record->workerAssignments()->get();
@@ -1097,10 +1165,7 @@ final class CleaningBookingsTable
     private static function headerLabel(string $label, string $description): HtmlString
     {
         return new HtmlString(
-            '<span style="display:flex;flex-direction:column;line-height:1.2;">'
-                .'<span style="display:block;font-weight:600;color:inherit;">'.e($label).'</span>'
-                .'<span style="display:block;margin-top:2px;font-size:11px;font-weight:400;color:#9ca3af;">'.e($description).'</span>'
-                .'</span>',
+            '<span title="'.e($description).'">'.e($label).'</span>',
         );
     }
 }

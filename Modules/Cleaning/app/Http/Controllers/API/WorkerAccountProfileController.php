@@ -65,7 +65,7 @@ final class WorkerAccountProfileController
             $worker->update($workerUpdates);
         }
 
-        return WorkerResource::make($worker->fresh()->load(['user', 'zones', 'media']));
+        return WorkerResource::make($worker->fresh()->load(['user', 'media']));
     }
 
     public function updatePassword(WorkerAccountPasswordUpdateRequest $request): JsonResponse

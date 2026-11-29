@@ -44,7 +44,7 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
     public function handle(): void
     {
         $booking = CleaningBooking::find($this->cleaningBookingId);
-        if (! $booking || $booking->contract_version === 'v3') {
+        if (! $booking) {
             return;
         }
 
@@ -52,6 +52,11 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
             ? $booking->status->value
             : (string) $booking->status;
         if (! in_array($status, ['pending', 'worker_assigned'], true) || ! app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
+            return;
+        }
+
+        if ($booking->contract_version === 'v3') {
+            $this->dispatchV3Visits($booking);
             return;
         }
 
@@ -330,6 +335,27 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
         }
     }
 
+    private function dispatchV3Visits(CleaningBooking $booking): void
+    {
+        $visibility = app(\Modules\Cleaning\Services\CleaningBookingWorkerSessionVisibilityService::class);
+        $acceptance = app(\Modules\Cleaning\Services\CleaningBookingSessionAcceptanceService::class);
+        Worker::query()->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('is_suspended')->orWhere('is_suspended', false))
+            ->whereHas('user', fn ($q) => $q->where('is_active', true))
+            ->with(['user', 'deposit'])->chunkById(100, function ($workers) use ($booking, $visibility, $acceptance): void {
+                foreach ($workers as $worker) {
+                    $open = $visibility->visibleSessions($booking, $worker)->contains(
+                        fn (CleaningBookingSession $visit): bool => $visit->remainingWorkerCount() > 0
+                            && ! $visit->workerAssignments->contains(fn ($assignment) => (int) $assignment->worker_id === (int) $worker->id)
+                            && $acceptance->canAcceptSession($booking, $visit, $worker)
+                    );
+                    if ($open) {
+                        $this->notifyWorkerAboutNewOrder($worker, $booking);
+                    }
+                }
+            });
+    }
+
     private function notifyWorkerAboutNewOrder(Worker $worker, CleaningBooking $booking): void
     {
         if (! $worker->user) {
@@ -341,6 +367,7 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
             ->where('created_at', '>=', $booking->search_started_at ?? $booking->created_at)
             ->where('type', NewOrderRequestNotification::class)
             ->where('notifiable_id', $worker->user->id)
+            ->where('notifiable_type', $worker->user->getMorphClass())
             ->where(function ($query) use ($booking): void {
                 $query->where('data->bookingId', $booking->id)
                     ->orWhere('data->orderId', $booking->id);
@@ -361,7 +388,11 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
             ]);
         }
 
-        $this->broadcastNewOrderToWorker($worker, $booking);
+        // V3 clients refresh their authorized visit feed. Never broadcast the
+        // old parent-level price or whole-booking customer data for V3.
+        if ($booking->contract_version !== 'v3') {
+            $this->broadcastNewOrderToWorker($worker, $booking);
+        }
     }
 
     private function broadcastNewOrderToWorker(Worker $worker, CleaningBooking $booking): void

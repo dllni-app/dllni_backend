@@ -92,7 +92,6 @@ it('preserves per-worker transport allowance across admin room and base-price ed
         $updated->address_latitude,
         $updated->address_longitude,
         null,
-        null,
         workerCount: $workerCount,
     );
 

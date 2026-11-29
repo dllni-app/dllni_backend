@@ -283,7 +283,7 @@ final class DeleteCleaningOrdersCommand extends Command
         $this->totals['reviews'] += $booking->reviews()->count();
         $this->totals['ratings'] += $booking->ratings()->count();
         $this->totals['timeWarnings'] += $booking->timeWarnings()->count();
-        $this->totals['serviceLinks'] += $booking->services()->count();
+        $this->totals['serviceLinks'] += count($booking->service_lines ?? []);
         $this->totals['securityCodes'] += $this->securityCodeQuery($booking)?->count() ?? 0;
 
         foreach (self::DIRECT_LINKED_TABLES as $key => $link) {
@@ -315,7 +315,6 @@ final class DeleteCleaningOrdersCommand extends Command
         $booking->reviews()->delete();
         $booking->ratings()->delete();
         $booking->timeWarnings()->delete();
-        $booking->services()->detach();
         $this->securityCodeQuery($booking)?->delete();
 
         // Most of these tables already cascade on booking deletion. Explicitly

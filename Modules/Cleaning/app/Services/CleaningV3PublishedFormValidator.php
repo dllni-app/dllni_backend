@@ -40,6 +40,12 @@ final class CleaningV3PublishedFormValidator
             $required = ($item['required'] ?? false) === true;
             $present = array_key_exists($key, $answers);
             $value = $answers[$key] ?? null;
+            if (($item['costOnlyMaterial'] ?? false) === true) {
+                if ($present || $required) {
+                    $this->deny($key, 'V3_MATERIAL_QUANTITY_IS_SERVER_DERIVED');
+                }
+                continue;
+            }
 
             $unsupported = ! in_array($component, self::SIMPLE_COMPONENTS, true)
                 || ($item['supportedByServer'] ?? false) !== true;

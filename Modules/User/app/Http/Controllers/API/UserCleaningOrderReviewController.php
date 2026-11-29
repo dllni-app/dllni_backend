@@ -7,6 +7,7 @@ namespace Modules\User\Http\Controllers\API;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 use Modules\Cleaning\Models\CleaningBooking;
+use Modules\Cleaning\Services\CleaningBookingReviewService;
 use Modules\User\Http\Requests\UserCleaningOrderReviewRequest;
 use Modules\User\Services\EventAssistanceReviewService;
 use Modules\User\Services\UserCleaningOrderEstimationService;
@@ -19,6 +20,7 @@ final class UserCleaningOrderReviewController
         int $order,
         UserCleaningOrderService $service,
         EventAssistanceReviewService $eventReviewService,
+        CleaningBookingReviewService $bookingReviews,
     ): JsonResponse {
         $model = CleaningBooking::query()
             ->where('customer_id', $request->user()->id)
@@ -26,7 +28,9 @@ final class UserCleaningOrderReviewController
 
         $validated = $request->validated();
 
-        if ((string) $model->property_type === UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE) {
+        if ($bookingReviews->isGroup($model)) {
+            $bookingReviews->submit($model, (int) $request->user()->id, $validated);
+        } elseif ((string) $model->property_type === UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE) {
             $eventReviewService->submit($model, $validated);
         } else {
             if (! isset($validated['workerId'])) {

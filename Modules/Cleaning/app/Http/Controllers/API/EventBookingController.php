@@ -37,14 +37,14 @@ final class EventBookingController
         );
 
         return EventBookingResource::make(
-            $booking->load(['customer', 'services', 'billingPolicy', 'timeWarnings', 'disputes'])
+            $booking->load(['customer', 'billingPolicy', 'timeWarnings', 'disputes'])
         );
     }
 
     public function show(EventBooking $event_booking): EventBookingResource
     {
         $event_booking->load([
-            'customer', 'services', 'billingPolicy', 'timeWarnings', 'disputes',
+            'customer', 'billingPolicy', 'timeWarnings', 'disputes',
         ]);
 
         return EventBookingResource::make($event_booking);
@@ -59,7 +59,7 @@ final class EventBookingController
         );
 
         return EventBookingResource::make(
-            $updated->load(['customer', 'services', 'billingPolicy', 'timeWarnings', 'disputes'])
+            $updated->load(['customer', 'billingPolicy', 'timeWarnings', 'disputes'])
         );
     }
 

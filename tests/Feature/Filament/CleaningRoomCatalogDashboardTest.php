@@ -37,10 +37,10 @@ it('renders the Arabic room catalog list/create/edit using existing Filament des
 it('creates a new room with independently managed hourly rates and suggested minutes', function (): void {
     Livewire::test(CreateCleaningRoomType::class)
         ->fillForm([
-            'code' => 'utility_annex',
+            'regular_description' => 'Surface cleaning and dust removal.',
+            'deep_description' => 'Detailed cleaning behind movable items.',
             'name' => 'غرفة خدمات إضافية',
-            'icon_key' => 'cleaning_services',
-            'sort_order' => 30,
+            'icon_key' => 'home',
             'regular_hourly_rate' => 150,
             'deep_hourly_rate' => 315,
             'is_active' => true,
@@ -53,56 +53,38 @@ it('creates a new room with independently managed hourly rates and suggested min
         ->call('create')
         ->assertHasNoFormErrors();
 
-    $room = CleaningRoomType::query()->where('code', 'utility_annex')->firstOrFail();
+    $room = CleaningRoomType::query()->latest('id')->firstOrFail();
     expect((float) $room->regular_hourly_rate)->toBe(150.0)
         ->and((float) $room->deep_hourly_rate)->toBe(315.0)
         ->and(data_get($room->suggested_minutes_by_size, 'large.deep'))->toBe(120);
 });
 
-it('enforces the canonical new room code alphabet and leaves saved codes immutable', function (): void {
-    $code = 'a'.str_repeat('b', 60).'-9x';
-    expect(mb_strlen($code))->toBe(64);
-
-    Livewire::test(CreateCleaningRoomType::class)
-        ->fillForm([
-            'code' => $code,
-            'name' => 'غرفة رمز طويل',
-            'icon_key' => 'office',
-            'sort_order' => 30,
-            'regular_hourly_rate' => 100,
-            'deep_hourly_rate' => 200,
-            'is_active' => true,
-            'suggested_minutes_by_size' => [
-                'small' => ['regular' => 20, 'deep' => 40],
-                'medium' => ['regular' => 30, 'deep' => 60],
-                'large' => ['regular' => 40, 'deep' => 80],
-            ],
-        ])
-        ->call('create')
-        ->assertHasNoFormErrors();
-
-    $room = CleaningRoomType::query()->where('code', $code)->firstOrFail();
-    expect($room->code)->toBe($code);
-    Livewire::test(EditCleaningRoomType::class, ['record' => $room->getKey()])
-        ->assertFormFieldIsDisabled('code');
-
-    foreach (['Uppercase', 'éclair', '9starts', 'has space', 'a/b', 'a'.str_repeat('b', 64)] as $invalid) {
-        Livewire::test(CreateCleaningRoomType::class)
-            ->fillForm([
-                'code' => $invalid,
-                'name' => 'رمز غير صالح',
-                'regular_hourly_rate' => 100,
-                'deep_hourly_rate' => 200,
-                'suggested_minutes_by_size' => [
-                    'small' => ['regular' => 20, 'deep' => 40],
-                    'medium' => ['regular' => 30, 'deep' => 60],
-                    'large' => ['regular' => 40, 'deep' => 80],
-                ],
-            ])
-            ->call('create')
-            ->assertHasFormErrors(['code']);
-    }
+it('generates stable internal room codes without displaying them or accepting manual order', function (): void {
+    $form = Livewire::test(CreateCleaningRoomType::class)
+        ->assertFormFieldDoesNotExist('code')
+        ->assertFormFieldDoesNotExist('sort_order');
+    $form->fillForm([
+        'name' => 'QA generated room',
+        'icon_key' => 'office',
+        'regular_description' => 'Surface cleaning.',
+        'deep_description' => 'Detailed cleaning.',
+        'regular_hourly_rate' => 100,
+        'deep_hourly_rate' => 200,
+        'suggested_minutes_by_size' => [
+            'small' => ['regular' => 20, 'deep' => 40],
+            'medium' => ['regular' => 30, 'deep' => 60],
+            'large' => ['regular' => 40, 'deep' => 80],
+        ],
+    ])->call('create')->assertHasNoFormErrors();
+    $room = CleaningRoomType::query()->where('name', 'QA generated room')->firstOrFail();
+    expect($room->code)->toMatch('/^[a-z][a-z0-9_-]{0,63}$/D');
+    $code = $room->code;
+    Livewire::test(EditCleaningRoomType::class, ['record' => $room->id])
+        ->assertFormFieldDoesNotExist('code')
+        ->fillForm(['name' => 'Renamed room'])->call('save')->assertHasNoFormErrors();
+    expect($room->fresh()->code)->toBe($code);
 });
+
 
 it('persists the supervisor hourly rate from the existing settings page', function (): void {
     Livewire::test(FinancialSettings::class)
@@ -117,6 +99,8 @@ it('persists the supervisor hourly rate from the existing settings page', functi
 it('edits hourly rates and hides an archived type without changing its canonical identity', function (): void {
     $room = CleaningRoomType::query()->create([
         'code' => 'qa_editable_annex',
+        'regular_description' => 'Surface cleaning and dust removal.',
+        'deep_description' => 'Detailed cleaning behind movable items.',
         'name' => 'غرفة خدمات',
         'icon_key' => 'warehouse',
         'regular_hourly_rate' => 150,
@@ -131,7 +115,7 @@ it('edits hourly rates and hides an archived type without changing its canonical
     ]);
 
     Livewire::test(EditCleaningRoomType::class, ['record' => $room->getKey()])
-        ->assertFormFieldIsDisabled('code')
+        ->assertFormFieldDoesNotExist('code')
         ->fillForm([
             'name' => 'غرفة خدمات محدثة',
             'regular_hourly_rate' => 210,

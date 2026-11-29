@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Workers\Pages\Concerns;
 
 use App\Enums\UserModuleType;
 use App\Models\User;
+use App\Support\SyrianPhoneNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -108,12 +109,19 @@ trait SyncsWorkerLinkedUser
     {
         $phone = $this->accountPhoneFromForm();
         $user = filled($phone)
-            ? User::query()->where('phone', $phone)->first()
+            ? User::query()->whereIn('phone', SyrianPhoneNumber::aliases($phone))->first()
             : null;
 
         if ($user?->worker()->exists()) {
             throw ValidationException::withMessages([
                 'data.user_phone' => 'رقم الهاتف مرتبط بعامل موجود مسبقاً. افتح سجل العامل الحالي لتعديله.',
+            ]);
+        }
+
+        if ($user instanceof User && ($user->roles()->exists()
+            || ! in_array($user->module_type, [null, UserModuleType::CleaningWorker], true))) {
+            throw ValidationException::withMessages([
+                'data.user_phone' => __('cleaning_admin.supervisors.account_conflict'),
             ]);
         }
 

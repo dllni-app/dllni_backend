@@ -64,7 +64,7 @@ it('allows only the scoped active QA actor on a verified local MySQL booking', f
     $worker->forceFill(['id' => 19]);
     $actor->setRelation('worker', $worker);
 
-    $booking = new CleaningBooking(['booking_number' => 'CLN-USER-T6NZQUZ3']);
+    $booking = new CleaningBooking(['booking_number' => 'CLN-090001', 'seed_reference' => 'CLN-QA-INDEPENDENT-ORDER-1']);
     $session = new CleaningBookingSession(['scheduled_date' => '2026-11-09', 'scheduled_time' => '09:00:00']);
     $session->forceFill(['id' => 80001, 'cleaning_booking_id' => 90001, 'status' => 'scheduled']);
     $session->exists = true;
@@ -93,6 +93,7 @@ it('allows only the scoped active QA actor on a verified local MySQL booking', f
     expect($clock->permitted($actor, $session))->toBeFalse();
     $session->setRelation('workerAssignments', collect([new Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment(['worker_id' => 19, 'status' => 'accepted'])]));
 
+    $booking->seed_reference = null;
     $booking->booking_number = 'REAL-CUSTOMER-BOOKING';
     expect($clock->permitted($actor, $session))->toBeFalse();
     config()->set('database.default', 'sqlite');

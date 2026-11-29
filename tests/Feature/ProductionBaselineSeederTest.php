@@ -16,8 +16,8 @@ it('seeds required operational defaults for a fresh production database', functi
         ->and(DB::table('travel_cost_configs')->exists())->toBeTrue()
         ->and(DB::table('cleaning_home_types')->exists())->toBeTrue()
         ->and(DB::table('cleaning_neighborhoods')->exists())->toBeTrue()
-        ->and(DB::table('cleaning_services')->where('slug', 'standard-apartment-cleaning')->exists())->toBeTrue()
-        ->and(DB::table('cleaning_services')->where('slug', 'event-assistance')->exists())->toBeTrue();
+        ->and(\Illuminate\Support\Facades\Schema::hasTable('cleaning_services'))->toBeFalse()
+        ->and(\Illuminate\Support\Facades\Schema::hasTable('service_pricing'))->toBeFalse();
 });
 
 it('does not overwrite existing operational configuration when seeding again', function (): void {
@@ -34,9 +34,6 @@ it('does not overwrite existing operational configuration when seeding again', f
     DB::table('travel_cost_configs')->where('name', 'المنطقة المحلية')->update([
         'is_active' => false,
     ]);
-    DB::table('cleaning_services')->where('slug', 'standard-apartment-cleaning')->update([
-        'name' => 'Custom cleaning service',
-    ]);
     DB::table('cleaning_home_types')->where('code', 'apartment')->update([
         'title' => 'Custom apartment title',
     ]);
@@ -52,8 +49,6 @@ it('does not overwrite existing operational configuration when seeding again', f
         ->toBe('Custom refrigerator service')
         ->and((bool) DB::table('travel_cost_configs')->where('name', 'المنطقة المحلية')->value('is_active'))
         ->toBeFalse()
-        ->and(DB::table('cleaning_services')->where('slug', 'standard-apartment-cleaning')->value('name'))
-        ->toBe('Custom cleaning service')
         ->and(DB::table('cleaning_home_types')->where('code', 'apartment')->value('title'))
         ->toBe('Custom apartment title')
         ->and(DB::table('cleaning_neighborhoods')->where('name_ar', 'الجميلية')->value('name_en'))

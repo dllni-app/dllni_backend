@@ -13,6 +13,9 @@ use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Select;
+use Filament\Tables\Columns\ViewColumn;
+use Modules\Cleaning\Support\CleaningCatalogIcons;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
@@ -35,14 +38,19 @@ final class CleaningRoomTypeResource extends Resource
 
     protected static ?int $navigationSort = 25;
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return parent::shouldRegisterNavigation() && ! \App\Filament\Resources\CleaningHomeTypes\CleaningHomeTypeResource::canViewAny();
+    }
+
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string
     {
-        return 'أنواع الغرف وأسعار الساعة';
+        return 'الغرف وأسعار الساعة';
     }
 
     public static function getModelLabel(): string
@@ -52,7 +60,7 @@ final class CleaningRoomTypeResource extends Resource
 
     public static function getPluralModelLabel(): string
     {
-        return 'أنواع الغرف';
+        return 'الغرف';
     }
 
     public static function canViewAny(): bool
@@ -95,11 +103,8 @@ final class CleaningRoomTypeResource extends Resource
                 ->description('سعر مستقل لكل ساعة عمل للغرفة في وضع الحوسة والتعزيل. مدة الغرفة المقترحة تحسب آلياً ويمكن تعديلها في الحجز.')
                 ->columns(2)
                 ->schema([
-                    TextInput::make('code')->label('رمز الغرفة في API')->required()->regex('/^[a-z][a-z0-9_-]{0,63}$/D')->maxLength(64)->unique(ignoreRecord: true)->disabledOn('edit')
-                        ->helperText('استخدم أحرفاً إنجليزية صغيرة وأرقاماً وشرطة أو شرطة سفلية، وابدأ بحرف إنجليزي.'),
                     TextInput::make('name')->label('الاسم الظاهر')->required()->maxLength(150),
-                    TextInput::make('icon_key')->label('مفتاح الأيقونة')->maxLength(80)->helperText('اختر وصفاً مدعوماً مثل bedroom أو kitchen أو office أو garden أو laundry أو stairs. يظهر رمز معاينة في القائمة؛ الرموز غير المعروفة تظهر بأيقونة افتراضية في التطبيق.'),
-                    TextInput::make('sort_order')->label('الترتيب')->integer()->minValue(0)->default(0),
+                    Select::make('icon_key')->label('الأيقونة')->options(fn (?CleaningRoomType $record): array => CleaningCatalogIcons::htmlOptions($record?->icon_key))->allowHtml()->searchable()->native(false)->required()->default('home'),
                     TextInput::make('regular_hourly_rate')->label('سعر ساعة الحوسة (ل.س)')->required()->numeric()->minValue(0)->step(0.01),
                     TextInput::make('deep_hourly_rate')->label('سعر ساعة التعزيل (ل.س)')->required()->numeric()->minValue(0)->step(0.01),
                     Toggle::make('is_active')->label('ظاهر في تطبيق المستخدم')->default(true),
@@ -128,31 +133,19 @@ final class CleaningRoomTypeResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            IconColumn::make('icon_key')->label('الأيقونة')->icon(static fn (?string $state): string => match (mb_strtolower(mb_trim($state ?? ''))) {
-                'bed', 'bedroom', 'bedroom_parent_outlined' => 'heroicon-o-home-modern',
-                'bath', 'bathroom', 'bathtub', 'toilet' => 'heroicon-o-sparkles',
-                'kitchen', 'soup_kitchen', 'dining', 'dining_room' => 'heroicon-o-cake',
-                'sofa', 'living_room', 'chair' => 'heroicon-o-tv',
-                'balcony', 'garden', 'yard' => 'heroicon-o-sun',
-                'corridor', 'door', 'meeting_room' => 'heroicon-o-building-office',
-                'shed', 'garage', 'storage' => 'heroicon-o-archive-box',
-                'study', 'office', 'desk' => 'heroicon-o-computer-desktop',
-                'laundry', 'washing_machine' => 'heroicon-o-swatch',
-                'stairs', 'staircase' => 'heroicon-o-bars-3-bottom-left',
-                default => 'heroicon-o-squares-2x2',
-            }),
+            ViewColumn::make('icon_key')->label('الأيقونة')->view('filament.cleaning-admin.catalog-icon'),
             TextColumn::make('name')->label('الغرفة')->searchable()->sortable(),
-            TextColumn::make('code')->label('الرمز')->searchable()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('regular_hourly_rate')->label('ساعة الحوسة')->numeric(decimalPlaces: 2)->sortable(),
             TextColumn::make('deep_hourly_rate')->label('ساعة التعزيل')->numeric(decimalPlaces: 2)->sortable(),
-            TextColumn::make('sort_order')->label('الترتيب')->sortable()->toggleable(isToggledHiddenByDefault: true),
             IconColumn::make('is_active')->label('متاح')->boolean()->sortable(),
         ])->filters([
             TernaryFilter::make('is_active')
                 ->label('ظهور النوع في تطبيق المستخدم')
                 ->trueLabel('الأنواع الظاهرة')
                 ->falseLabel('الأنواع المخفية'),
-        ])->defaultSort('sort_order')->recordActions([
+        ])->defaultSort('sort_order')->reorderable('sort_order', self::authorized('pricing.update'))
+            ->reorderRecordsTriggerAction(fn (Action $action, bool $isReordering): Action => $action->button()->label($isReordering ? 'إنهاء الترتيب' : 'تغيير الترتيب'))
+            ->recordActions([
             EditAction::make(),
             Action::make('archiveRoom')->label('إخفاء النوع من التطبيق')
                 ->icon('heroicon-o-eye-slash')->color('warning')

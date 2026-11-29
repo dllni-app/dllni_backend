@@ -9,9 +9,11 @@ use App\Models\Worker;
 use Illuminate\Support\Arr;
 use InvalidArgumentException;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
+use Modules\Cleaning\Enums\CleaningBookingSessionStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningBookingWorkerAssignment;
+use Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment;
 use Throwable;
 
 final class WorkerOrderSolvencyService
@@ -129,7 +131,9 @@ final class WorkerOrderSolvencyService
         $worker->loadMissing('deposit');
         $depositBalance = max(0.0, (float) ($worker->deposit?->current_balance ?? 0));
         $debtBalance = $this->debtService->indebtednessBalance($worker);
-        $activeReservedCommission = $this->activeReservedCommission($worker, $excludeBookingId);
+        $parentReserved = $this->activeParentReservedCommission($worker, $excludeBookingId);
+        $sessionReserved = $this->activeSessionReservedCommission($worker, $excludeBookingId);
+        $activeReservedCommission = round($parentReserved + $sessionReserved, 2);
         $allowance = $this->depositService->allowanceSummary($worker, $activeReservedCommission);
         $configuredAllowedDebtLimit = max(0.0, (float) ($allowance['configuredAllowedDebtLimit'] ?? 0));
         $remainingAllowanceLimit = max(0.0, (float) ($allowance['remainingAllowanceLimit'] ?? 0));
@@ -152,6 +156,7 @@ final class WorkerOrderSolvencyService
             'isUsingDepositBalance' => (bool) ($allowance['isUsingDepositBalance'] ?? false),
             'isAllowanceNearLimit' => (bool) ($allowance['isAllowanceNearLimit'] ?? false),
             'activeReservedCommission' => round($activeReservedCommission, 2),
+            'activeSessionReservedCommission' => $sessionReserved,
             'availableCommissionCapacity' => round((float) ($allowance['availableCommissionCapacity'] ?? 0), 2),
         ];
     }
@@ -412,19 +417,43 @@ final class WorkerOrderSolvencyService
         return round($bookingHours / $workerCount, 2);
     }
 
-    private function activeReservedCommission(Worker $worker, ?int $excludeBookingId = null): float
+    private function activeParentReservedCommission(Worker $worker, ?int $excludeBookingId = null): float
     {
         $query = CleaningBookingWorkerAssignment::query()
             ->join('cleaning_bookings', 'cleaning_bookings.id', '=', 'cleaning_booking_worker_assignments.cleaning_booking_id')
             ->where('cleaning_booking_worker_assignments.worker_id', $worker->id)
             ->whereIn('cleaning_booking_worker_assignments.status', CleaningBookingWorkerAssignmentStatus::activeValues())
-            ->whereNotIn('cleaning_bookings.status', [CleaningBookingStatus::Completed->value, CleaningBookingStatus::Cancelled->value]);
+            ->whereNotIn('cleaning_bookings.status', [CleaningBookingStatus::Completed->value, CleaningBookingStatus::Cancelled->value])
+            // Linked parent assignments are roll-ups maintained by the session
+            // pricing service, not a second commission obligation.
+            ->whereNotExists(function ($linked): void {
+                $linked->selectRaw('1')->from('cleaning_booking_session_worker_assignments as projected')
+                    ->join('cleaning_booking_sessions as execution', 'execution.id', '=', 'projected.cleaning_booking_session_id')
+                    ->whereColumn('projected.cleaning_booking_worker_assignment_id', 'cleaning_booking_worker_assignments.id')
+                    ->whereColumn('projected.worker_id', 'cleaning_booking_worker_assignments.worker_id')
+                    ->whereColumn('execution.cleaning_booking_id', 'cleaning_bookings.id');
+            });
 
         if ($excludeBookingId !== null) {
             $query->where('cleaning_bookings.id', '!=', $excludeBookingId);
         }
 
         return round((float) $query->sum('cleaning_booking_worker_assignments.admin_margin_amount'), 2);
+    }
+
+    private function activeSessionReservedCommission(Worker $worker, ?int $excludeBookingId = null): float
+    {
+        $query = CleaningBookingSessionWorkerAssignment::query()
+            ->join('cleaning_booking_sessions', 'cleaning_booking_sessions.id', '=', 'cleaning_booking_session_worker_assignments.cleaning_booking_session_id')
+            ->where('cleaning_booking_session_worker_assignments.worker_id', $worker->id)
+            ->whereIn('cleaning_booking_session_worker_assignments.status', CleaningBookingWorkerAssignmentStatus::activeValues())
+            ->whereNotIn('cleaning_booking_sessions.status', CleaningBookingSessionStatus::terminalValues());
+
+        if ($excludeBookingId !== null) {
+            $query->where('cleaning_booking_sessions.cleaning_booking_id', '!=', $excludeBookingId);
+        }
+
+        return round((float) $query->sum('cleaning_booking_session_worker_assignments.admin_margin_amount'), 2);
     }
 
     private function grossWorkerTotal(float $serviceShare, float $travelFee): float

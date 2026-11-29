@@ -109,6 +109,7 @@ final class SupervisedWorkerBookingController
             'bookingNumber' => $booking->booking_number,
             'serviceType' => 'supervised_team',
             'status' => $booking->status?->value ?? (string) $booking->status,
+            ...app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)->forActor($booking, $request->user()),
             'scheduledDate' => $booking->scheduled_date?->format('Y-m-d'),
             'scheduledTime' => $booking->scheduled_time,
             'neighborhoodName' => $neighborhoodLabel,
@@ -226,6 +227,7 @@ final class SupervisedWorkerBookingController
             ],
             'allowedActions' => ['view'],
             'dailyBooking' => $daily,
+            ...app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)->forActor($booking, $request->user()),
             ...app(\Modules\Cleaning\Services\CleaningV3WorkRequirements::class)->forWorker($booking, $visit, $worker),
         ]])->header('Cache-Control', 'private, no-store');
     }

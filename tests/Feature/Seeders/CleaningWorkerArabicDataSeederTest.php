@@ -46,10 +46,10 @@ it('keeps the extension scenario seeder idempotent', function (): void {
     $this->seed(CleaningWorkerExtensionScenarioSeeder::class);
 
     foreach (['CLN-AR-W1', 'CLN-AR-W2', 'CLN-AR-W3'] as $prefix) {
-        expect(CleaningBooking::where('booking_number', $prefix.'-EXT-0001')->count())->toBe(1);
-        expect(CleaningBooking::where('booking_number', $prefix.'-INPROG-0001')->count())->toBe(1);
-        expect(CleaningBooking::where('booking_number', $prefix.'-ASSIGNED-0001')->count())->toBe(1);
-        expect(CleaningBooking::where('booking_number', $prefix.'-COMPLETED-0001')->count())->toBe(1);
-        expect(CleaningBooking::where('booking_number', $prefix.'-PENDING-0001')->count())->toBe(1);
+        expect(CleaningBooking::where('seed_reference', $prefix.'-EXT-0001')->count())->toBe(1);
+        expect(CleaningBooking::where('seed_reference', $prefix.'-INPROG-0001')->count())->toBe(1);
+        expect(CleaningBooking::where('seed_reference', $prefix.'-ASSIGNED-0001')->count())->toBe(1);
+        expect(CleaningBooking::where('seed_reference', $prefix.'-COMPLETED-0001')->count())->toBe(1);
+        expect(CleaningBooking::where('seed_reference', $prefix.'-PENDING-0001')->count())->toBe(1);
     }
 });

@@ -10,6 +10,7 @@ use App\Filament\Resources\CleaningMaterials\Pages\EditCleaningMaterial;
 use App\Filament\Resources\CleaningMaterials\Pages\ListCleaningMaterials;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -22,6 +23,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -40,7 +42,7 @@ final class CleaningMaterialResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string
@@ -70,7 +72,8 @@ final class CleaningMaterialResource extends Resource
                 ->image()
                 ->imageEditor()
                 ->maxSize(5120),
-            Select::make('cleaning_material_type_id')->label(__('cleaning_catalog.materials.fields.type'))->relationship('materialType', 'name')->searchable()->preload()->required(),
+            Select::make('cleaning_material_type_id')->label(__('cleaning_catalog.materials.fields.type'))->relationship('materialType', 'name')->searchable()->preload()->required()
+                ->disabled(fn (?CleaningMaterial $record): bool => $record?->hasStockOrHistory() ?? false),
             TextInput::make('stock_quantity')->label(__('cleaning_catalog.materials.fields.stock'))->numeric()->minValue(0)->required()->suffix(__('cleaning_catalog.materials.fields.unit'))
                 ->disabled(fn (?CleaningMaterial $record): bool => $record !== null)
                 ->helperText('تغيير رصيد مادة موجودة يتم من إجراء ضبط المخزون لتسجيل الحركة وسببها.'),
@@ -93,7 +96,15 @@ final class CleaningMaterialResource extends Resource
             TextColumn::make('updated_at')->label(__('cleaning_catalog.materials.fields.updated_at'))->dateTime()->sortable()->toggleable(isToggledHiddenByDefault: true),
         ])->filters([
             TernaryFilter::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active')),
+            SelectFilter::make('cleaning_material_type_id')->label(__('cleaning_catalog.materials.fields.type'))->relationship('materialType', 'name')->searchable()->preload(),
+            TernaryFilter::make('low_stock')->label(__('cleaning_catalog.materials.fields.low_stock'))
+                ->queries(
+                    true: fn (Builder $query): Builder => $query->whereColumn('stock_quantity', '<=', 'low_stock_threshold'),
+                    false: fn (Builder $query): Builder => $query->whereColumn('stock_quantity', '>', 'low_stock_threshold'),
+                    blank: fn (Builder $query): Builder => $query,
+                ),
         ])->recordActions([
+            EditAction::make(),
             Action::make('adjust_stock')
                 ->label('ضبط المخزون')
                 ->icon('heroicon-o-adjustments-horizontal')
@@ -138,7 +149,7 @@ final class CleaningMaterialResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return self::allowed('pricing.delete');
+        return self::allowed('pricing.delete') && $record instanceof CleaningMaterial && ! $record->hasStockOrHistory();
     }
 
     private static function allowed(string $permission): bool

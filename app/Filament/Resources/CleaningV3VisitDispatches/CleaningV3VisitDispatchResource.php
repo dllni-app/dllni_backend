@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CleaningV3VisitDispatches;
 
 use App\Filament\Clusters\CleaningOperationsCluster;
+use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
 use App\Filament\Resources\CleaningV3VisitDispatches\Pages\ListCleaningV3VisitDispatches;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -12,9 +13,9 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
-use Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment;
 use Modules\Cleaning\Models\CleaningV3VisitDispatch;
+use Modules\Cleaning\Services\CleaningOperationsReportingService;
+use Modules\Cleaning\Services\CleaningV3VisitDispatchService;
 
 final class CleaningV3VisitDispatchResource extends Resource
 {
@@ -26,19 +27,26 @@ final class CleaningV3VisitDispatchResource extends Resource
 
     protected static ?int $navigationSort = 9;
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        // Preserve the narrower legacy dispatch-only permission without granting
+        // those users access to the full booking workspace.
+        return static::canViewAny() && ! CleaningBookingResource::canViewAny();
+    }
+
     public static function getNavigationLabel(): string
     {
-        return 'الحجوزات ناقصة الفريق';
+        return __('cleaning_admin.dispatch.title');
     }
 
     public static function getModelLabel(): string
     {
-        return 'زيارة قيد البحث';
+        return __('cleaning_admin.dispatch.record');
     }
 
     public static function getPluralModelLabel(): string
     {
-        return 'زيارات التنظيف الناقصة';
+        return __('cleaning_admin.dispatch.title');
     }
 
     public static function canViewAny(): bool
@@ -66,10 +74,8 @@ final class CleaningV3VisitDispatchResource extends Resource
     {
         return parent::getEloquentQuery()
             ->whereNull('resolved_at')
-            ->whereHas('session.booking', static fn (Builder $query): Builder => $query->where('contract_version', 'v3')->operationallyAdmitted())
-            ->whereHas('session', static fn (Builder $query): Builder => $query->whereIn('status', ['scheduled', 'worker_assigned'])
-                ->whereRaw('(SELECT COUNT(DISTINCT a.worker_id) FROM cleaning_booking_session_worker_assignments a WHERE a.cleaning_booking_session_id = cleaning_booking_sessions.id AND a.released_at IS NULL AND a.status IN ('.implode(',', array_fill(0, count(CleaningBookingWorkerAssignmentStatus::acceptedValues()), '?')).')) < cleaning_booking_sessions.required_workers', CleaningBookingWorkerAssignmentStatus::acceptedValues()))
-            ->with(['session.booking', 'session.workerAssignments']);
+            ->whereIn('id', array_keys(app(CleaningOperationsReportingService::class)->openV3DispatchBookings(includeReschedule: true)))
+            ->with('session.booking');
     }
 
     public static function table(Table $table): Table
@@ -77,33 +83,51 @@ final class CleaningV3VisitDispatchResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('session.booking.booking_number')
-                    ->label('رقم الطلب')
-                    ->url(fn (CleaningV3VisitDispatch $record): string => \App\Filament\Resources\CleaningBookings\CleaningBookingResource::getUrl('view', ['record' => $record->session->cleaning_booking_id]))
+                    ->label(__('cleaning_admin.dispatch.booking'))
+                    ->url(fn (CleaningV3VisitDispatch $record): ?string => $record->session?->booking !== null
+                        && CleaningBookingResource::canView($record->session->booking)
+                        ? CleaningBookingResource::getUrl('view', ['record' => $record->session->booking]) : null)
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('session.sequence')
-                    ->label('تسلسل التنفيذ')
+                    ->label(__('cleaning_admin.dispatch.sequence'))
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('session.scheduled_date')
-                    ->label('التاريخ')
-                    ->date('Y-m-d'),
-                TextColumn::make('session.scheduled_time')
-                    ->label('الوقت'),
-                TextColumn::make('session.required_workers')
-                    ->label('العمال المطلوبون'),
-                TextColumn::make('accepted_workers')
-                    ->label('العمال المقبولون')
-                    ->state(static fn (CleaningV3VisitDispatch $record): int => self::acceptedCount($record)),
+                    ->label(__('cleaning_admin.dispatch.appointment'))
+                    ->date('Y-m-d')
+                    ->description(fn (CleaningV3VisitDispatch $record): string => mb_substr((string) $record->session?->scheduled_time, 0, 5)),
+                TextColumn::make('team')
+                    ->label(__('cleaning_admin.dispatch.team'))
+                    ->extraAttributes(['dir' => 'ltr', 'style' => 'unicode-bidi:isolate'])
+                    ->state(static function (CleaningV3VisitDispatch $record): string {
+                        $dispatch = app(CleaningV3VisitDispatchService::class)->project($record->session);
+                        return $dispatch['acceptedWorkers'].' / '.$dispatch['requiredWorkers'];
+                    })
+                    ->badge()->color('warning'),
+                TextColumn::make('dispatch_status')
+                    ->label(__('cleaning_admin.dispatch.status'))
+                    ->state(fn (CleaningV3VisitDispatch $record): string => app(CleaningV3VisitDispatchService::class)->project($record->session)['dispatchStatus'])
+                    ->formatStateUsing(fn (string $state): string => __('cleaning_admin.dispatch.states.'.$state))
+                    ->badge()
+                    ->color(fn (string $state): string => $state === 'reschedule_required' ? 'danger' : ($state === 'escalated' ? 'warning' : 'info')),
                 TextColumn::make('deadline_at')
-                    ->label('مهلة البحث')
+                    ->label(__('cleaning_admin.dispatch.deadline'))
                     ->dateTime('Y-m-d H:i')
                     ->sortable(),
                 TextColumn::make('escalated_at')
-                    ->label('التصعيد')
+                    ->label(__('cleaning_admin.dispatch.escalation'))
                     ->dateTime('Y-m-d H:i')
-                    ->placeholder('لم يتم')
-                    ->sortable(),
+                    ->placeholder('—')
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('created_at')
+                    ->label(__('cleaning_admin.booking_workspace.created'))
+                    ->dateTime('Y-m-d H:i')
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
+            ->emptyStateHeading(__('cleaning_admin.dispatch.empty'))
+            ->emptyStateDescription(__('cleaning_admin.dispatch.empty_description'))
             ->defaultSort('deadline_at', 'asc');
     }
 
@@ -114,20 +138,4 @@ final class CleaningV3VisitDispatchResource extends Resource
         ];
     }
 
-    private static function acceptedCount(CleaningV3VisitDispatch $record): int
-    {
-        $session = $record->session;
-        if ($session === null) {
-            return 0;
-        }
-
-        return $session->workerAssignments->filter(
-            static fn (CleaningBookingSessionWorkerAssignment $assignment): bool => $assignment->released_at === null
-                && in_array(
-                    (string) ($assignment->status?->value ?? $assignment->status),
-                    CleaningBookingWorkerAssignmentStatus::acceptedValues(),
-                    true,
-                ),
-        )->count();
-    }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Cleaning\Services;
 
 use App\Models\Worker;
+use App\Models\User;
 use App\Notifications\Cleaning\NewOrderRequestNotification;
 use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Models\CleaningBooking;
@@ -23,6 +24,10 @@ final class CleaningSpecialOperationsReportService
         $quoted = round((float) (clone $lines)->sum('total_price'), 2);
         $itemTotals = round((float) DB::table('cleaning_booking_special_service_items')
             ->sum('total_price'), 2);
+        // Historical lines without item snapshots are valid recorded charges,
+        // not discrepancies in an itemized invoice.
+        $itemizedLines = (clone $lines)->whereHas('items');
+        $itemizedLineTotal = round((float) (clone $itemizedLines)->sum('total_price'), 2);
         $completed = round((float) CleaningBookingSpecialService::query()
             ->where('execution_status', 'completed')
             ->sum('total_price'), 2);
@@ -76,8 +81,8 @@ final class CleaningSpecialOperationsReportService
                 'recordedSpecialServiceCharges' => $quoted,
                 'recordedCompletedServiceCharges' => $completed,
                 'itemizedChargeTotal' => $itemTotals,
-                'lineItemReconciliationDifference' => round($quoted - $itemTotals, 2),
-                'canonicalFinancialSummary' => app(CleaningFinancialSummaryService::class)->global(),
+                'lineItemReconciliationDifference' => round($itemizedLineTotal - $itemTotals, 2),
+                'unitemizedLineCount' => (clone $lines)->whereDoesntHave('items')->count(),
             ],
             'specialServices' => [
                 'lines' => (int) CleaningBookingSpecialService::query()->count(),
@@ -130,6 +135,7 @@ final class CleaningSpecialOperationsReportService
 
         $notifications = DB::table('notifications')
             ->where('type', NewOrderRequestNotification::class)
+            ->whereIn('notifiable_type', array_unique([User::class, (new User())->getMorphClass()]))
             ->whereIn('notifiable_id', array_keys($userToWorker))
             ->where('created_at', '>=', now()->subDays($days))
             ->get(['notifiable_id', 'data']);

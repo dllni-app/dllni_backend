@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 use App\Models\CleaningFinancialSetting;
 use App\Models\Worker;
-use Modules\Cleaning\Enums\ServiceCategory;
-use Modules\Cleaning\Models\CleaningService;
-use Modules\Cleaning\Models\ServicePricing;
 use Modules\User\Services\UserCleaningOrderEstimationService;
 
 it('computes deterministic cleaning size, duration, and tier from configured room-size defaults', function (): void {
@@ -182,39 +179,7 @@ it('computes event assistance pricing per worker per hour', function (): void {
     expect($pricing['serviceLines'])->toHaveCount(0);
 });
 
-it('keeps managed cleaning service prices out of room-based order totals', function (): void {
-    $serviceA = CleaningService::query()->create([
-        'name' => 'Deep cleaning add-on',
-        'slug' => 'deep-cleaning-addon-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'A',
-        'is_active' => true,
-    ]);
-    $serviceB = CleaningService::query()->create([
-        'name' => 'Kitchen intensive add-on',
-        'slug' => 'kitchen-intensive-addon-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'B',
-        'is_active' => true,
-    ]);
-
-    ServicePricing::query()->create([
-        'cleaning_service_id' => $serviceA->id,
-        'property_type' => 'apartment',
-        'living_room_size' => 'small',
-        'base_price' => 100,
-        'price_per_sqm' => null,
-        'min_hours' => 1,
-    ]);
-    ServicePricing::query()->create([
-        'cleaning_service_id' => $serviceB->id,
-        'property_type' => 'apartment',
-        'living_room_size' => 'small',
-        'base_price' => 90,
-        'price_per_sqm' => null,
-        'min_hours' => 1,
-    ]);
-
+it('uses room-based totals without unrequested special services', function (): void {
     $service = app(UserCleaningOrderEstimationService::class);
 
     $pricing = $service->price(
@@ -228,7 +193,6 @@ it('keeps managed cleaning service prices out of room-based order totals', funct
         null,
         null,
         null,
-        [$serviceA->id, $serviceB->id],
     );
 
     expect($pricing['basePrice'])->toBe(282.0);
@@ -251,13 +215,6 @@ it('defaults cleaning mode to regular when omitted', function (): void {
 });
 
 it('uses configured deep room pricing and time estimates while keeping add-ons unchanged', function (): void {
-    $serviceA = CleaningService::query()->create([
-        'name' => 'Deep cleaning add-on',
-        'slug' => 'deep-mode-addon-'.fake()->unique()->numerify('###'),
-        'category' => ServiceCategory::Cleaning->value,
-        'description' => 'A',
-        'is_active' => true,
-    ]);
     $service = app(UserCleaningOrderEstimationService::class);
 
     $regularEstimation = $service->estimate('apartment', [

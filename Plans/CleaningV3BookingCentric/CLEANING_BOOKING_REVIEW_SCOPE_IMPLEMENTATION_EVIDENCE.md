@@ -1,0 +1,20 @@
+# Cleaning booking review scope — implementation evidence
+Date: 2026-11-28. Four dev working trees; no commit, push, schema migration or production deployment.
+
+## Approved behavior
+- Individual request: existing personal customer-to-worker rating and worker-to-customer rating paths remain.
+- Group request: one review for the completed booking, no per-worker rating payload. Group includes supervised bookings, multi-worker bookings, and bookings with a current supervised or multi-worker execution. Ordinary V3 daily reviews use the exact independent booking and its single current execution. Existing event/multi-session parent compatibility remains.
+- Group review stored in the existing BookingReview model/table; one unique booking/customer record. Existing historical rows are retained, not copied to worker ratings or retroactively converted. Retried submissions return the original review. No change to settlement, trust, or payment rules.
+- Worker receipt is gated by completed assignment or actual started/finished work on a completed execution; no access for a never-participating or superseded-execution-only worker. No change to supervisor assignment authorization. Group reviews do not write WorkerCustomerRating or update worker averages.
+- API returns reviewScope, canReview, hasReview and bookingReview for authorized customer, received bookingReview with explicit scope for participating worker, and bookingReview for the assigned supervisor. Old group per-worker submissions rejected at the endpoint and service. Individual/event-single review paths preserved.
+- Customer uses existing daily/event/legacy team screens and shared single-rating dialog. Global rating navigation avoids personal rating for a group. Worker list, order details and exact session history display received rating with explicit booking vs worker label. Supervisor order list and detail display booking rating and comment. Filament worker history displays the actual booking review; one direct-ratings tab remains with direction selection. Booking detail shows the group review. No new page route or parallel rating store.
+- Historical direct WorkerCustomerRating rows from older individual-per-worker event behavior remain historical individual records; no destructive cleanup or synthetic group rating.
+- Seed correction stops creating a booking-level review for the individual completed seed booking. Existing DB rows were not deleted.
+
+## Verified evidence
+- Final combined backend regression: 35 passed, 297 assertions, exit 0. Suites: EventAssistanceReviewTest, RecurringCleaningSessionInteractionsTest, SupervisedWorkerBookingTest, WorkerReviewsEndpointTest, CleaningWorkerProfileUiTest, WorkerDashboardDataAccuracyTest, CleaningBookingFinancialExposureUiTest.
+- Group cases include owner checks, pre-completion rejection, legacy group payload rejection, immutable retry, no worker average changes, actual participant and outsider scope, superseded-only worker excluded, distinct V3 bookings, and assigned vs unassigned supervisor API reads.
+- Flutter targeted user app: 13 passed, including one-star-selector dialog and group payload. Additional global verification/polling/rating gate tests completed exit 0. Owner app: 26 passed. Supervisor app: 31 passed. Offline supervisor dependency restoration succeeded. Targeted Dart analysis for original changed sets exit 0 in all three apps; informational lints only. Follow-up coordinator and polling helper compiled in their tests.
+- Local authenticated browser probe opened canonical worker profile and exercised history, ratings, administration and finance tabs; full multi-width worker/booking verification timed out. Earlier profile Livewire tests pass. Browser screenshot and test log locations: qa/cleaning-v3/evidence/admin-dashboard/.
+- Foundry runtime unavailable; native existing Flutter and Filament components reused. Actual emulator journey and nonzero live MySQL group rating end-to-end not executed. No production financial, permission, or historical review data mutated.
+- No release declaration beyond local implementation and targeted automated verification. Preserve unrelated dirty changes.

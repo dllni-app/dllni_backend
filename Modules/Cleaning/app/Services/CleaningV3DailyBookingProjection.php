@@ -172,6 +172,7 @@ final class CleaningV3DailyBookingProjection
 
         return [
             'bookingId' => (int) $booking->id,
+            ...app(CleaningBookingReviewService::class)->forActor($booking, $actor),
             'executionId' => (int) $visit->id,
             'status' => $status,
             'state' => $state,

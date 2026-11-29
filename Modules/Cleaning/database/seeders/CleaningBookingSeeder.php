@@ -55,7 +55,7 @@ final class CleaningBookingSeeder extends Seeder
             $travelFee = $travelFees[$i];
             $totalPrice = $basePrice + $travelFee;
 
-            CleaningBooking::updateOrCreate(['booking_number' => 'CLN-QA-'.mb_str_pad((string) ($i + 1001), 4, '0', STR_PAD_LEFT)], [
+            CleaningBooking::updateOrCreate(['seed_reference' => 'CLN-QA-'.mb_str_pad((string) ($i + 1001), 4, '0', STR_PAD_LEFT)], [
                 'customer_id' => $customer->id,
                 'worker_id' => $worker->id,
                 'number_of_workers' => $status === CleaningBookingStatus::PartiallyCompleted->value ? 2 : 1,

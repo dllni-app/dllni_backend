@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CleaningNeighborhoods\Tables;
 
 use App\Filament\Resources\CleaningNeighborhoods\CleaningNeighborhoodResource;
-use App\Models\WorkerZone;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -17,23 +16,13 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Modules\Cleaning\Models\CleaningNeighborhood;
-use Modules\Cleaning\Support\CleaningRuntimeSettings;
 
 final class CleaningNeighborhoodsTable
 {
     public static function configure(Table $table, bool $withManagementActions = true): Table
     {
-        $thresholds = CleaningRuntimeSettings::financial()->coverage_thresholds;
-        $highCoverageThreshold = (int) ($thresholds['ok'] ?? 7);
-
         $table = $table
             ->defaultSort('sort_order')
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->addSelect([
-                'workers_count' => WorkerZone::query()
-                    ->selectRaw('COUNT(DISTINCT worker_id)')
-                    ->whereColumn('neighborhood_id', 'cleaning_neighborhoods.id')
-                    ->where('is_active', true),
-            ]))
             ->columns([
                 TextColumn::make('name_ar')
                     ->label(__('cleaning_admin.cleaning_neighborhoods.fields.name_ar'))
@@ -43,17 +32,6 @@ final class CleaningNeighborhoodsTable
                     ->label(__('cleaning_admin.cleaning_neighborhoods.fields.city_name'))
                     ->badge()
                     ->searchable(),
-                TextColumn::make('workers_count')
-                    ->label(__('cleaning_admin.cleaning_neighborhoods.fields.workers_count'))
-                    ->badge()
-                    ->color('gray')
-                    ->sortable(),
-                TextColumn::make('coverage_level')
-                    ->label(__('cleaning_admin.cleaning_neighborhoods.fields.coverage_level'))
-                    ->badge()
-                    ->getStateUsing(fn (CleaningNeighborhood $record): string => (int) ($record->workers_count ?? 0) >= $highCoverageThreshold ? 'high' : 'low')
-                    ->formatStateUsing(fn (string $state): string => __('cleaning_admin.cleaning_neighborhoods.coverage.'.$state))
-                    ->color(fn (string $state): string => $state === 'high' ? 'success' : 'warning'),
                 IconColumn::make('is_active')
                     ->label(__('cleaning_admin.cleaning_neighborhoods.fields.is_active'))
                     ->boolean(),

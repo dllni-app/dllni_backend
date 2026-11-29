@@ -179,11 +179,11 @@ test('Filament offers a safe preview action and does not create a quote or payme
     $this->actingAs($admin);
 
     Livewire\Livewire::test(
-        App\Filament\Resources\CleaningV3CatalogVersions\Pages\EditCleaningV3CatalogVersion::class,
-        ['record' => $version->getRouteKey()],
+        App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor::class,
+        ['ownerRecord' => $version, 'pageClass' => App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes::class],
     )
-        ->assertActionExists('previewDraftTariff')
-        ->callAction('previewDraftTariff', data: [
+        ->assertTableActionExists('previewDraftTariff')
+        ->callTableAction('previewDraftTariff', data: [
             'itemKey' => $item->item_key,
             'cleaningMode' => 'regular',
             'scopeKey' => 'whole',

@@ -19,6 +19,8 @@ final class CleaningFinanceCluster extends Cluster
 
     protected static ?SubNavigationPosition $subNavigationPosition = SubNavigationPosition::Top;
 
+    protected static ?string $clusterBreadcrumb = 'مالية التنظيف';
+
     public static function getNavigationGroup(): ?string
     {
         return \App\Filament\Support\AdminNavigationGroup::cleaning();

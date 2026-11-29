@@ -139,6 +139,13 @@ final class CleaningMaterialInventoryService
     public function releaseForBooking(CleaningBooking $booking): void
     {
         DB::transaction(function () use ($booking): void {
+            $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            $kit = $booking->materialKit()->lockForUpdate()->first();
+            // A received kit is physically issued; only audited reconciliation
+            // can restore unused returns. Cancellation is not a physical return.
+            if ($kit?->status === CleaningBookingMaterialKit::RECEIVED || $kit?->received_at !== null) {
+                return;
+            }
             CleaningBookingMaterial::query()
                 ->where('cleaning_booking_id', $booking->id)
                 ->where('inventory_status', 'reserved')
@@ -178,6 +185,8 @@ final class CleaningMaterialInventoryService
         }
 
         return DB::transaction(function () use ($line, $admin, $parts, $note): CleaningBookingMaterial {
+            $booking = CleaningBooking::query()->whereKey($line->cleaning_booking_id)->lockForUpdate()->firstOrFail();
+            $kit = $booking->materialKit()->lockForUpdate()->first();
             $locked = CleaningBookingMaterial::query()->whereKey($line->id)->lockForUpdate()->firstOrFail();
             if (array_sum($parts) !== (int) round((float) $locked->quantity * 1000)) {
                 throw ValidationException::withMessages(['quantity' => 'Used, returned, damaged and lost quantities must equal the issued quantity.']);
@@ -191,6 +200,9 @@ final class CleaningMaterialInventoryService
                 }
                 throw ValidationException::withMessages(['quantity' => 'This material line has already been reconciled with different quantities.']);
             }
+            if (! $this->canReconcileUsage($booking)) {
+                throw ValidationException::withMessages(['material' => 'Material usage can only be reconciled after execution has ended.']);
+            }
             if (! in_array($locked->inventory_status, ['reserved', 'consumed'], true)) {
                 throw ValidationException::withMessages(['material' => 'Only issued material may be reconciled.']);
             }
@@ -198,7 +210,6 @@ final class CleaningMaterialInventoryService
                 ->where('movement_type', CleaningMaterialInventoryMovement::RESERVED)->exists()) {
                 throw ValidationException::withMessages(['material' => 'This material has no recorded stock issue to reconcile.']);
             }
-            $kit = CleaningBookingMaterialKit::query()->where('cleaning_booking_id', $locked->cleaning_booking_id)->first();
             if ($kit !== null && $kit->status !== CleaningBookingMaterialKit::RECEIVED) {
                 throw ValidationException::withMessages(['kit' => 'The issued material kit must be received first.']);
             }
@@ -241,6 +252,11 @@ final class CleaningMaterialInventoryService
         }, 3);
     }
 
+    public function canReconcileUsage(CleaningBooking $booking): bool
+    {
+        return in_array($booking->status->value, ['completed', 'partially_completed', 'cancelled'], true);
+    }
+
     public function receiveKitForSupervisor(CleaningBooking $booking, User $supervisor, ?User $admin, string $note): CleaningBookingMaterialKit
     {
         if ($admin !== null) {
@@ -255,10 +271,13 @@ final class CleaningMaterialInventoryService
 
         return DB::transaction(function () use ($booking, $supervisor, $admin, $note): CleaningBookingMaterialKit {
             $lockedBooking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
-            app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($lockedBooking, $supervisor);
+            app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($lockedBooking, $supervisor, materialCustody: true);
             $kit = CleaningBookingMaterialKit::query()->where('cleaning_booking_id', $booking->id)->lockForUpdate()->firstOrFail();
             if ($kit->status === CleaningBookingMaterialKit::RECEIVED && (int) $kit->received_by_supervisor_user_id === (int) $supervisor->id) {
                 return $kit;
+            }
+            if (in_array($lockedBooking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
+                throw ValidationException::withMessages(['kit' => 'The booking is no longer active.']);
             }
             if ($kit->status !== CleaningBookingMaterialKit::READY) {
                 throw ValidationException::withMessages(['kit' => 'Only a prepared kit may be handed over to the supervisor.']);

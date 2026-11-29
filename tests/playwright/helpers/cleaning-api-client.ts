@@ -281,14 +281,6 @@ export class CleaningApiClient {
     return this.put('/api/v1/cleaning/worker/account/profile', payload);
   }
 
-  public async getWorkerWorkAreas(): Promise<ApiCallResult> {
-    return this.get('/api/v1/cleaning/worker/account/work-areas');
-  }
-
-  public async updateWorkerWorkAreas(payload: Record<string, unknown>): Promise<ApiCallResult> {
-    return this.put('/api/v1/cleaning/worker/account/work-areas', payload);
-  }
-
   public async updateWorkerAvailability(
     workerId: number,
     payload: Record<string, unknown>,

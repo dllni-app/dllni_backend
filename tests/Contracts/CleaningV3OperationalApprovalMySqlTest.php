@@ -274,6 +274,21 @@ test('V3 operational approval atomically opens signed manual cash visits without
     }
     $dispatches = DB::table('cleaning_v3_visit_dispatches')->whereIn('cleaning_booking_session_id', $ids)->orderBy('id')->get();
     expect($dispatches)->toHaveCount(2);
+    $boardRows = \App\Filament\Resources\CleaningV3VisitDispatches\CleaningV3VisitDispatchResource::getEloquentQuery()
+        ->whereIn('cleaning_booking_session_id', $ids)->orderBy('cleaning_booking_session_id')->get();
+    expect($boardRows->pluck('cleaning_booking_session_id')->map(fn ($id) => (int) $id)->all())
+        ->toEqual(collect($ids)->map(fn ($id) => (int) $id)->sort()->values()->all());
+    expect($boardRows->every(fn ($row) => (int) $row->session->cleaning_booking_id === (int) $bookingId))->toBeTrue();
+    if ($qa) {
+        \Filament\Facades\Filament::setCurrentPanel(\Filament\Facades\Filament::getPanel('admin'));
+        $target = \App\Filament\Resources\CleaningBookings\CleaningBookingResource::getUrl('index', ['tab' => 'understaffed'], isAbsolute: false);
+        $this->actingAs($admin, 'web')->get(
+            \App\Filament\Resources\CleaningV3VisitDispatches\CleaningV3VisitDispatchResource::getUrl('index', isAbsolute: false),
+        )->assertRedirect($target);
+        $this->get($target)->assertOk()->assertSee((string) $booking->booking_number);
+        expect(app(\Modules\Cleaning\Services\CleaningOperationsReportingService::class)
+            ->understaffedBookingsQuery(CleaningBooking::query())->whereKey($bookingId)->count())->toBe(1);
+    }
     foreach ($dispatches as $dispatch) {
         expect(strtotime($dispatch->deadline_at) - strtotime($dispatch->first_search_started_at))->toBe(21600);
     }

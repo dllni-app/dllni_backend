@@ -30,6 +30,8 @@ final class CleaningV3PendingRevisionService
         // replacement-aware allocation workflow. Never release them on preview.
         if ($booking->platform_coupon_id !== null
             || $booking->supervisorAssignments()->exists() || $booking->workerAssignments()->exists()
+            || $booking->materials()->exists()
+            || $booking->materialKit()->where('status', '!=', 'preparing')->exists()
             || DB::table('cleaning_equipment_reservations')->where('cleaning_booking_id', $bookingId)->where('status', '!=', 'released')->exists()) {
             throw new DomainException('V3_REVISION_RESOURCES_REVIEW_REQUIRED');
         }

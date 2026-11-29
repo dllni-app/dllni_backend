@@ -181,14 +181,14 @@ it('returns only active special services by default and allows explicit inactive
         'is_active' => false,
     ]);
 
-    $defaultResponse = $this->getJson('/api/v1/cleaning-services?filter[category]=special_service&perPage=100')
+    $defaultResponse = $this->getJson('/api/v1/cleaning/special-services?perPage=100')
         ->assertOk();
     $defaultIds = collect($defaultResponse->json('data'))->pluck('id')->map(fn ($id): int => (int) $id);
 
     expect($defaultIds->contains($active->id))->toBeTrue()
         ->and($defaultIds->contains($inactive->id))->toBeFalse();
 
-    $inactiveResponse = $this->getJson('/api/v1/cleaning-services?filter[category]=special_service&filter[isActive]=0&perPage=100')
+    $inactiveResponse = $this->getJson('/api/v1/cleaning/special-services?filter[isActive]=0&perPage=100')
         ->assertOk();
     $inactiveIds = collect($inactiveResponse->json('data'))->pluck('id')->map(fn ($id): int => (int) $id);
 

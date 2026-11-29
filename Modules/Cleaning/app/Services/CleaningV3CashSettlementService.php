@@ -55,6 +55,18 @@ final class CleaningV3CashSettlementService
         if ($actor === null || ! $actor->is_active || (int) $actor->id !== (int) $worker->user_id) {
             return null;
         }
+        return $this->reconciledWorkerEarning($assignmentId, $worker);
+    }
+
+    /** Administrative read only; same beneficiary-specific reconciliation as the worker API. */
+    public function adminWorkerEarning(int $assignmentId, Worker $worker): ?array
+    {
+        abort_unless(self::authorized(), 403);
+        return $this->reconciledWorkerEarning($assignmentId, $worker);
+    }
+
+    private function reconciledWorkerEarning(int $assignmentId, Worker $worker): ?array
+    {
         $scope = CleaningBookingSessionWorkerAssignment::query()->whereKey($assignmentId)
             ->where('worker_id', $worker->id)->whereNotNull('accepted_at')
             ->with('session.booking')->first();

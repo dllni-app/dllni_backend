@@ -15,6 +15,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Cleaning\Models\CleaningHomeType;
 
 final class CleaningHomeTypeResource extends Resource
@@ -25,31 +26,36 @@ final class CleaningHomeTypeResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-squares-2x2';
 
-    protected static ?int $navigationSort = 24;
+    protected static ?int $navigationSort = 1;
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->forSection(CleaningHomeType::SECTION_PROPERTY);
+    }
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string
     {
-        return 'أنواع واجهة التنظيف';
+        return 'تعريفات الحجز';
     }
 
     public static function getNavigationTooltip(): ?string
     {
-        return 'إدارة أنواع العقارات والمناسبات والصور المعروضة في تطبيق المستخدم.';
+        return 'العقارات والغرف والمناسبات';
     }
 
     public static function getModelLabel(): string
     {
-        return 'نوع واجهة التنظيف';
+        return 'عقار';
     }
 
     public static function getPluralModelLabel(): string
     {
-        return 'أنواع واجهة التنظيف';
+        return 'العقارات';
     }
 
     public static function form(Schema $schema): Schema

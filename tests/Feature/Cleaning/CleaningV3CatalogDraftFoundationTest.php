@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Filament\Resources\CleaningV3CatalogVersions\CleaningV3CatalogVersionResource;
+use App\Filament\Support\CleaningCatalogPricingAccess;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -116,7 +116,7 @@ it('keeps published catalog rows immutable and refuses bypassing the draft-only 
     expect(fn () => $locked->update(['title' => 'tampered']))->toThrow(LogicException::class)
         ->and(fn () => $locked->delete())->toThrow(LogicException::class);
 
-    expect(CleaningV3CatalogVersionResource::canDelete($locked))->toBeFalse();
+    expect(CleaningCatalogPricingAccess::canEdit($locked))->toBeFalse();
 });
 
 it('restricts Filament draft catalog access and editing to dedicated permissions', function (): void {
@@ -127,17 +127,18 @@ it('restricts Filament draft catalog access and editing to dedicated permissions
     $role = Role::findOrCreate('v3_catalog_support_test', 'web');
     $support->assignRole($role);
     $this->actingAs($support);
-    expect(CleaningV3CatalogVersionResource::canViewAny())->toBeFalse()
-        ->and(CleaningV3CatalogVersionResource::canCreate())->toBeFalse()
-        ->and(CleaningV3CatalogVersionResource::canEdit($version))->toBeFalse();
+    expect(CleaningCatalogPricingAccess::canViewAny())->toBeFalse()
+        ->and(CleaningCatalogPricingAccess::canCreate())->toBeFalse()
+        ->and(CleaningCatalogPricingAccess::canEdit($version))->toBeFalse();
 
+    $support->givePermissionTo(Permission::findOrCreate('cleaning-home-types.view', 'web'));
     $support->givePermissionTo(Permission::findOrCreate('cleaning-v3-catalog.view', 'web'));
     app(PermissionRegistrar::class)->forgetCachedPermissions();
-    expect(CleaningV3CatalogVersionResource::canViewAny())->toBeTrue()
-        ->and(CleaningV3CatalogVersionResource::canEdit($version))->toBeFalse();
+    expect(CleaningCatalogPricingAccess::canViewAny())->toBeTrue()
+        ->and(CleaningCatalogPricingAccess::canEdit($version))->toBeFalse();
 
     $support->givePermissionTo(Permission::findOrCreate('cleaning-v3-catalog.update', 'web'));
     app(PermissionRegistrar::class)->forgetCachedPermissions();
-    expect(CleaningV3CatalogVersionResource::canEdit($version))->toBeTrue()
-        ->and(CleaningV3CatalogVersionResource::canCreate())->toBeFalse();
+    expect(CleaningCatalogPricingAccess::canEdit($version))->toBeTrue()
+        ->and(CleaningCatalogPricingAccess::canCreate())->toBeFalse();
 });

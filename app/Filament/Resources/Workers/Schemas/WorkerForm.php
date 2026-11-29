@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Workers\Schemas;
 
 use App\Models\User;
 use App\Models\Worker;
+use App\Support\SyrianPhoneNumber;
 use Closure;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
@@ -185,7 +186,9 @@ final class WorkerForm
                 return;
             }
 
-            $user = User::query()->where('phone', mb_trim((string) $value))->first();
+            $users = User::query()->whereIn('phone', SyrianPhoneNumber::aliases(mb_trim((string) $value)))->get();
+            $user = $users->first(fn (User $account): bool => $operation === 'create'
+                || (int) $account->getKey() !== (int) ($record?->user_id ?? 0));
 
             if (! $user instanceof User) {
                 return;
@@ -194,6 +197,9 @@ final class WorkerForm
             if ($operation === 'create') {
                 if ($user->worker()->exists()) {
                     $fail('رقم الهاتف مرتبط بعامل موجود مسبقاً. افتح سجل العامل الحالي لتعديله.');
+                }
+                if ($user->roles()->exists() || ! in_array($user->module_type, [null, \App\Enums\UserModuleType::CleaningWorker], true)) {
+                    $fail(__('cleaning_admin.supervisors.account_conflict'));
                 }
 
                 return;

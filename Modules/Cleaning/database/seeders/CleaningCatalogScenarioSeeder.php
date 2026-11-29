@@ -7,6 +7,10 @@ namespace Modules\Cleaning\Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\Cleaning\Models\CleaningMaterialType;
+use Modules\Cleaning\Models\CleaningRoomType;
+use Modules\Cleaning\Models\CleaningV3CatalogVersion;
+use Modules\Cleaning\Services\CleaningV3AdminCatalogPublication;
 
 final class CleaningCatalogScenarioSeeder extends Seeder
 {
@@ -15,6 +19,7 @@ final class CleaningCatalogScenarioSeeder extends Seeder
         $this->seedMaterialCatalog();
         $this->seedSpecialServiceCatalog();
         $this->seedEventCatalog();
+        $this->seedV3MaterialsReviewDraft();
     }
 
     private function seedMaterialCatalog(): void
@@ -80,6 +85,10 @@ final class CleaningCatalogScenarioSeeder extends Seeder
             ['قماش مايكروفايبر أزرق', 'قماش مايكروفايبر', 80, 20],
             ['إسفنج مزدوج الاستخدام', 'إسفنج تنظيف', 100, 25],
             ['قفازات نيتريل - 50 زوج', 'قفازات تنظيف', 24, 6],
+            // Additional stock lots exercise allocation across products of the same type.
+            ['مطهر أسطح احتياطي', 'مطهر أسطح', 2, 3],
+            ['منظف زجاج احتياطي', 'منظف زجاج', 0, 2],
+            ['مزيل دهون احتياطي', 'مزيل دهون', 12, 3],
         ];
 
         foreach ($materials as [$name, $typeName, $stock, $threshold]) {
@@ -116,6 +125,15 @@ final class CleaningCatalogScenarioSeeder extends Seeder
             ['قفازات تنظيف', null, null, 'regular', 0.10],
         ];
 
+        // Keep the previous demo's regular-mode fallback quantity, but place
+        // it on the material type rather than duplicating it per stock SKU.
+        $explicitDefaults = collect($rules)->filter(fn (array $rule): bool => $rule[1] === null && $rule[2] === null)->pluck(0);
+        foreach ($typeIds->keys() as $typeName) {
+            if (! $explicitDefaults->contains($typeName)) {
+                $rules[] = [$typeName, null, null, 'regular', 0.10];
+            }
+        }
+
         foreach ($rules as [$typeName, $roomType, $roomSize, $mode, $quantity]) {
             DB::table('cleaning_material_type_quantity_rules')->updateOrInsert(
                 [
@@ -134,6 +152,104 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                 ],
             );
         }
+    }
+
+    public function seedV3MaterialsReviewDraft(): void
+    {
+        // Demo review data only. Never auto-publish a commercial catalog or
+        // modify the immutable QA fixture used by contract tests.
+        if (! app()->environment('local') || ! Schema::hasTable('cleaning_v3_catalog_tariff_rules')) {
+            return;
+        }
+        DB::transaction(function (): void {
+            $key = 'a1aad1a0-0000-4000-8000-000000000004';
+            $existing = CleaningV3CatalogVersion::query()->where('version_key', $key)->lockForUpdate()->first();
+            $legacyNote = 'Local seed review only; room prices are derived from existing room rates and explicit sizes. Material prices come from material types. One-minute material effort is a legacy V3 fixture constraint, not the target cost-only contract. Not approved for publication.';
+            $note = 'Local seed review only; room prices are derived from existing room rates and explicit sizes. Material requirements use the canonical type rules and prices without workload effort. Not approved for publication.';
+            if ($existing !== null) {
+                if ($existing->status !== CleaningV3CatalogVersion::DRAFT || $existing->notes !== $legacyNote) {
+                    return;
+                }
+                // Upgrade only the known local fixture, preserving room prices and all stock.
+                foreach ($existing->items()->with('tariffRules')->get() as $item) {
+                    if ($item->source_type === 'room') {
+                        $room = CleaningRoomType::findOrFail($item->source_id);
+                        $size = substr($item->item_key, strlen('room.'.$room->code.'.'));
+                        if (! in_array($size, ['small', 'medium', 'large'], true)
+                            || $item->item_key !== 'room.'.$room->code.'.'.$size) {
+                            throw new \RuntimeException('Unexpected room fixture; review manually.');
+                        }
+                        $item->update(['input_rules' => array_merge($item->input_rules ?? [], ['materialRoomSize' => $size])]);
+                    } elseif ($item->source_type === 'material') {
+                        if ($item->item_key !== 'material.type-'.$item->source_id
+                            || $item->tariffRules->contains(fn ($rule) => (float) $rule->unit_effort_minutes !== 1.0)) {
+                            throw new \RuntimeException('Unexpected material fixture; review manually.');
+                        }
+                        $item->tariffRules()->delete();
+                        $item->update(['measurement_mode' => 'fixed', 'required' => false, 'input_rules' => ['materialSupply' => true]]);
+                    } else {
+                        throw new \RuntimeException('Unexpected item in legacy material fixture; review manually.');
+                    }
+                }
+                $existing->update(['notes' => $note]);
+                $issues = app(CleaningV3AdminCatalogPublication::class)->issues($existing->fresh());
+                if ($issues !== []) {
+                    throw new \RuntimeException('Invalid upgraded V3 demo catalog: '.implode(', ', $issues));
+                }
+                return;
+            }
+            $draft = new CleaningV3CatalogVersion([
+                'title' => 'مواد التنظيف — مسودة بيانات الاختبار V3',
+                'notes' => $note,
+            ]);
+            $draft->version_key = $key;
+            $draft->save();
+
+            $order = 0;
+            foreach (CleaningRoomType::query()->where('is_active', true)->orderBy('sort_order')->orderBy('id')->get() as $room) {
+                foreach (['small' => 'صغيرة', 'medium' => 'متوسطة', 'large' => 'كبيرة'] as $size => $label) {
+                    $tariffs = [];
+                    foreach (['regular', 'deep'] as $mode) {
+                        $minutes = (int) ($room->suggested_minutes_by_size[$size][$mode] ?? 0);
+                        $rate = (float) $room->{$mode.'_hourly_rate'};
+                        if ($minutes <= 0 || $rate <= 0) {
+                            continue 2;
+                        }
+                        $tariffs[$mode] = [number_format($rate * $minutes / 60, 2, '.', ''), $minutes];
+                    }
+                    $item = $draft->items()->create([
+                        'item_key' => 'room.'.$room->code.'.'.$size,
+                        'source_type' => 'room', 'source_id' => $room->id,
+                        'label_ar' => $room->name.' - '.$label,
+                        'measurement_mode' => 'count', 'required' => false, 'is_enabled' => true,
+                        'input_rules' => ['min' => 1, 'max' => 10, 'step' => 1, 'materialRoomSize' => $size],
+                        'sort_order' => ++$order,
+                    ]);
+                    foreach ($tariffs as $mode => [$price, $minutes]) {
+                        $item->tariffRules()->create([
+                            'rule_key' => $mode, 'cleaning_mode' => $mode, 'scope_key' => 'whole',
+                            'quantity_min' => '1', 'quantity_max' => '11', 'unit_price' => $price,
+                            'unit_effort_minutes' => (string) $minutes, 'is_enabled' => true,
+                        ]);
+                    }
+                }
+            }
+
+            foreach (CleaningMaterialType::query()->where('is_active', true)->whereHas('unit', fn ($query) => $query->where('is_active', true))->with('unit')->orderBy('id')->get() as $type) {
+                $draft->items()->create([
+                    'item_key' => 'material.type-'.$type->id, 'source_type' => 'material', 'source_id' => $type->id,
+                    'label_ar' => $type->name.' ('.$type->unit->name.')',
+                    'measurement_mode' => 'fixed', 'required' => false, 'is_enabled' => true,
+                    'input_rules' => ['materialSupply' => true],
+                    'sort_order' => ++$order,
+                ]);
+            }
+
+            $issues = app(CleaningV3AdminCatalogPublication::class)->issues($draft);
+            if ($issues !== []) {
+                throw new \RuntimeException('Invalid V3 demo catalog: '.implode(', ', $issues));
+            }
+        }, 3);
     }
 
     private function seedSpecialServiceCatalog(): void
@@ -262,7 +378,7 @@ final class CleaningCatalogScenarioSeeder extends Seeder
         foreach ($events as [$name, $slug, $order]) {
             DB::table('cleaning_event_types')->updateOrInsert(
                 ['slug' => $slug],
-                ['name' => $name, 'sort_order' => $order, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
+                ['name' => $name, 'icon_key' => $slug, 'sort_order' => $order, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()],
             );
         }
 

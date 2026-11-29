@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
 use App\Models\WorkerTrustLog;
-use App\Models\WorkerZone;
 use Database\Seeders\Support\SeederMedia;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
@@ -213,13 +212,6 @@ final class CleaningWorkersSeeder extends Seeder
             ['score_delta' => 5]
         );
 
-        WorkerZone::updateOrCreate(
-            ['worker_id' => $worker->id, 'name' => $workerData['zone_name']],
-            [
-                'polygon' => $workerData['zone_polygon'],
-                'is_active' => true,
-            ]
-        );
 
         for ($i = 0; $i < 7; $i++) {
             WorkerAvailability::firstOrCreate(

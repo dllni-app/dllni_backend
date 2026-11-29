@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 use App\Enums\UserModuleType;
 use App\Filament\Resources\CleaningWorkers\Pages\CreateCleaningWorker;
-use App\Filament\Resources\CleaningWorkers\Pages\EditCleaningWorker;
-use App\Filament\Resources\CleaningWorkers\Pages\ListCleaningWorkers;
+use App\Filament\Resources\Workers\Pages\EditWorker;
+use App\Filament\Resources\Workers\Pages\ListWorkers;
+use App\Filament\Resources\Workers\Pages\CreateWorker;
 use App\Models\CleaningWorkerDeposit;
 use App\Models\User;
 use App\Models\Worker;
@@ -32,7 +33,7 @@ it('creates a cleaning worker with an individual debt limit and syncs the linked
         'module_type' => null,
     ]);
 
-    Livewire::test(CreateCleaningWorker::class)
+    Livewire::test(CreateWorker::class)
         ->fillForm([
             'first_name' => 'Maher',
             'worker_debt_limit' => 750,
@@ -125,7 +126,7 @@ it('updates trust score and the individual debt limit without writing user field
         'is_active' => true,
     ]);
 
-    Livewire::test(EditCleaningWorker::class, ['record' => $worker->getRouteKey()])
+    Livewire::test(EditWorker::class, ['record' => $worker->getRouteKey()])
         ->fillForm([
             'gender' => 'female',
             'trust_score' => 145,
@@ -168,9 +169,22 @@ it('filters the cleaning worker table by gender', function (): void {
         'gender' => 'female',
     ]);
 
-    Livewire::test(ListCleaningWorkers::class)
+    Livewire::test(ListWorkers::class)
         ->filterTable('gender', 'female')
         ->assertCanSeeTableRecords([$femaleWorker])
         ->assertCanNotSeeTableRecords([$maleWorker])
         ->assertTableColumnStateSet('gender', 'female', record: $femaleWorker);
+});
+
+it('does not convert an existing supervisor or another application identity when editing a historical worker row', function (): void {
+    $supervisor = User::factory()->create(['module_type' => null, 'phone' => '+963900345678']);
+    $supervisor->assignRole(Role::findOrCreate(\Modules\Cleaning\Services\SupervisedTeamService::ROLE, 'web'));
+    $worker = Worker::factory()->create(['user_id' => $supervisor->id, 'first_name' => 'Historical record']);
+    Livewire::test(EditWorker::class, ['record' => $worker->getRouteKey()])
+        ->fillForm(['first_name' => 'Conflicting change', 'worker_debt_limit' => 0])
+        ->call('save')
+        ->assertHasFormErrors(['user_phone']);
+    expect($worker->fresh()->first_name)->toBe('Historical record')
+        ->and($supervisor->fresh()->module_type)->toBeNull()
+        ->and($supervisor->fresh()->hasRole(\Modules\Cleaning\Services\SupervisedTeamService::ROLE))->toBeTrue();
 });

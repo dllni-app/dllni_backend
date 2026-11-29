@@ -18,7 +18,6 @@ final class CleaningDatabaseSeeder extends Seeder
             CleaningHomeTypeSeeder::class,
             AleppoNeighborhoodSeeder::class,
             CleaningWorkerRealDataSeeder::class,
-            CleaningServiceSeeder::class,
             CleaningBannerSeeder::class,
             CleaningCatalogScenarioSeeder::class,
             CleaningRoomDescriptionsSeeder::class,

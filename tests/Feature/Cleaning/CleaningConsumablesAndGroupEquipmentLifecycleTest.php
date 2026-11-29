@@ -44,11 +44,32 @@ function lifecycleMaterial(CleaningBooking $booking, float $quantity = 3): array
     return [$material, $line];
 }
 
+it('preserves inventory units and source identities while referenced', function (): void {
+    $booking = CleaningBooking::factory()->create();
+    [$material, $line] = lifecycleMaterial($booking);
+    $type = $material->materialType;
+    $unit = $type->unit;
+    $otherUnit = CleaningMaterialUnit::query()->create(['name' => 'Piece', 'code' => 'piece-'.uniqid(), 'is_active' => true]);
+    $otherType = CleaningMaterialType::query()->create(['name' => 'Other', 'cleaning_material_unit_id' => $otherUnit->id, 'price_per_unit' => 1, 'is_active' => true]);
+
+    expect(fn () => $type->update(['cleaning_material_unit_id' => $otherUnit->id]))->toThrow(ValidationException::class);
+    expect(fn () => $material->update(['cleaning_material_type_id' => $otherType->id]))->toThrow(ValidationException::class);
+    expect(fn () => $unit->update(['code' => 'piece']))->toThrow(ValidationException::class);
+    expect(fn () => $material->delete())->toThrow(ValidationException::class);
+    expect(fn () => $type->delete())->toThrow(ValidationException::class);
+    expect(fn () => $unit->delete())->toThrow(ValidationException::class);
+    $type->refresh()->update(['price_per_unit' => 20]);
+    expect($line->fresh()->unit_price)->toEqual(10)
+        ->and($type->fresh()->cleaning_material_unit_id)->toBe($unit->id)
+        ->and($material->fresh()->stock_quantity)->toEqual(7);
+});
+
 it('reconciles physical consumables exactly once and only restocks unused returns', function (): void {
     $admin = lifecycleAdmin();
     $booking = CleaningBooking::factory()->create();
     [$material, $line] = lifecycleMaterial($booking);
     CleaningBookingMaterialKit::query()->create(['cleaning_booking_id' => $booking->id, 'status' => CleaningBookingMaterialKit::RECEIVED]);
+    $booking->forceFill(['status' => 'completed'])->saveQuietly();
     $inventory = app(CleaningMaterialInventoryService::class);
     expect((float) $material->fresh()->stock_quantity)->toBe(7.0);
 
@@ -69,7 +90,7 @@ it('reconciles physical consumables exactly once and only restocks unused return
 
 it('rejects incorrect or premature material reconciliation without changing stock', function (): void {
     $admin = lifecycleAdmin();
-    $booking = CleaningBooking::factory()->create();
+    $booking = CleaningBooking::factory()->create(['status' => 'worker_assigned']);
     [$material, $line] = lifecycleMaterial($booking);
     $kit = CleaningBookingMaterialKit::query()->create(['cleaning_booking_id' => $booking->id, 'status' => CleaningBookingMaterialKit::READY]);
     $inventory = app(CleaningMaterialInventoryService::class);
@@ -77,6 +98,9 @@ it('rejects incorrect or premature material reconciliation without changing stoc
     expect(fn () => $inventory->reconcileUsage($line, $admin, ['used' => 2, 'returned' => 1, 'damaged' => 0, 'lost' => 0], 'Unchecked kit'))
         ->toThrow(ValidationException::class);
     $kit->forceFill(['status' => CleaningBookingMaterialKit::RECEIVED])->save();
+    expect(fn () => $inventory->reconcileUsage($line, $admin, ['used' => 2, 'returned' => 1, 'damaged' => 0, 'lost' => 0], 'Still active'))
+        ->toThrow(ValidationException::class);
+    $booking->forceFill(['status' => 'completed'])->saveQuietly();
     expect(fn () => $inventory->reconcileUsage($line, $admin, ['used' => 1, 'returned' => 1, 'damaged' => 0, 'lost' => 0], 'Incorrect sum'))
         ->toThrow(ValidationException::class);
     DB::table('cleaning_material_inventory_movements')->where('cleaning_booking_material_id', $line->id)
@@ -86,6 +110,45 @@ it('rejects incorrect or premature material reconciliation without changing stoc
     expect((float) $material->fresh()->stock_quantity)->toBe(7.0)
         ->and($line->fresh()->inventory_status)->toBe('reserved')
         ->and(DB::table('cleaning_operational_action_audits')->where('action', 'material_usage_reconciled')->count())->toBe(0);
+});
+
+it('only releases unreceived reservations and reconciles physical returns after cancellation', function (): void {
+    $admin = lifecycleAdmin();
+    $inventory = app(CleaningMaterialInventoryService::class);
+    foreach ([CleaningBookingMaterialKit::READY, CleaningBookingMaterialKit::RECEIVED] as $status) {
+        $booking = CleaningBooking::factory()->create();
+        [$product, $line] = lifecycleMaterial($booking);
+        CleaningBookingMaterialKit::query()->create(['cleaning_booking_id' => $booking->id, 'status' => $status]);
+        $booking->forceFill(['status' => 'cancelled'])->saveQuietly();
+        $inventory->releaseForBooking($booking);
+        $inventory->releaseForBooking($booking);
+        if ($status === CleaningBookingMaterialKit::READY) {
+            expect($product->fresh()->stock_quantity)->toEqual(10)
+                ->and($line->fresh()->inventory_status)->toBe('released');
+            continue;
+        }
+        expect($product->fresh()->stock_quantity)->toEqual(7)
+            ->and($line->fresh()->inventory_status)->toBe('reserved');
+        $parts = ['used' => 2, 'returned' => 1, 'damaged' => 0, 'lost' => 0];
+        $inventory->reconcileUsage($line, $admin, $parts, 'Physical unused return');
+        $inventory->reconcileUsage($line, $admin, $parts, 'Retry');
+        expect($product->fresh()->stock_quantity)->toEqual(8)
+            ->and($line->fresh()->inventory_status)->toBe('reconciled');
+    }
+});
+
+it('does not transfer a received kit through a different worker retry', function (): void {
+    $first = Worker::factory()->financiallyEligible()->create();
+    $second = Worker::factory()->financiallyEligible()->create();
+    $booking = CleaningBooking::factory()->create(['worker_id' => $first->id, 'status' => 'worker_assigned']);
+    lifecycleMaterial($booking);
+    $kit = CleaningBookingMaterialKit::query()->create(['cleaning_booking_id' => $booking->id, 'status' => CleaningBookingMaterialKit::READY]);
+    $extras = app(CleaningOperationalExtrasService::class);
+    $received = $extras->receiveMaterialKit($booking, $first);
+    expect($extras->receiveMaterialKit($booking, $first)->received_at->equalTo($received->received_at))->toBeTrue();
+    $booking->forceFill(['worker_id' => $second->id])->saveQuietly();
+    expect(fn () => $extras->receiveMaterialKit($booking, $second))->toThrow(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+    expect($kit->fresh()->received_by_worker_id)->toEqual($first->id);
 });
 
 it('audits explicit physical stock adjustments without duplicating no-op ledger entries', function (): void {
@@ -111,7 +174,7 @@ it('assigns reusable group equipment and material kits to the active supervisor,
     Role::findOrCreate('Cleaning Supervisor', 'web');
     $supervisor = User::factory()->create(['is_active' => true]);
     $supervisor->assignRole('Cleaning Supervisor');
-    $booking = CleaningBooking::factory()->create(['booking_kind' => 'supervised_team']);
+    $booking = CleaningBooking::factory()->create(['booking_kind' => 'supervised_team', 'status' => 'worker_assigned']);
     CleaningSupervisorAssignment::query()->create([
         'cleaning_booking_id' => $booking->id, 'supervisor_user_id' => $supervisor->id,
         'assigned_by_user_id' => $admin->id, 'assigned_at' => now(),
@@ -181,7 +244,7 @@ it('exposes custodial inventory to only the assigned supervisor and lets them ac
     $supervisor->assignRole('Cleaning Supervisor');
     $other = User::factory()->create(['is_active' => true]);
     $other->assignRole('Cleaning Supervisor');
-    $booking = CleaningBooking::factory()->create(['booking_kind' => 'supervised_team', 'number_of_workers' => 2]);
+    $booking = CleaningBooking::factory()->create(['booking_kind' => 'supervised_team', 'number_of_workers' => 2, 'status' => 'worker_assigned']);
     DB::table('cleaning_supervisor_assignments')->insert([
         'cleaning_booking_id' => $booking->id, 'supervisor_user_id' => $supervisor->id,
         'assigned_by_user_id' => $admin->id, 'assigned_at' => now(), 'active_slot' => 1,

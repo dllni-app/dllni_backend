@@ -94,7 +94,7 @@ it('publishes dynamic event and special-service configuration with v2 capabiliti
         ->assertJsonFragment(['inputType' => 'decimal'])
         ->assertJsonFragment(['slug' => 'heavy-test', 'priceMultiplier' => 1.5]);
 
-    getJson('/api/v1/cleaning-services?filter[category]=special_service&perPage=100')
+    getJson('/api/v1/cleaning/special-services?perPage=100')
         ->assertOk()
         ->assertJsonFragment([
             'id' => $service->id,

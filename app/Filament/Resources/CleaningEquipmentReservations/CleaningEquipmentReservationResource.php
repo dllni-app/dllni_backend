@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\CleaningEquipmentReservations;
 
 use App\Filament\Clusters\CleaningMaterialsCluster;
+use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
 use App\Filament\Resources\CleaningEquipmentReservations\Pages\ListCleaningEquipmentReservations;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -17,6 +18,8 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
+use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningEquipmentReservation;
 use Modules\Cleaning\Services\CleaningEquipmentHandoverService;
 
@@ -32,7 +35,7 @@ final class CleaningEquipmentReservationResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::cleaning();
+        return null;
     }
 
     public static function getNavigationLabel(): string
@@ -54,11 +57,25 @@ final class CleaningEquipmentReservationResource extends Resource
     {
         return $table
             ->columns([
-                TextColumn::make('equipment.asset_code')->label('رمز المعدة')->searchable(),
-                TextColumn::make('equipment.name')->label('المعدة')->searchable(),
-                TextColumn::make('bookingSpecialService.booking.booking_number')->label('رقم الحجز')->searchable(),
-                TextColumn::make('worker.user.name')->label('العامل')->placeholder('—'),
-                TextColumn::make('supervisor.name')->label('المشرف المسؤول')->placeholder('—'),
+                TextColumn::make('equipment.name')->label(__('cleaning_catalog.materials.fields.equipment'))
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('equipment', fn (Builder $asset) => $asset
+                        ->where(fn (Builder $match) => $match->where('name', 'like', '%'.$search.'%')->orWhere('asset_code', 'like', '%'.$search.'%'))))
+                    ->description(fn (CleaningEquipmentReservation $record): ?string => $record->equipment?->asset_code),
+                TextColumn::make('booking_number')->label(__('cleaning_catalog.materials.fields.booking'))
+                    ->state(fn (CleaningEquipmentReservation $record): ?string => self::booking($record)?->booking_number)
+                    ->formatStateUsing(fn (string $state): string => CleaningBooking::displayNumber($state))
+                    ->url(fn (CleaningEquipmentReservation $record): ?string => ($booking = self::booking($record)) && CleaningBookingResource::canView($booking)
+                        ? CleaningBookingResource::getUrl('view', ['record' => $booking]) : null)
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(fn (Builder $q) => $q
+                        ->whereHas('booking', fn (Builder $b) => $b->where('booking_number', 'like', '%'.ltrim($search, '#').'%'))
+                        ->orWhere(fn (Builder $legacy) => $legacy->whereNull('cleaning_booking_id')
+                            ->whereHas('bookingSpecialService.booking', fn (Builder $b) => $b->where('booking_number', 'like', '%'.ltrim($search, '#').'%')))))
+                    ->placeholder('—'),
+                TextColumn::make('custodian')->label(__('cleaning_catalog.materials.fields.custodian'))
+                    ->state(fn (CleaningEquipmentReservation $record): ?string => $record->supervisor?->name ?? $record->worker?->user?->name)
+                    ->description(fn (CleaningEquipmentReservation $record): ?string => $record->supervisor_user_id !== null
+                        ? __('cleaning_admin.support_workspace.supervisor') : ($record->worker_id !== null ? __('cleaning_admin.support_workspace.worker') : null))
+                    ->placeholder('—'),
                 TextColumn::make('reserved_from')->label('بداية الحجز')->dateTime()->sortable(),
                 TextColumn::make('reserved_until')->label('نهاية الحجز')->dateTime()->sortable(),
                 TextColumn::make('status')->label('حالة التسليم')->badge()
@@ -74,14 +91,20 @@ final class CleaningEquipmentReservationResource extends Resource
                         'released' => 'أُلغي الحجز',
                         default => $state,
                     })->sortable(),
-                TextColumn::make('handed_over_at')->label('وقت التسليم')->dateTime()->placeholder('—')->toggleable(),
-                TextColumn::make('acknowledged_at')->label('إقرار العامل')->dateTime()->placeholder('—')->toggleable(),
-                TextColumn::make('returned_at')->label('بلاغ الإرجاع')->dateTime()->placeholder('—'),
-                TextColumn::make('return_confirmed_at')->label('تأكيد الإدارة')->dateTime()->placeholder('لم يؤكد')->toggleable(),
-                TextColumn::make('failure_reason')->label('ملاحظات العطل')->limit(40)->placeholder('—'),
-                TextColumn::make('return_resolution')->label('نتيجة الإرجاع')->badge()->placeholder('—'),
+                TextColumn::make('handed_over_at')->label('وقت التسليم')->dateTime()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('acknowledged_at')->label('إقرار الاستلام')->dateTime()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('returned_at')->label('بلاغ الإرجاع')->dateTime()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('return_confirmed_at')->label('تأكيد الإدارة')->dateTime()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('failure_reason')->label('ملاحظات العطل')->limit(40)->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('return_resolution')->label('نتيجة الإرجاع')->badge()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
+                SelectFilter::make('cleaning_special_service_equipment_id')
+                    ->label(__('cleaning_catalog.materials.fields.equipment'))->relationship('equipment', 'name')->searchable()->preload(),
+                SelectFilter::make('return_review')->label(__('cleaning_catalog.materials.fields.return_review'))
+                    ->options(['pending' => __('cleaning_catalog.materials.fields.awaiting_return_review')])
+                    ->query(fn (Builder $query, array $data): Builder => ($data['value'] ?? null) === 'pending'
+                        ? $query->whereIn('status', ['return_pending_confirmation', 'failure_pending_confirmation']) : $query),
                 SelectFilter::make('status')->label('الحالة')->options([
                     'reserved' => 'محجوزة',
                     'handed_over' => 'سُلّمت',
@@ -115,9 +138,23 @@ final class CleaningEquipmentReservationResource extends Resource
                     ->visible(fn (CleaningEquipmentReservation $record): bool => self::canOperate() && $record->status === 'reserved')
                     ->requiresConfirmation()
                     ->modalHeading('تأكيد تسليم المعدة للعامل')
-                    ->form([Textarea::make('note')->label('ملاحظات التسليم')->maxLength(2000)])
+                    ->form([
+                        Select::make('recipientWorkerId')->label('العامل المستلم')
+                            ->options(fn (CleaningEquipmentReservation $record): array => $record->session?->workerAssignments()
+                                ->whereNull('released_at')
+                                ->whereIn('status', \Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus::acceptedValues())
+                                ->with('worker.user')->get()->mapWithKeys(fn ($assignment): array => [
+                                    (int) $assignment->worker_id => $assignment->worker?->user?->name ?? (string) $assignment->worker_id,
+                                ])->all() ?? [])
+                            ->visible(fn (CleaningEquipmentReservation $record): bool => $record->booking?->contract_version === 'v3'
+                                && $record->session?->supervision_mode === 'worker')
+                            ->required(fn (CleaningEquipmentReservation $record): bool => $record->booking?->contract_version === 'v3'
+                                && $record->session?->supervision_mode === 'worker'),
+                        Textarea::make('note')->label('ملاحظات التسليم')->maxLength(2000),
+                    ])
                     ->action(function (CleaningEquipmentReservation $record, array $data): void {
-                        app(CleaningEquipmentHandoverService::class)->handover($record, auth()->user(), (string) ($data['note'] ?? ''));
+                        app(CleaningEquipmentHandoverService::class)->handover($record, auth()->user(), (string) ($data['note'] ?? ''),
+                            isset($data['recipientWorkerId']) ? (int) $data['recipientWorkerId'] : null);
                         Notification::make()->title('تم تسجيل تسليم المعدة')->success()->send();
                     }),
                 Action::make('confirm_return')
@@ -155,6 +192,16 @@ final class CleaningEquipmentReservationResource extends Resource
     public static function getPages(): array
     {
         return ['index' => ListCleaningEquipmentReservations::route('/')];
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->with(['booking', 'bookingSpecialService.booking', 'equipment', 'worker.user', 'supervisor']);
+    }
+
+    private static function booking(CleaningEquipmentReservation $record): ?CleaningBooking
+    {
+        return $record->booking ?? $record->bookingSpecialService?->booking;
     }
 
     public static function canViewAny(): bool

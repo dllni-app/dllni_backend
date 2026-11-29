@@ -19,9 +19,8 @@ final class UserCleaningOrderReviewRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Regular cleaning keeps the existing workerId + rating payload.
-            // Event assistance uses reviews[] so each unique participating worker
-            // receives an independent rating and optional comment.
+            // The domain service determines whether a booking accepts a worker
+            // rating or a single booking rating.
             'workerId' => ['nullable', 'integer', 'exists:workers,id'],
             'rating' => ['nullable', 'required_without:reviews', 'integer', 'min:1', 'max:5'],
             'comment' => ['nullable', 'string', 'max:1000'],

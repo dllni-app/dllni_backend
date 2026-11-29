@@ -60,7 +60,11 @@ final class CleaningV3CatalogPublicSerializer
         $component = (string) ($rules['componentId'] ?? $defaultComponent);
         // Unknown/conditional rules must NOT silently disappear from a public
         // schema and turn a mandatory control into an unvalidated answer.
-        $knownRuleKeys = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'splitUnitQuantity'];
+        $knownRuleKeys = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode'];
+        $costOnlyMaterial = app(CleaningV3MaterialSupply::class)->isCostOnly($item);
+        if ($costOnlyMaterial) {
+            $component = 'addons';
+        }
         $scopeCatalog = app(CleaningV3DeepScopeCatalog::class);
         $unsupportedRules = array_diff(array_keys($rules), $knownRuleKeys) !== []
             || ! $scopeCatalog->validLabels($rules['scopeLabels'] ?? [])
@@ -105,6 +109,7 @@ final class CleaningV3CatalogPublicSerializer
             'label' => $label,
             'description' => is_string($description) ? $description : null,
             'sourceType' => (string) $item->source_type,
+            ...($costOnlyMaterial ? ['costOnlyMaterial' => true] : []),
             'sourceId' => $isEquipment ? null : (int) $item->source_id,
             'propertyScopeConfigured' => array_key_exists('propertyKeys', $rules),
             'propertyKeys' => app(CleaningV3PropertyFormSelector::class)->validKeys($rules['propertyKeys'] ?? null)

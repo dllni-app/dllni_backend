@@ -20,7 +20,7 @@ use Modules\Cleaning\Services\CleaningV3EquipmentPreviewService;
 use Modules\Cleaning\Services\CleaningV3QuoteBookingAdmissionService;
 use Modules\User\Models\UserAddress;
 
-/** Materialize a confirmed unpaid booking, NOT permission to dispatch or work. */
+/** Persist the confirmed price, then admit each valid booking to worker discovery. */
 final class CleaningV3CreateBookingController
 {
     /**
@@ -249,7 +249,7 @@ final class CleaningV3CreateBookingController
                 }
                 $booking = $existingBooking ?? new CleaningBooking;
                 $booking->fill([
-                    'customer_id' => $customerId, 'booking_number' => $existingBooking?->booking_number ?? 'CLN-V3-'.Str::upper(Str::random(20)),
+                    'customer_id' => $customerId,
                     'status' => 'pending', 'booking_kind' => $supervised ? 'supervised_team' : 'standard',
                     'property_type' => $property, 'property_details' => $details,
                     'cleaning_event_type_id' => $event === null ? null : $catalog->items->firstWhere('item_key', $event['eventItemKey'])?->source_id,
@@ -351,6 +351,15 @@ final class CleaningV3CreateBookingController
                     'cleaning_booking_id' => $booking->id, 'updated_at' => now(),
                     'v3_confirmed_draft' => json_encode($draft, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 ]);
+                // Signed price, funding and release rules are evaluated by the
+                // existing admission service. Supervisor assignment and
+                // inventory handover are not prerequisites for worker search.
+                foreach ($bookings as $confirmedBooking) {
+                    app(\Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->ensureKit($confirmedBooking);
+                    app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
+                        ->admitAutomatically((int) $confirmedBooking->id);
+                    $confirmedBooking->refresh();
+                }
                 if ($daily) {
                     $quote->cleaning_booking_id = $booking->id;
                     return $this->dailyResult($quote, $snapshot, false);

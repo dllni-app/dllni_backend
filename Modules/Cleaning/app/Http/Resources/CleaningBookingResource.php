@@ -452,7 +452,8 @@ final class CleaningBookingResource extends JsonResource
             $this->applyWorkerCustomerDataDisclosure($payload, $request);
         }
 
-        return $payload;
+        return array_replace($payload, app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)
+            ->forActor($this->resource, $request->user()));
     }
 
     public function withResponse(Request $request, JsonResponse $response): void
@@ -771,14 +772,8 @@ final class CleaningBookingResource extends JsonResource
 
     private function servicesPayload(): array
     {
-        if ($this->relationLoaded('services') && $this->services->isNotEmpty()) {
-            return $this->services->map(static fn ($service): array => [
-                'id' => $service->id,
-                'name' => $service->name,
-                'quantity' => (float) ($service->pivot?->quantity ?? 1),
-                'unitPrice' => $service->pivot?->unit_price,
-                'totalPrice' => $service->pivot?->total_price,
-            ])->values()->all();
+        if (is_array($this->service_lines) && $this->service_lines !== []) {
+            return $this->service_lines;
         }
         $services = $this->normalizedCleaningServices() ?? [];
 

@@ -17,8 +17,18 @@ final class CleaningV3OperationalApprovalService
     public function approve(int $bookingId): array
     {
         abort_unless(CleaningV3CashSettlementService::authorized(), 403);
+        return $this->admit($bookingId, (int) auth()->id());
+    }
 
-        return DB::transaction(function () use ($bookingId): array {
+    /** Internal entry point after a signed customer confirmation is persisted. */
+    public function admitAutomatically(int $bookingId): array
+    {
+        return $this->admit($bookingId, null);
+    }
+
+    private function admit(int $bookingId, ?int $actorId): array
+    {
+        return DB::transaction(function () use ($bookingId, $actorId): array {
             // All competing approval/revision/cancellation commands serialize
             // on the booking before accessing its child visits or quote.
             $booking = CleaningBooking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
@@ -40,7 +50,7 @@ final class CleaningV3OperationalApprovalService
 
             // Re-read inside the SAME transaction; never accept a stale
             // browser review or a caller-supplied funding/rollout assertion.
-            $review = app(CleaningV3OperationalAdmissionReview::class)->review($bookingId);
+            $review = app(CleaningV3OperationalAdmissionReview::class)->inspect($bookingId);
             if (! $review['canDispatch'] || $review['blockers'] !== []) {
                 return ['bookingId' => $bookingId, 'approved' => false, 'replayed' => false,
                     'blockers' => $review['blockers']];
@@ -68,7 +78,7 @@ final class CleaningV3OperationalApprovalService
             $visitIds = $visits->map(fn ($visit) => (int) $visit->id)->all();
             DB::table(self::TABLE)->insert([
                 'booking_id' => $bookingId, 'quote_id' => $quoteId,
-                'approved_by' => (int) auth()->id(), 'price_revision' => $revision,
+                'approved_by' => $actorId, 'price_revision' => $revision,
                 'visit_ids' => json_encode($visitIds, JSON_THROW_ON_ERROR), 'approved_at' => $now,
             ]);
 
@@ -80,6 +90,7 @@ final class CleaningV3OperationalApprovalService
             foreach ($visits as $visit) {
                 app(CleaningV3VisitDispatchService::class)->openSearch($visit, $now);
             }
+            \App\Jobs\NotifyEligibleWorkersNewOrderJob::dispatch($bookingId)->afterCommit();
 
             $record = DB::table(self::TABLE)->where('booking_id', $bookingId)->first();
             return $this->result($bookingId, $record, false);

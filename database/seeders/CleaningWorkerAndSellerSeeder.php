@@ -13,7 +13,6 @@ use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
 use App\Models\WorkerTrustLog;
-use App\Models\WorkerZone;
 use Database\Seeders\Support\SeederMedia;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
@@ -145,18 +144,6 @@ final class CleaningWorkerAndSellerSeeder extends Seeder
             ['score_delta' => 5]
         );
 
-        WorkerZone::firstOrCreate(
-            ['worker_id' => $worker->id, 'name' => 'حلب - قطاع الحمدانية'],
-            [
-                'polygon' => [
-                    ['lat' => 36.1670, 'lng' => 37.0950],
-                    ['lat' => 36.1930, 'lng' => 37.0950],
-                    ['lat' => 36.1930, 'lng' => 37.1230],
-                    ['lat' => 36.1670, 'lng' => 37.1230],
-                ],
-                'is_active' => true,
-            ]
-        );
 
         for ($i = 0; $i < 7; $i++) {
             WorkerAvailability::firstOrCreate(

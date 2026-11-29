@@ -117,6 +117,10 @@ final class CleaningV3VisitPlanPreviewController
             }
             $answers = $forms->normalize($answerFields, $rawAnswers);
             $pricingRequested = array_key_exists('pricingPreviewRequested', $payload);
+            $materials = $payload['materials'] ?? null;
+            if (array_key_exists('materials', $payload) && (! $checkRequested || $event !== null || $materials === null)) {
+                throw new DomainException('V3_MATERIAL_SELECTION_UNSUPPORTED');
+            }
             $couponCode = $payload['couponCode'] ?? null;
             $expectedPricing = $payload['expectedPricingFingerprint'] ?? null;
             if (($pricingRequested && $payload['pricingPreviewRequested'] !== true)
@@ -126,7 +130,7 @@ final class CleaningV3VisitPlanPreviewController
                 throw new DomainException('INVALID_V3_PRICING_REVIEW_REQUEST');
             }
             unset($payload['cleaningMode'], $payload['scopeSelections'], $payload['preferences'], $payload['recurrenceRule'],
-                $payload['pricingPreviewRequested'], $payload['couponCode'], $payload['expectedPricingFingerprint'], $payload['eventRule'], $payload['customerNotes']);
+                $payload['pricingPreviewRequested'], $payload['couponCode'], $payload['expectedPricingFingerprint'], $payload['eventRule'], $payload['customerNotes'], $payload['materials']);
             $plan = $planner->plan($payload, allowMultipleLocalDates: $checkRequested);
             if ($recurrence !== null && $recurrence['appointments'] !== $plan['appointments']) {
                 throw new DomainException('V3_RECURRENCE_PLAN_MISMATCH');
@@ -136,7 +140,7 @@ final class CleaningV3VisitPlanPreviewController
             }
             $capacityCheck = $checkRequested
                 ? app(CleaningV3ScheduledWorkloadPreviewService::class)->check(
-                    $version, $digest, $rawAnswers, $mode, $scopes, $propertyKey, $plan['appointments'],
+                    $version, $digest, $rawAnswers, $mode, $scopes, $propertyKey, $plan['appointments'], $materials,
                 )
                 : ['checked' => false, 'previewOnly' => true, 'requiresActualWorkerConflictCheck' => true, 'visits' => []];
         } catch (CleaningV3VisitPlanException $exception) {

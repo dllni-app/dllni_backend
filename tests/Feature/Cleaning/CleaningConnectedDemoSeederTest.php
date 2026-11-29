@@ -40,9 +40,9 @@ it('seeds canonical linked bookings as session-free booking-level team workflows
             && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', $value) === 1))->toBeFalse();
     }
 
-    $linked = CleaningBooking::query()->whereIn('booking_number', [
+    $linked = CleaningBooking::query()->whereIn('seed_reference', [
         'CLN-LINKED-001', 'CLN-LINKED-002',
-    ])->orderBy('booking_number')->get();
+    ])->orderBy('seed_reference')->get();
     expect($linked)->toHaveCount(2);
 
     foreach ($linked as $booking) {
@@ -55,18 +55,18 @@ it('seeds canonical linked bookings as session-free booking-level team workflows
             ->and($booking->rooms()->doesntExist())->toBeFalse();
     }
 
-    $scheduled = $linked->firstWhere('booking_number', 'CLN-LINKED-001');
+    $scheduled = $linked->firstWhere('seed_reference', 'CLN-LINKED-001');
     $start = \Carbon\CarbonImmutable::parse($scheduled->scheduled_date->format('Y-m-d').' '.$scheduled->scheduled_time, config('app.timezone'));
     expect($scheduled->status->value)->toBe('worker_assigned')
         ->and($scheduled->supervised_duration_minutes)->toBe(120)
         ->and($scheduled->supervised_scheduled_end_at->equalTo($start->addMinutes(120)))->toBeTrue()
         ->and($scheduled->supervised_original_end_at->equalTo($scheduled->supervised_scheduled_end_at))->toBeTrue();
 
-    $inProgress = $linked->firstWhere('booking_number', 'CLN-LINKED-002');
+    $inProgress = $linked->firstWhere('seed_reference', 'CLN-LINKED-002');
     expect($inProgress->status->value)->toBe('in_progress')
         ->and($inProgress->workerAssignments()->where(fn ($query) => $query
             ->whereNotNull('started_travel_at')->orWhereNotNull('arrived_at'))->exists())->toBeFalse();
 
     expect(DB::table('cleaning_booking_sessions')->where('cleaning_booking_id',
-        CleaningBooking::query()->where('booking_number', 'CLN-SESSION-GUARD-001')->value('id'))->count())->toBe(1);
+        CleaningBooking::query()->where('seed_reference', 'CLN-SESSION-GUARD-001')->value('id'))->count())->toBe(1);
 });

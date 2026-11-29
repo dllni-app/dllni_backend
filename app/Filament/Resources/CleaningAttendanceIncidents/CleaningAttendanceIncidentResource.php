@@ -15,7 +15,6 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Modules\Cleaning\Models\CleaningBookingSession;
 use Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment;
 
 final class CleaningAttendanceIncidentResource extends Resource
@@ -66,8 +65,7 @@ final class CleaningAttendanceIncidentResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->whereHas('session', fn (Builder $query): Builder => $query
-                ->where('session_type', CleaningBookingSession::TYPE_RECURRING_CLEANING))
+            ->whereHas('session.booking')
             ->where(function (Builder $query): void {
                 $query
                     ->whereNotNull('late_reported_at')

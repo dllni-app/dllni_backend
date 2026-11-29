@@ -94,7 +94,6 @@ final class CleaningBookingController
             'rooms',
             'workerAssignments.worker.user',
             'addons',
-            'services',
             'specialServices.items',
             'materials.material',
             'materials.materialType',
@@ -737,6 +736,7 @@ final class CleaningBookingController
                 'currency' => $own['currency'] ?? $preview['currency'] ?? 'SYP',
                 'isPricingFinal' => $amount !== null,
                 'dailyBooking' => $daily,
+                ...app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)->forActor($booking, $request->user()),
             ];
         }
         $payload = CleaningBookingResource::make($booking)->resolve($request);
@@ -749,7 +749,7 @@ final class CleaningBookingController
             'totalHours', 'workerTotalHours', 'serviceShareAmount', 'travelFee', 'workerAmount',
             'currency', 'isPricingFinal',
             'workerOffer', 'worker_offer', 'myAssignment', 'worker_assignment', 'workerFinancials', 'workerPresentationState', 'isHotOrder',
-            'urgencyLabel', 'cleaning_services', 'services', 'createdAt', 'updatedAt',
+            'urgencyLabel', 'cleaning_services', 'services', 'createdAt', 'updatedAt', 'bookingReview',
         ]);
 
         $safe['roomRequirements'] = WorkerBookingRequirementsPresenter::summarize(

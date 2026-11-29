@@ -14,6 +14,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Cleaning\Models\CleaningBookingSessionWorkerAssignment;
+use Modules\Cleaning\Models\CleaningBooking;
 
 final class CleaningAttendanceIncidentsTable
 {
@@ -21,18 +22,17 @@ final class CleaningAttendanceIncidentsTable
     {
         return $table
             ->columns([
-                TextColumn::make('id')
-                    ->label('المعرّف')
-                    ->sortable(),
                 TextColumn::make('booking_reference')
                     ->label('طلب التنظيف')
                     ->state(fn (CleaningBookingSessionWorkerAssignment $record): string => self::bookingReference($record))
-                    ->url(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->session?->booking !== null
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('session.booking', fn (Builder $booking) => $booking->where('booking_number', 'like', '%'.ltrim($search, '#').'%')))
+                    ->url(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->session?->booking !== null && CleaningBookingResource::canView($record->session->booking)
                         ? CleaningBookingResource::getUrl('view', ['record' => $record->session->booking])
                         : null),
-                TextColumn::make('session.sequence')
-                    ->label('الزيارة')
-                    ->formatStateUsing(fn (mixed $state): string => $state !== null ? 'زيارة '.(int) $state : '-')
+                TextColumn::make('session.scheduled_date')
+                    ->label(__('cleaning_admin.support_workspace.scheduled'))
+                    ->date('Y-m-d')
+                    ->description(fn (CleaningBookingSessionWorkerAssignment $record): ?string => $record->session?->scheduled_time !== null ? substr((string) $record->session->scheduled_time, 0, 5) : null)
                     ->sortable(),
                 TextColumn::make('worker_name')
                     ->label('العامل')
@@ -70,7 +70,7 @@ final class CleaningAttendanceIncidentsTable
                     ->label('وقت المعالجة')
                     ->dateTime('Y-m-d H:i')
                     ->placeholder('-')
-                    ->sortable(),
+                    ->sortable()->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('incident_type')
@@ -125,7 +125,7 @@ final class CleaningAttendanceIncidentsTable
             ->recordActions([
                 ViewAction::make()->label('عرض'),
             ])
-            ->defaultSort('updated_at', 'desc');
+            ->defaultSort(fn (Builder $query): Builder => $query->orderByRaw('COALESCE(no_travel_reported_at, late_reported_at) DESC'));
     }
 
     private static function applyReportedDateBoundary(Builder $query, string $operator, string $date): Builder
@@ -149,8 +149,8 @@ final class CleaningAttendanceIncidentsTable
         }
 
         return filled($booking->booking_number)
-            ? (string) $booking->booking_number
-            : '#'.(int) $booking->id;
+            ? CleaningBooking::displayNumber((string) $booking->booking_number)
+            : CleaningBooking::displayNumber(CleaningBooking::numberForId((int) $booking->id));
     }
 
     private static function workerName(CleaningBookingSessionWorkerAssignment $record): string

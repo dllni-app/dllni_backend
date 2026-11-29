@@ -80,7 +80,6 @@ final class CleaningBookingAdminPricingService
                 $booking->address_latitude,
                 $booking->address_longitude,
                 preferredWorkerId: null,
-                serviceIds: null,
                 requestMaterials: false,
                 workerCount: max(1, (int) ($booking->number_of_workers ?? 1)),
             );

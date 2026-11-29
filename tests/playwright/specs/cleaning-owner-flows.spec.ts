@@ -155,16 +155,6 @@ test.describe('Cleaning Owner/Worker API contract scenarios', () => {
     });
     expect(profileUpdate.response.status()).toBe(200);
 
-    const workAreas = await workerApi.updateWorkerWorkAreas({
-      zones: [
-        { neighborhoodId: seed.fixtures.neighborhoods.damascus, isActive: true },
-        { neighborhoodId: seed.fixtures.neighborhoods.homs, isActive: true },
-      ],
-    });
-    expect(workAreas.response.status()).toBe(200);
-    const zones = ((workAreas.body as Record<string, unknown>)?.zones ?? []) as Array<{ name: string }>;
-    expect(zones).toHaveLength(2);
-
     const workerUpdate = await workerApi.updateWorkerAvailability(seed.actors.worker.workerId, {
       userId: seed.actors.worker.userId,
       firstName: `Worker-${seed.runId}`,

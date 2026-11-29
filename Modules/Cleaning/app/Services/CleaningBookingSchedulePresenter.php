@@ -255,6 +255,8 @@ final class CleaningBookingSchedulePresenter
         $canSendSos = ! $session->isTerminal()
             && $status !== CleaningBookingSessionStatus::Paused->value
             && ($isCustomerView || $hasMyActiveAssignment);
+        $bookingReviews = app(CleaningBookingReviewService::class);
+        $groupReview = $bookingReviews->isGroup($session->booking);
         $reviewedWorkerIds = $session->ratings
             ->filter(static fn ($rating): bool => (string) ($rating->rating_type?->value ?? $rating->rating_type)
                 === WorkerCustomerRatingType::CustomerToWorker->value)
@@ -440,10 +442,14 @@ final class CleaningBookingSchedulePresenter
                 'settledAt' => $session->payment_settled_at?->toIso8601String(),
                 'isInternalSettlement' => true,
             ] : null,
-            'canReview' => $isCustomerView && $status === CleaningBookingSessionStatus::Completed->value && $reviewableWorkerIds->isNotEmpty(),
-            'hasReview' => $reviewedWorkerIds->isNotEmpty(),
-            'reviewedWorkerIds' => $reviewedWorkerIds->all(),
-            'reviewableWorkerIds' => $reviewableWorkerIds->all(),
+            'canReview' => ! $groupReview && $isCustomerView && $status === CleaningBookingSessionStatus::Completed->value && $reviewableWorkerIds->isNotEmpty(),
+            'hasReview' => ! $groupReview && $reviewedWorkerIds->isNotEmpty(),
+            'reviewedWorkerIds' => $groupReview ? [] : $reviewedWorkerIds->all(),
+            'reviewableWorkerIds' => $groupReview ? [] : $reviewableWorkerIds->all(),
+            'reviewScope' => $groupReview ? 'booking' : 'worker',
+            'bookingReview' => $viewerWorker instanceof Worker
+                ? $bookingReviews->workerReview($session->booking, $viewerWorker, $session)
+                : ($groupReview ? $bookingReviews->bookingReview($session->booking) : null),
             'canOpenDispute' => $canOpenDispute,
             'hasOpenDispute' => $activeDispute instanceof Dispute,
             'disputeId' => $activeDispute instanceof Dispute ? (int) $activeDispute->id : null,

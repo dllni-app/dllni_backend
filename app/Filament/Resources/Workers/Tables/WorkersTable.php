@@ -88,6 +88,17 @@ final class WorkersTable
                     ->label(__('cleaning_admin.workers.view'))
                     ->modal(),
                 ...WorkerSuspensionActions::make(),
+                ...self::complianceActions(),
+                ResetAccountPasswordAction::make(),
+                EditAction::make()
+                    ->label(__('cleaning_admin.workers.edit'))
+                    ->modal(),
+            ]);
+    }
+
+    public static function complianceActions(): array
+    {
+        return [
                 Action::make('enableCompliancePilot')
                     ->label(__('worker_compliance.settings.enroll_worker'))
                     ->icon('heroicon-o-map-pin')
@@ -108,11 +119,7 @@ final class WorkersTable
                     ->modalDescription(__('worker_compliance.settings.unenroll_confirm'))
                     ->action(static fn (Worker $record) => app(WorkerCompliancePilotEnrollmentService::class)
                         ->setEnrollment($record, auth()->user(), false)),
-                ResetAccountPasswordAction::make(),
-                EditAction::make()
-                    ->label(__('cleaning_admin.workers.edit'))
-                    ->modal(),
-            ]);
+        ];
     }
 
     private static function headerLabel(string $label, string $description): HtmlString

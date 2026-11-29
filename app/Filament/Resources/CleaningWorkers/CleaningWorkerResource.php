@@ -12,6 +12,7 @@ use App\Filament\Resources\CleaningWorkers\Pages\ViewCleaningWorker;
 use App\Filament\Resources\CleaningWorkers\Schemas\CleaningWorkerInfolist;
 use App\Filament\Resources\CleaningWorkers\Tables\CleaningWorkersTable;
 use App\Filament\Resources\Workers\Schemas\WorkerForm;
+use App\Filament\Resources\Workers\WorkerResource;
 use App\Models\Worker;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -27,6 +28,11 @@ final class CleaningWorkerResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedWrenchScrewdriver;
 
     protected static ?int $navigationSort = 4;
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return static::canViewAny() && ! WorkerResource::canViewAny();
+    }
 
     public static function getNavigationGroup(): ?string
     {
@@ -69,7 +75,6 @@ final class CleaningWorkerResource extends Resource
             ->with([
                 'user',
                 'media',
-                'zones.neighborhood',
                 'customerRatings.customer',
             ])
             ->whereHas('user', fn (Builder $query): Builder => $query->where('module_type', UserModuleType::CleaningWorker));

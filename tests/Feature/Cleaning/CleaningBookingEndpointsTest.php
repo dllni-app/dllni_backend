@@ -42,11 +42,6 @@ function createCleaningNeighborhoodCoverage(Worker $worker, ?string $name = null
         'name_en' => $name ?? $fallbackName,
     ]);
 
-    $worker->zones()->create([
-        'neighborhood_id' => $neighborhood->id,
-        'name' => $neighborhood->name_ar,
-        'is_active' => true,
-    ]);
 
     // Geographic discovery now requires GPS even when a legacy neighborhood is set.
     $worker->forceFill([
@@ -1008,80 +1003,15 @@ it('retires worker working-hours routes', function () {
     ])->assertNotFound();
 });
 
-it('returns worker account work areas and updates them', function () {
+it('retires worker work area routes', function () {
     $workerUser = User::factory()->create(['email' => 'worker-areas@example.com']);
-    $worker = Worker::factory()->financiallyEligible()->create(['user_id' => $workerUser->id]);
+    Worker::factory()->financiallyEligible()->create(['user_id' => $workerUser->id]);
     Sanctum::actingAs($workerUser);
 
-    $worker->zones()->createMany([
-        ['name' => 'دمشق', 'is_active' => true],
-        ['name' => 'ريف دمشق', 'is_active' => true],
-    ]);
-
-    $currentNeighborhood = CleaningNeighborhood::factory()->create([
-        'name_ar' => 'Damascus Coverage',
-        'name_en' => 'Damascus Coverage',
-    ]);
-    $legacyNeighborhood = CleaningNeighborhood::factory()->create([
-        'name_ar' => 'Rif Coverage',
-        'name_en' => 'Rif Coverage',
-    ]);
-    $replacementNeighborhood = CleaningNeighborhood::factory()->create([
-        'name_ar' => 'Homs Coverage',
-        'name_en' => 'Homs Coverage',
-    ]);
-
-    $worker->zones()->delete();
-    $worker->zones()->createMany([
-        ['neighborhood_id' => $currentNeighborhood->id, 'name' => $currentNeighborhood->name_ar, 'is_active' => true],
-        ['neighborhood_id' => $legacyNeighborhood->id, 'name' => $legacyNeighborhood->name_ar, 'is_active' => true],
-    ]);
-
-    $showResponse = $this->getJson('/api/v1/cleaning/worker/account/work-areas');
-    $showResponse->assertOk();
-    expect($showResponse->json('zones'))->toHaveCount(2);
-
-    $payload = [
-        'zones' => [
-            ['name' => 'دمشق', 'isActive' => true],
-            ['name' => 'حمص', 'isActive' => true],
-        ],
-    ];
-
-    $payload = [
-        'zones' => [
-            ['neighborhoodId' => $currentNeighborhood->id, 'isActive' => true],
-            ['neighborhoodId' => $replacementNeighborhood->id, 'isActive' => true],
-        ],
-    ];
-
-    $updateResponse = $this->putJson('/api/v1/cleaning/worker/account/work-areas', $payload);
-    $updateResponse->assertOk();
-    expect($updateResponse->json('zones'))->toHaveCount(2);
-
-    $this->assertDatabaseHas('worker_zones', [
-        'worker_id' => $worker->id,
-        'neighborhood_id' => $replacementNeighborhood->id,
-        'name' => $replacementNeighborhood->name_ar,
-        'is_active' => 1,
-    ]);
-    $this->assertDatabaseMissing('worker_zones', [
-        'worker_id' => $worker->id,
-        'neighborhood_id' => $legacyNeighborhood->id,
-    ]);
-
-    return;
-
-    $this->assertDatabaseHas('worker_zones', [
-        'worker_id' => $worker->id,
-        'name' => 'حمص',
-        'is_active' => 1,
-    ]);
-    $this->assertDatabaseMissing('worker_zones', [
-        'worker_id' => $worker->id,
-        'name' => 'ريف دمشق',
-    ]);
+    $this->getJson('/api/v1/cleaning/worker/account/work-areas')->assertNotFound();
+    $this->putJson('/api/v1/cleaning/worker/account/work-areas', ['zones' => []])->assertNotFound();
 });
+
 
 it('returns worker account transactions for authenticated worker', function () {
     $workerUser = User::factory()->create(['email' => 'worker-transactions@example.com']);

@@ -24,7 +24,6 @@ final class UserCleaningOrderEstimateSizeController
             $estimation = $service->estimate(
                 (string) $validated['propertyType'],
                 (array) $validated['propertyDetails'],
-                isset($validated['serviceIds']) ? (array) $validated['serviceIds'] : null,
             );
         } catch (InvalidArgumentException $exception) {
             throw ValidationException::withMessages([

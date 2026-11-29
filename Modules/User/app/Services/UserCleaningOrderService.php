@@ -13,7 +13,6 @@ use App\Models\WorkerCustomerRating;
 use App\Support\Broadcast\BroadcastAfterResponse;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
@@ -42,7 +41,6 @@ final class UserCleaningOrderService
 {
     private const MAX_SECURITY_CODE_ATTEMPTS = 5;
 
-    private const PREFERRED_WORKER_NEIGHBORHOOD_MESSAGE = "\u{645}\u{642}\u{62f}\u{645} \u{627}\u{644}\u{62e}\u{62f}\u{645}\u{629} \u{627}\u{644}\u{645}\u{62e}\u{62a}\u{627}\u{631} \u{644}\u{627} \u{64a}\u{639}\u{645}\u{644} \u{636}\u{645}\u{646} \u{627}\u{644}\u{62d}\u{64a} \u{627}\u{644}\u{645}\u{62d}\u{62f}\u{62f}.";
 
     public function __construct(
         private UserCleaningOrderEstimationService $estimationService,
@@ -111,7 +109,6 @@ final class UserCleaningOrderService
                         $normalizedInput['addressLatitude'],
                         $normalizedInput['addressLongitude'],
                         $pricingPreferredWorkerId,
-                        null,
                         (bool) ($validated['requestMaterials'] ?? false),
                         is_array($validated['specialServices'] ?? null) ? $validated['specialServices'] : [],
                         $requestedWorkers,
@@ -133,15 +130,6 @@ final class UserCleaningOrderService
             // Any configured transport allowance is priced before worker selection.
             $storedPricing = $pricing;
 
-            if ($explicitWorkerScope === CleaningBooking::WORKER_SCOPE_SPECIFIC) {
-                $this->guardSpecificWorkerCoverage($specificWorkerIds, $resolvedNeighborhood);
-            } elseif ($resolvedAssignmentMode === 'preferred_worker') {
-                $this->guardPreferredWorkerCoverage(
-                    $normalizedInput['preferredWorkerId'] !== null ? (int) $normalizedInput['preferredWorkerId'] : null,
-                    $resolvedNeighborhood,
-                );
-            }
-
             $booking = CleaningBooking::create([
                 'customer_id' => $user->id,
                 'worker_id' => null,
@@ -157,7 +145,6 @@ final class UserCleaningOrderService
                 'gender_preference' => $validated['genderPreference'] ?? GenderPreference::Any->value,
                 'cancellation_policy_id' => $validated['cancellationPolicyId'] ?? $this->defaultCancellationPolicyId(),
                 'billing_policy_id' => $validated['billingPolicyId'] ?? $this->defaultBillingPolicyId(),
-                'booking_number' => $this->generateBookingNumber(),
                 'status' => CleaningBookingStatus::Pending,
                 'booking_kind' => $isOpenTime
                     ? 'open_time'
@@ -216,17 +203,6 @@ final class UserCleaningOrderService
 
             return $booking->fresh();
         });
-    }
-
-    public function validateSelectedWorkerCoverage(array $validated): void
-    {
-        $neighborhood = $this->resolveNeighborhoodFromPayload($validated);
-        $ids = $this->normalizedSpecificWorkerIds($validated);
-        if ($ids !== []) {
-            $this->guardSpecificWorkerCoverage($ids, $neighborhood);
-        } else {
-            $this->guardPreferredWorkerCoverage(isset($validated['preferredWorkerId']) ? (int) $validated['preferredWorkerId'] : null, $neighborhood);
-        }
     }
 
     public function update(CleaningBooking $booking, array $validated): CleaningBooking
@@ -395,7 +371,6 @@ final class UserCleaningOrderService
                         $normalizedInput['addressLatitude'],
                         $normalizedInput['addressLongitude'],
                         $normalizedInput['preferredWorkerId'],
-                        null,
                         $requestMaterials,
                         $specialServices,
                         max(1, (int) ($updates['number_of_workers'] ?? $booking->number_of_workers ?? 1)),
@@ -441,18 +416,6 @@ final class UserCleaningOrderService
                 ) {
                     $updates['number_of_workers'] = max(1, (int) ($estimation['recommendation']['suggestedTeamSize'] ?? $booking->number_of_workers ?? 1));
                 }
-            }
-
-            $effectiveAssignmentMode = (string) ($updates['assignment_mode'] ?? $booking->resolvedAssignmentMode());
-            $effectivePreferredWorkerId = array_key_exists('preferred_worker_id', $updates)
-                ? $updates['preferred_worker_id']
-                : $booking->preferred_worker_id;
-
-            if ($effectiveAssignmentMode === 'preferred_worker') {
-                $this->guardPreferredWorkerCoverage(
-                    $effectivePreferredWorkerId !== null ? (int) $effectivePreferredWorkerId : null,
-                    $resolvedNeighborhood,
-                );
             }
 
             if ($updates !== []) {
@@ -899,6 +862,9 @@ final class UserCleaningOrderService
      */
     public function submitReview(CleaningBooking $booking, array $validated): WorkerCustomerRating
     {
+        if (app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)->isGroup($booking)) {
+            throw ValidationException::withMessages(['rating' => ['Review the group booking instead.']]);
+        }
         $workerId = (int) $validated['workerId'];
         $completedAssignmentExists = $booking->workerAssignments()
             ->where('worker_id', $workerId)
@@ -1312,49 +1278,6 @@ final class UserCleaningOrderService
         return null;
     }
 
-    /** @param array<int, int> $specificWorkerIds */
-    private function guardSpecificWorkerCoverage(array $specificWorkerIds, ?CleaningNeighborhood $neighborhood): void
-    {
-        if ($specificWorkerIds === [] || $neighborhood === null) {
-            return;
-        }
-
-        $coveredIds = Worker::query()
-            ->whereIn('id', $specificWorkerIds)
-            ->coversNeighborhood((int) $neighborhood->id)
-            ->pluck('id')
-            ->map(static fn (mixed $id): int => (int) $id)
-            ->all();
-
-        $missing = array_values(array_diff($specificWorkerIds, $coveredIds));
-        if ($missing === []) {
-            return;
-        }
-
-        throw ValidationException::withMessages([
-            'preferredWorkerIds' => [self::PREFERRED_WORKER_NEIGHBORHOOD_MESSAGE],
-        ]);
-    }
-
-    private function guardPreferredWorkerCoverage(?int $preferredWorkerId, ?CleaningNeighborhood $neighborhood): void
-    {
-        if ($preferredWorkerId === null || $neighborhood === null) {
-            return;
-        }
-
-        $worker = Worker::query()
-            ->with('zones')
-            ->find($preferredWorkerId);
-
-        if ($worker?->hasActiveCoverageForNeighborhood((int) $neighborhood->id)) {
-            return;
-        }
-
-        throw ValidationException::withMessages([
-            'preferredWorkerId' => [self::PREFERRED_WORKER_NEIGHBORHOOD_MESSAGE],
-        ]);
-    }
-
     /**
      * @param  array<string, mixed>  $pricing
      * @param  array<string, mixed>  $validated
@@ -1396,15 +1319,6 @@ final class UserCleaningOrderService
             ->value('id');
 
         return $id !== null ? (int) $id : null;
-    }
-
-    private function generateBookingNumber(): string
-    {
-        do {
-            $bookingNumber = 'CLN-USER-'.Str::upper(Str::random(8));
-        } while (CleaningBooking::query()->where('booking_number', $bookingNumber)->exists());
-
-        return $bookingNumber;
     }
 
     private function dispatchTrackingUpdate(CleaningBooking $booking): void

@@ -83,11 +83,6 @@ it('allows preferred worker orders when the worker does not cover the selected n
         'home_latitude' => 36.20,
         'home_longitude' => 37.15,
     ]);
-    $worker->zones()->create([
-        'neighborhood_id' => $coveredNeighborhood->id,
-        'name' => $coveredNeighborhood->name_ar,
-        'is_active' => true,
-    ]);
 
     $response = $this->postJson('/api/v1/user/cleaning/orders', [
         'propertyType' => 'apartment',

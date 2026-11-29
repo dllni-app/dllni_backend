@@ -5,15 +5,24 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Filament\Support\AdminUiFormatter;
+use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Livewire\Attributes\Url;
 use Modules\Cleaning\Services\CleaningFinancialSummaryService;
+use Modules\Cleaning\Services\CleaningOperationsReportingService;
+use Modules\Cleaning\Services\CleaningV3CashSettlementService;
+use Modules\Cleaning\Services\CleaningV3DisplayFormatter;
+use Modules\Cleaning\Services\CleaningV3SupervisorCashAccountingService;
 
 final class CleaningFinancialReport extends Page
 {
     /** @var array<int, array{label: string, value: string, description: string, tone: string}> */
     public array $metrics = [];
+
+    #[Url(as: 'section')]
+    public string $section = 'overview';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
@@ -46,13 +55,47 @@ final class CleaningFinancialReport extends Page
     public function getSubheading(): ?string
     {
         return app()->isLocale('ar')
-            ? 'يعرض التقرير الإيرادات والأرصدة الحالية فقط وفق دورة الإيداع والمديونية وتصفير الحساب.'
-            : 'This report shows only revenue and current balances according to the deposit, debt, and account-settlement lifecycle.';
+            ? 'الإيرادات والأرصدة الحالية وفق دورة الإيداع والمديونية، مع مؤشرات التحصيل اليومي للمخولين. لا تجمع المؤشرات ذات المصادر المختلفة كإيراد واحد.'
+            : 'Current revenue and deposit/debt balances, with daily collection indicators for authorized users. Indicators from different sources are not additive revenue.';
     }
 
     public function mount(): void
     {
+        $this->authorizeSection($this->section);
         $this->metrics = $this->computeMetrics();
+    }
+
+    public function sections(): array
+    {
+        return [
+            'overview' => __('cleaning_admin.booking_workspace.report_overview'),
+            ...(CleaningV3CashSettlementService::authorized()
+                ? ['supervisors' => __('cleaning_admin.booking_workspace.supervisor_cash')]
+                : []),
+        ];
+    }
+
+    public function updatedSection(): void
+    {
+        $this->authorizeSection($this->section);
+    }
+
+    public function selectSection(string $section): void
+    {
+        $this->authorizeSection($section);
+        $this->section = $section;
+    }
+
+    public function accounts(): array
+    {
+        abort_unless(CleaningV3CashSettlementService::authorized(), 403);
+
+        return app(CleaningV3SupervisorCashAccountingService::class)->adminSummary();
+    }
+
+    private function authorizeSection(string $section): void
+    {
+        abort_unless(array_key_exists($section, $this->sections()), 403);
     }
 
     /**
@@ -62,13 +105,11 @@ final class CleaningFinancialReport extends Page
     {
         $summary = app(CleaningFinancialSummaryService::class)->global();
 
-        return [
+        $metrics = [
             [
-                'label' => app()->isLocale('ar') ? 'إجمالي إيرادات الطلبات' : 'Total order revenue',
+                'label' => __('cleaning_admin.booking_workspace.legacy_assignment_value'),
                 'value' => $this->money((float) $summary['totalRevenue']),
-                'description' => app()->isLocale('ar')
-                    ? 'إجمالي القيمة المالية المسجلة للطلبات من حصص الخدمة والتنقل وهامش الإدارة.'
-                    : 'Total recorded order value from service shares, travel fees, and administration margin.',
+                'description' => __('cleaning_admin.booking_workspace.legacy_assignment_description'),
                 'tone' => 'primary',
             ],
             [
@@ -104,6 +145,38 @@ final class CleaningFinancialReport extends Page
                 'tone' => 'success',
             ],
         ];
+
+        // Preserve the legacy balance definitions. Daily V3 receipts and computed
+        // margin are distinct metrics from the existing reporting owner.
+        if (CleaningBookingResource::canViewAny() && CleaningV3CashSettlementService::authorized()) {
+            $reporting = app(CleaningOperationsReportingService::class);
+            $cash = $reporting->verifiedCashForDay();
+            $metrics = [...$metrics,
+                [
+                    'label' => __('cleaning_admin.booking_workspace.daily_margin'),
+                    'scope' => 'daily',
+                    'value' => CleaningV3DisplayFormatter::money($reporting->adminRevenueForDay()),
+                    'description' => __('cleaning_admin.booking_workspace.daily_margin_description'),
+                    'tone' => 'primary',
+                ],
+                [
+                    'label' => __('cleaning_admin.booking_workspace.daily_treasury'),
+                    'scope' => 'daily',
+                    'value' => CleaningV3DisplayFormatter::money($cash['treasuryCustomerCashSyp']),
+                    'description' => __('cleaning_admin.booking_workspace.daily_treasury_description'),
+                    'tone' => 'success',
+                ],
+                [
+                    'label' => __('cleaning_admin.booking_workspace.daily_supervisor_receipts'),
+                    'scope' => 'daily',
+                    'value' => CleaningV3DisplayFormatter::money($cash['supervisorCompanyReceiptsSyp']),
+                    'description' => __('cleaning_admin.booking_workspace.daily_supervisor_description'),
+                    'tone' => 'success',
+                ],
+            ];
+        }
+
+        return $metrics;
     }
 
     private function money(float $value): string

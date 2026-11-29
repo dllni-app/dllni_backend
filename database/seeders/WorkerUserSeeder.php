@@ -10,7 +10,6 @@ use App\Enums\UserModuleType;
 use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
-use App\Models\WorkerZone;
 use Database\Seeders\Support\SeederMedia;
 use Illuminate\Database\Seeder;
 
@@ -63,18 +62,6 @@ final class WorkerUserSeeder extends Seeder
             'gender' => GenderPreference::Male->value,
         ])->save();
 
-        WorkerZone::firstOrCreate(
-            ['worker_id' => $worker->id, 'name' => 'حلب - الأشرفية'],
-            [
-                'polygon' => [
-                    ['lat' => 36.2190, 'lng' => 37.1140],
-                    ['lat' => 36.2420, 'lng' => 37.1140],
-                    ['lat' => 36.2420, 'lng' => 37.1410],
-                    ['lat' => 36.2190, 'lng' => 37.1410],
-                ],
-                'is_active' => true,
-            ]
-        );
 
         for ($i = 0; $i < 7; $i++) {
             WorkerAvailability::firstOrCreate(

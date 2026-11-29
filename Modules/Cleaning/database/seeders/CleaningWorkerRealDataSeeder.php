@@ -9,7 +9,6 @@ use App\Models\CancellationPolicy;
 use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
-use App\Models\WorkerZone;
 use Database\Seeders\Support\SeederMedia;
 use Illuminate\Database\Seeder;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
@@ -59,18 +58,6 @@ final class CleaningWorkerRealDataSeeder extends Seeder
             ]
         );
 
-        WorkerZone::firstOrCreate(
-            ['worker_id' => $worker->id, 'name' => 'حلب - قطاع الجميلية'],
-            [
-                'polygon' => [
-                    ['lat' => 36.2050, 'lng' => 37.1350],
-                    ['lat' => 36.2200, 'lng' => 37.1350],
-                    ['lat' => 36.2200, 'lng' => 37.1500],
-                    ['lat' => 36.2050, 'lng' => 37.1500],
-                ],
-                'is_active' => true,
-            ]
-        );
 
         for ($i = 0; $i < 5; $i++) {
             WorkerAvailability::firstOrCreate(
@@ -121,7 +108,7 @@ final class CleaningWorkerRealDataSeeder extends Seeder
             );
 
             $bookingNumber = 'CLN-REAL-'.mb_str_pad((string) ($idx + 1), 4, '0', STR_PAD_LEFT);
-            if (! CleaningBooking::where('booking_number', $bookingNumber)->exists()) {
+            if (! CleaningBooking::where('seed_reference', $bookingNumber)->exists()) {
                 $basePrice = 100.00;
                 $travelFee = 10.00;
 
@@ -130,7 +117,7 @@ final class CleaningWorkerRealDataSeeder extends Seeder
                     'worker_id' => $worker->id,
                     'cancellation_policy_id' => $cancellationPolicy?->id,
                     'billing_policy_id' => $billingPolicy?->id,
-                    'booking_number' => $bookingNumber,
+                    'seed_reference' => $bookingNumber,
                     'status' => 'pending',
                     'property_type' => 'apartment',
                     'property_details' => [

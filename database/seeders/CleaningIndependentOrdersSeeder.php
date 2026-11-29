@@ -27,7 +27,7 @@ final class CleaningIndependentOrdersSeeder extends Seeder
             throw new RuntimeException('Independent order QA fixtures require a local MySQL database host.');
         }
 
-        $source = CleaningBooking::query()->where('booking_number', 'CLN-LINKED-001')->firstOrFail();
+        $source = CleaningBooking::query()->where('seed_reference', 'CLN-LINKED-001')->firstOrFail();
         $supervisor = User::query()->where('email', CleaningSupervisorSeeder::EMAIL)->firstOrFail();
 
         DB::transaction(static function () use ($source, $supervisor): void {
@@ -35,11 +35,11 @@ final class CleaningIndependentOrdersSeeder extends Seeder
                 $appointment = CarbonImmutable::now('Asia/Damascus')->addDays($daysFromNow)->setTime(9, 0);
                 $number = 'CLN-QA-INDEPENDENT-ORDER-'.($index + 1);
 
-                $booking = CleaningBooking::query()->where('booking_number', $number)->first();
+                $booking = CleaningBooking::query()->where('seed_reference', $number)->first();
                 if ($booking === null) {
-                    $booking = $source->replicate();
+                    $booking = $source->replicate(['booking_number', 'seed_reference']);
                     $booking->forceFill([
-                    'booking_number' => $number,
+                    'seed_reference' => $number,
                     'booking_kind' => 'standard',
                     'status' => 'pending',
                     'assignment_mode' => 'open_count',

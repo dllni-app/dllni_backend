@@ -410,6 +410,8 @@ final class CleaningBookingSessionLifecycleService
                 }
                 try {
                     app(CleaningV3OperationalAdmissionService::class)->assertVisitPayable($booking, $locked);
+                    app(CleaningV3MaterialPreparation::class)->assertReceived($booking, $locked);
+                    app(CleaningV3EquipmentResumeGuard::class)->assertReceived($locked);
                 } catch (\DomainException $e) {
                     throw new InvalidArgumentException($e->getMessage());
                 }

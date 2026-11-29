@@ -91,25 +91,25 @@ final class EventBookingInfolist
                     ->columns(2),
                 Section::make(__('cleaning_admin.event_bookings.sections.services'))
                     ->schema([
-                        RepeatableEntry::make('services')
+                        RepeatableEntry::make('service_lines')
                             ->label('')
                             ->schema([
                                 TextEntry::make('name')
                                     ->label(__('cleaning_admin.event_bookings.fields.service'))
                                     ->placeholder('-'),
-                                TextEntry::make('pivot.quantity')
+                                TextEntry::make('quantity')
                                     ->label(__('cleaning_admin.event_bookings.fields.quantity'))
                                     ->placeholder('-'),
-                                TextEntry::make('pivot.unit_price')
+                                TextEntry::make('unitPrice')
                                     ->label(__('cleaning_admin.event_bookings.fields.unit_price'))
                                     ->money(config('app.currency', 'SYP')),
-                                TextEntry::make('pivot.total_price')
+                                TextEntry::make('totalPrice')
                                     ->label(__('cleaning_admin.event_bookings.fields.service_total_price'))
                                     ->money(config('app.currency', 'SYP')),
                             ])
                             ->columns(4),
                     ])
-                    ->visible(fn ($record): bool => $record->services->isNotEmpty()),
+                    ->visible(fn ($record): bool => ! empty($record->service_lines)),
             ]);
     }
 }

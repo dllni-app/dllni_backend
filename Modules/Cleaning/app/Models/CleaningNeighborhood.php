@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Modules\Cleaning\Models;
 
-use App\Models\WorkerZone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -47,11 +46,6 @@ final class CleaningNeighborhood extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);
-    }
-
-    public function workerZones(): HasMany
-    {
-        return $this->hasMany(WorkerZone::class, 'neighborhood_id');
     }
 
     public function userAddresses(): HasMany

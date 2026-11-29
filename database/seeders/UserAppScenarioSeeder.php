@@ -455,7 +455,7 @@ final class UserAppScenarioSeeder extends Seeder
 
             CleaningBooking::query()->updateOrCreate(
                 [
-                    'booking_number' => sprintf('USR-CLN-%d-%03d', $user->id, $index + 1),
+                    'seed_reference' => sprintf('USR-CLN-%d-%03d', $user->id, $index + 1),
                 ],
                 [
                     'customer_id' => $user->id,

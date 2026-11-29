@@ -58,6 +58,8 @@ final class CleaningBookingShowController
                     'status' => $visit->status?->value ?? (string) $visit->status,
                 ])->values()->all(),
             );
+            $payload = array_replace($payload, app(\Modules\Cleaning\Services\CleaningBookingReviewService::class)
+                ->forActor($cleaning_booking, Auth::user()));
             if ($execution !== null && $visible->contains(fn ($visit): bool => (int) $visit->id === (int) $execution->id)) {
                 $schedule = app(CleaningBookingWorkerScheduleService::class)->present($cleaning_booking, $worker);
                 $daily = $dailyProjection->present($cleaning_booking, Auth::user(), $schedule);

@@ -119,17 +119,7 @@ final class CleaningMaterialQuoteService
         string $roomSize,
         string $cleaningMode,
     ): ?CleaningMaterialTypeQuantityRule {
-        $typeRule = $materialType->quantityRules
-            ->filter(function (CleaningMaterialTypeQuantityRule $rule) use ($roomType, $roomSize, $cleaningMode): bool {
-                return ($rule->room_type === null || $rule->room_type === $roomType)
-                    && ($rule->room_size === null || $rule->room_size === $roomSize)
-                    && ($rule->cleaning_mode === null || $rule->cleaning_mode === $cleaningMode);
-            })
-            ->sortByDesc(static fn (CleaningMaterialTypeQuantityRule $rule): int => (int) ($rule->room_type !== null)
-                + (int) ($rule->room_size !== null)
-                + (int) ($rule->cleaning_mode !== null)
-            )
-            ->first();
+        $typeRule = $this->selectRule($materialType->quantityRules, $roomType, $roomSize, $cleaningMode);
 
         if ($typeRule instanceof CleaningMaterialTypeQuantityRule) {
             return $typeRule;
@@ -138,18 +128,10 @@ final class CleaningMaterialQuoteService
         // Compatibility for v2 records written against the original product-
         // scoped rules. New rules are type-scoped, but an unambiguous legacy
         // match remains readable until administrators complete the backfill.
-        $legacyRule = $materialType->materials
-            ->flatMap(static fn (CleaningMaterial $material) => $material->quantityRules)
-            ->filter(function ($rule) use ($roomType, $roomSize, $cleaningMode): bool {
-                return ($rule->room_type === null || $rule->room_type === $roomType)
-                    && ($rule->room_size === null || $rule->room_size === $roomSize)
-                    && ($rule->cleaning_mode === null || $rule->cleaning_mode === $cleaningMode);
-            })
-            ->sortByDesc(static fn ($rule): int => (int) ($rule->room_type !== null)
-                + (int) ($rule->room_size !== null)
-                + (int) ($rule->cleaning_mode !== null)
-            )
-            ->first();
+        $legacyRule = $this->selectRule(
+            $materialType->materials->flatMap(static fn (CleaningMaterial $material) => $material->quantityRules),
+            $roomType, $roomSize, $cleaningMode,
+        );
 
         if ($legacyRule === null) {
             return null;
@@ -163,5 +145,44 @@ final class CleaningMaterialQuoteService
             'is_active' => true,
             'requires_admin_resolution' => false,
         ]);
+    }
+
+    /** Exact published rule evaluation, with the same precedence as the existing estimator. */
+    public function snapshotQuantity(iterable $rules, array $roomBreakdown, string $mode, string $unitCode): string
+    {
+        $quantity = '0.000';
+        foreach ($roomBreakdown as $roomType => $sizes) {
+            foreach ($sizes as $size => $count) {
+                $rule = $this->selectRule($rules, $roomType, $size, $mode);
+                if ($rule !== null) {
+                    $quantity = bcadd($quantity, bcmul((string) $rule->quantity_per_room, (string) $count, 3), 3);
+                }
+            }
+        }
+        if (in_array(mb_strtolower($unitCode), ['pack', 'package', 'bottle', 'piece'], true)
+            && bccomp($quantity, bcdiv($quantity, '1', 0), 3) > 0) {
+            $quantity = bcadd(bcdiv($quantity, '1', 0), '1', 3);
+        }
+
+        return $quantity;
+    }
+
+    /** Equal-priority conflicts must not depend on insertion order or a stock SKU. */
+    private function selectRule(iterable $rules, string $roomType, string $roomSize, string $mode): ?object
+    {
+        $matching = collect($rules)->filter(static fn ($rule): bool =>
+            ($rule->room_type === null || $rule->room_type === $roomType)
+            && ($rule->room_size === null || $rule->room_size === $roomSize)
+            && ($rule->cleaning_mode === null || $rule->cleaning_mode === $mode)
+        )->sortByDesc(CleaningMaterialTypeQuantityRule::specificity(...));
+        $best = $matching->first();
+        if ($best !== null && $matching->contains(static fn ($rule): bool =>
+            CleaningMaterialTypeQuantityRule::specificity($rule) === CleaningMaterialTypeQuantityRule::specificity($best)
+            && abs((float) $rule->quantity_per_room - (float) $best->quantity_per_room) > 0.000000001
+        )) {
+            throw new InvalidArgumentException('Ambiguous cleaning material quantity rules require administrator review.');
+        }
+
+        return $best;
     }
 }
