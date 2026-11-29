@@ -209,6 +209,11 @@ final class AppServiceProvider extends ServiceProvider
             return false;
         }, ['guards' => ['sanctum']]);
 
+        Broadcast::channel('cleaning-supervisor.{supervisorUserId}', function (User $user, int $supervisorUserId): bool {
+            return $user->is_active && (int) $user->id === $supervisorUserId
+                && $user->hasRole(\Modules\Cleaning\Services\SupervisedTeamService::ROLE);
+        }, ['guards' => ['sanctum']]);
+
         Broadcast::channel('cleaning-worker.{workerId}', function (User $user, int $workerId): bool {
             return (int) ($user->worker?->id ?? 0) === $workerId;
         }, ['guards' => ['sanctum']]);
