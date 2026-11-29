@@ -388,9 +388,19 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
             ]);
         }
 
-        // V3 clients refresh their authorized visit feed. Never broadcast the
-        // old parent-level price or whole-booking customer data for V3.
-        if ($booking->contract_version !== 'v3') {
+        // V3 sends a private invalidation signal only. Never broadcast
+        // the parent-level price, address, roster or whole-booking payload.
+        if ($booking->contract_version === 'v3') {
+            try {
+                event(new \Modules\Cleaning\Events\CleaningV3WorkerOffersChanged((int) $worker->id));
+            } catch (Throwable $exception) {
+                Log::warning('Cleaning V3 worker feed refresh failed.', [
+                    'booking_id' => $booking->id,
+                    'worker_id' => $worker->id,
+                    'message' => $exception->getMessage(),
+                ]);
+            }
+        } else {
             $this->broadcastNewOrderToWorker($worker, $booking);
         }
     }
