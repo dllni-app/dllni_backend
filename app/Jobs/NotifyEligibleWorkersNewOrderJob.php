@@ -51,12 +51,14 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
         $status = $booking->status instanceof \BackedEnum
             ? $booking->status->value
             : (string) $booking->status;
-        if (! in_array($status, ['pending', 'worker_assigned'], true) || ! app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
+        if ($booking->contract_version === 'v3') {
+            if (! in_array($status, ['completed', 'cancelled'], true)
+                && app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
+                $this->dispatchV3Visits($booking);
+            }
             return;
         }
-
-        if ($booking->contract_version === 'v3') {
-            $this->dispatchV3Visits($booking);
+        if (! in_array($status, ['pending', 'worker_assigned'], true) || ! app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
             return;
         }
 
