@@ -18,6 +18,10 @@ final class CleaningGeographicDispatchService
         if (! app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking)) {
             return false;
         }
+        if ($booking->contract_version === 'v3') {
+            // V3 coverage and deadlines are per visit, not parent status or headcount.
+            return app(CleaningSearchDiscoveryWindowPolicy::class)->hasFutureOpenVisit($booking);
+        }
         // Six hours triggers customer escalation only. Continue discovering
         // eligible workers while an actual future visit remains unfilled.
         if (! app(CleaningSearchDiscoveryWindowPolicy::class)->hasAcceptableFutureStart($booking)) {
