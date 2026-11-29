@@ -156,10 +156,21 @@ Schedule::command('cleaning:v3-deliver-dispatch-notices')
 
 Artisan::command('cleaning:expand-geographic-dispatch', function (): int {
     CleaningBooking::query()
-        ->whereIn('status', ['pending', 'worker_assigned'])
+        ->where(function ($query): void {
+            $query->where(function ($legacy): void {
+                $legacy->where(fn ($contract) => $contract->whereNull('contract_version')->orWhere('contract_version', '!=', 'v3'))
+                    ->whereIn('status', ['pending', 'worker_assigned'])
+                    ->whereDate('scheduled_date', '>=', today());
+            })->orWhere(function ($v3): void {
+                $v3->where('contract_version', 'v3')
+                    ->whereNotIn('status', ['completed', 'cancelled'])
+                    ->where('property_details->v3_admission_hold', false)
+                    ->whereHas('sessions', fn ($visit) => $visit->whereIn('status', ['scheduled', 'worker_assigned'])
+                        ->whereDate('scheduled_date', '>=', today()));
+            });
+        })
         ->whereNotNull('address_latitude')
         ->whereNotNull('address_longitude')
-        ->whereDate('scheduled_date', '>=', today())
         ->where('created_at', '<=', now()->subMinutes(15))
         ->orderBy('id')
         ->chunkById(100, function ($bookings): void {
