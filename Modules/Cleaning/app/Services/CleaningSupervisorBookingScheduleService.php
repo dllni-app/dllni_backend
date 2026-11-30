@@ -15,6 +15,10 @@ final class CleaningSupervisorBookingScheduleService
 {
     public function isEligible(CleaningBooking $booking): bool
     {
+        if ($booking->contract_version === 'v3') {
+            return $this->intervals($booking) !== [];
+        }
+
         if ((int) $booking->number_of_workers <= 1) {
             return false;
         }

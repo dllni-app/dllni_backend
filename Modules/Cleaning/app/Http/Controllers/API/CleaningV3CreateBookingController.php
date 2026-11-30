@@ -372,8 +372,16 @@ final class CleaningV3CreateBookingController
                 foreach ($bookings as $confirmedBooking) {
                     app(\Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->ensureKit($confirmedBooking);
                     if ($payment === null) {
-                        app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
+                        $admission = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
                             ->admitAutomatically((int) $confirmedBooking->id);
+                        if (! $admission['approved']) {
+                            // A saved booking is not a dispatched booking. Preserve the
+                            // hold and record the actual reason for operations/support.
+                            \Illuminate\Support\Facades\Log::warning('Cleaning V3 booking awaiting operational admission.', [
+                                'booking_id' => (int) $confirmedBooking->id,
+                                'blockers' => $admission['blockers'] ?? [],
+                            ]);
+                        }
                     }
                     $confirmedBooking->refresh();
                 }

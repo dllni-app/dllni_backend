@@ -51,12 +51,14 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
         $status = $booking->status instanceof \BackedEnum
             ? $booking->status->value
             : (string) $booking->status;
-        if (! in_array($status, ['pending', 'worker_assigned'], true) || ! app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
+        if ($booking->contract_version === 'v3') {
+            if (! in_array($status, ['completed', 'cancelled'], true)
+                && app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
+                $this->dispatchV3Visits($booking);
+            }
             return;
         }
-
-        if ($booking->contract_version === 'v3') {
-            $this->dispatchV3Visits($booking);
+        if (! in_array($status, ['pending', 'worker_assigned'], true) || ! app(CleaningGeographicDispatchService::class)->hasOpenWorkerSlots($booking)) {
             return;
         }
 
@@ -388,9 +390,19 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
             ]);
         }
 
-        // V3 clients refresh their authorized visit feed. Never broadcast the
-        // old parent-level price or whole-booking customer data for V3.
-        if ($booking->contract_version !== 'v3') {
+        // V3 sends a private invalidation signal only. Never broadcast
+        // the parent-level price, address, roster or whole-booking payload.
+        if ($booking->contract_version === 'v3') {
+            try {
+                event(new \Modules\Cleaning\Events\CleaningV3WorkerOffersChanged((int) $worker->id));
+            } catch (Throwable $exception) {
+                Log::warning('Cleaning V3 worker feed refresh failed.', [
+                    'booking_id' => $booking->id,
+                    'worker_id' => $worker->id,
+                    'message' => $exception->getMessage(),
+                ]);
+            }
+        } else {
             $this->broadcastNewOrderToWorker($worker, $booking);
         }
     }

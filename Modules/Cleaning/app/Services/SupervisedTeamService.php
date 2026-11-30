@@ -33,11 +33,19 @@ final class SupervisedTeamService
         $this->assertSupervisor($user);
 
         return CleaningBooking::query()->operationallyAdmitted()->where(function (Builder $bookings): void {
-            $bookings->where('booking_kind', self::KIND)
-                ->orWhere(function (Builder $standard): void {
-                    $standard->where('booking_kind', 'standard')
-                        ->where('number_of_workers', '>', 1);
-                });
+            $bookings->where(function (Builder $legacy): void {
+                $legacy->where(fn ($contract) => $contract->whereNull('contract_version')->orWhere('contract_version', '!=', 'v3'))
+                    ->where(function (Builder $kind): void {
+                        $kind->where('booking_kind', self::KIND)
+                            ->orWhere(fn ($group) => $group->whereIn('booking_kind', ['standard', 'open_time'])
+                                ->where('number_of_workers', '>', 1));
+                    });
+            })->orWhere(function (Builder $v3): void {
+                $v3->where('contract_version', 'v3')
+                    ->whereHas('sessions', fn ($visit) => $visit
+                        ->where('supervision_mode', \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+                        ->where('status', '!=', 'superseded'));
+            });
         })
             ->whereExists(function ($query) use ($user): void {
                 $query->selectRaw('1')->from('cleaning_supervisor_assignments as sa')

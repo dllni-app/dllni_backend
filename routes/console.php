@@ -76,30 +76,62 @@ Artisan::command('cleaning:v3-qa-readiness {--database-only}', function (
     return $ready ? 0 : 2;
 })->purpose('Check the existing local Cleaning V3 QA environment without writing data');
 
-// Disabled by default; automatic approval requires the explicit compatible-client rollout.
-Artisan::command('cleaning:v3-admit-pending', function (
-    Modules\Cleaning\Services\CleaningV3OperationalAdmissionService $service
+// Explicit operator retry; the same signed-price, funding and release checks
+// as initial confirmation are always applied. No synthetic approving actor.
+Artisan::command('cleaning:v3-admit-pending {--booking= : Inspect one booking ID} {--dry-run : Report blockers without approving}', function (
+    Modules\Cleaning\Services\CleaningV3OperationalApprovalService $service,
+    Modules\Cleaning\Services\CleaningV3OperationalAdmissionReview $review
 ): int {
-    if (! $service::enabled()) {
-        return 0;
+    $dryRun = (bool) $this->option('dry-run');
+    $bookingId = $this->option('booking');
+    if ($bookingId !== null && (! ctype_digit((string) $bookingId) || (int) $bookingId < 1)) {
+        $this->error('A positive booking ID is required.');
+        return 2;
     }
+    if (! $dryRun && ! config('cleaning_v3_catalog.operational_approval_enabled', false)) {
+        $this->error('V3_OPERATIONAL_APPROVAL_DISABLED');
+        return 2;
+    }
+
     $admitted = 0;
+    $blocked = 0;
+    $checked = 0;
     CleaningBooking::query()->where('contract_version', 'v3')->where('status', 'pending')
-        ->where('property_details->v3_admission_hold', true)->orderBy('id')->chunkById(50, function ($bookings) use ($service, &$admitted): void {
+        ->where('property_details->v3_admission_hold', true)
+        ->when($bookingId !== null, fn ($query) => $query->whereKey((int) $bookingId))
+        ->orderBy('id')->chunkById(50, function ($bookings) use ($service, $review, $dryRun, &$admitted, &$blocked, &$checked): void {
             foreach ($bookings as $booking) {
+                $checked++;
                 try {
-                    $result = $service->admit((int) $booking->id);
-                    $admitted += (int) ($result['admitted'] && ! $result['replayed']);
+                    if ($dryRun) {
+                        $result = $review->inspect((int) $booking->id);
+                        $codes = $result['blockers'] ?? [];
+                        if ($codes === [] && ($result['canDispatch'] ?? false)) {
+                            $this->line('READY booking='.$booking->id);
+                            continue;
+                        }
+                    } else {
+                        $result = $service->admitAutomatically((int) $booking->id);
+                        if ($result['approved'] ?? false) {
+                            $admitted += (int) ! ($result['replayed'] ?? false);
+                            $this->line('APPROVED booking='.$booking->id);
+                            continue;
+                        }
+                        $codes = $result['blockers'] ?? [];
+                    }
+                    $blocked++;
+                    $this->warn('BLOCKED booking='.$booking->id.' '.implode(',', $codes ?: ['UNKNOWN_ADMISSION_BLOCKER']));
                 } catch (\DomainException $e) {
-                    continue;
+                    $blocked++;
+                    $this->warn('BLOCKED booking='.$booking->id.' '.$e->getMessage());
                 }
             }
         });
-    $this->info('V3 bookings admitted: '.$admitted);
-    return 0;
-})->purpose('Atomically admit signed unpaid V3 bookings when operational policy is ready');
+    $this->info('V3 bookings checked: '.$checked.'; admitted: '.$admitted.'; blocked: '.$blocked);
+    return $blocked > 0 ? 2 : 0;
+})->purpose('Diagnose or retry held V3 bookings through the verified operational approval policy');
 
-// Approval requires a real authorized actor; never schedule an actorless transition.
+// Do not schedule approval retries without an explicit operational rollout.
 
 // V3 dispatch escalation writes only durable notice intentions. Delivery
 // must be retried through an audited outbox adapter; no cancellation occurs.
@@ -130,10 +162,21 @@ Schedule::command('cleaning:v3-deliver-dispatch-notices')
 
 Artisan::command('cleaning:expand-geographic-dispatch', function (): int {
     CleaningBooking::query()
-        ->whereIn('status', ['pending', 'worker_assigned'])
+        ->where(function ($query): void {
+            $query->where(function ($legacy): void {
+                $legacy->where(fn ($contract) => $contract->whereNull('contract_version')->orWhere('contract_version', '!=', 'v3'))
+                    ->whereIn('status', ['pending', 'worker_assigned'])
+                    ->whereDate('scheduled_date', '>=', today());
+            })->orWhere(function ($v3): void {
+                $v3->where('contract_version', 'v3')
+                    ->whereNotIn('status', ['completed', 'cancelled'])
+                    ->where('property_details->v3_admission_hold', false)
+                    ->whereHas('sessions', fn ($visit) => $visit->whereIn('status', ['scheduled', 'worker_assigned'])
+                        ->whereDate('scheduled_date', '>=', today()));
+            });
+        })
         ->whereNotNull('address_latitude')
         ->whereNotNull('address_longitude')
-        ->whereDate('scheduled_date', '>=', today())
         ->where('created_at', '<=', now()->subMinutes(15))
         ->orderBy('id')
         ->chunkById(100, function ($bookings): void {

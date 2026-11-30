@@ -57,16 +57,19 @@ final class SupervisorAppController
     {
         $query = $this->teams->assignedQuery($request->user());
         $today = now()->toDateString();
-        $next = (clone $query)->whereDate('scheduled_date', '>=', $today)
-            ->whereNotIn('status', [CleaningBookingStatus::Completed, CleaningBookingStatus::Cancelled])
-            ->orderBy('scheduled_date')->orderBy('scheduled_time')->first();
+        $nextCandidates = $this->forAppointmentDate(clone $query, $today, true)
+            ->whereNotIn('status', [CleaningBookingStatus::Completed, CleaningBookingStatus::Cancelled])->get();
+        $next = $nextCandidates->flatMap(fn (CleaningBooking $booking) => $this->appointmentRows($booking, $today, true))
+            ->sortBy(fn (array $row) => ($row['scheduledDate'] ?? '').' '.($row['scheduledTime'] ?? ''))
+            ->first();
 
         return response()->json(['data' => [
-            'todayTotal' => (clone $query)->whereDate('scheduled_date', $today)->count(),
+            'todayTotal' => $this->forAppointmentDate(clone $query, $today)->get()
+                ->sum(fn (CleaningBooking $booking) => count($this->appointmentRows($booking, $today))),
             'inProgress' => (clone $query)->where('status', CleaningBookingStatus::InProgress)->count(),
             'awaitingHandover' => (clone $query)->where('status', CleaningBookingStatus::AwaitingCustomerCompletion)
                 ->where(fn ($q) => $q->where('supervised_state', 'handover_pending')->orWhere('contract_version', 'v3'))->count(),
-            'nextBooking' => $next ? $this->teams->summary($next) : null,
+            'nextBooking' => $next,
             'serverNow' => now()->toIso8601String(), 'timezone' => config('app.timezone'),
         ]]);
     }
@@ -98,7 +101,7 @@ final class SupervisorAppController
             }
         }
         if (isset($data['date'])) {
-            $query->whereDate('scheduled_date', $data['date']);
+            $this->forAppointmentDate($query, $data['date']);
         }
         if (isset($data['search'])) {
             $query->where('booking_number', 'like', '%'.addcslashes($data['search'], '%_\\').'%');
@@ -115,10 +118,73 @@ final class SupervisorAppController
     public function schedule(Request $request): JsonResponse
     {
         $data = $request->validate(['date' => ['required', 'date_format:Y-m-d']]);
-        $bookings = $this->teams->assignedQuery($request->user())->whereDate('scheduled_date', $data['date'])
-            ->orderBy('scheduled_time')->orderBy('id')->get();
+        $bookings = $this->forAppointmentDate($this->teams->assignedQuery($request->user()), $data['date'])->get();
+        $rows = $bookings->flatMap(fn (CleaningBooking $booking) => $this->appointmentRows($booking, $data['date']))
+            ->sortBy(fn (array $row) => ($row['scheduledTime'] ?? '').' '.str_pad((string) $row['id'], 12, '0', STR_PAD_LEFT))
+            ->values()->all();
 
-        return response()->json(['data' => $bookings->map(fn (CleaningBooking $booking): array => $this->teams->summary($booking))->all()]);
+        return response()->json(['data' => $rows])->header('Cache-Control', 'private, no-store');
+    }
+
+    /** Legacy bookings keep their parent date; V3 calendars use real supervised visits. */
+    private function forAppointmentDate(\Illuminate\Database\Eloquent\Builder $query, string $date, bool $upcoming = false): \Illuminate\Database\Eloquent\Builder
+    {
+        $operator = $upcoming ? '>=' : '=';
+        return $query->where(function ($group) use ($date, $operator, $upcoming): void {
+            $group->where(function ($legacy) use ($date, $operator): void {
+                $legacy->where(fn ($contract) => $contract->whereNull('contract_version')->orWhere('contract_version', '!=', 'v3'))
+                    ->whereDate('scheduled_date', $operator, $date);
+            })->orWhere(function ($v3) use ($date, $operator, $upcoming): void {
+                $v3->where('contract_version', 'v3')->whereHas('sessions', function ($visits) use ($date, $operator, $upcoming): void {
+                    $visits->where('supervision_mode', \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+                        ->where('status', '!=', 'superseded')->whereDate('scheduled_date', $operator, $date);
+                    if ($upcoming) {
+                        $visits->whereNotIn('status', \Modules\Cleaning\Enums\CleaningBookingSessionStatus::terminalValues());
+                    }
+                });
+            });
+        });
+    }
+
+    /** One read-only calendar row per authorized visit, keeping the true booking identity. */
+    private function appointmentRows(CleaningBooking $booking, string $date, bool $upcoming = false): array
+    {
+        $summary = $this->teams->summary($booking);
+        if ($booking->contract_version !== 'v3') {
+            return [$summary];
+        }
+        $rows = [];
+        foreach ($summary['v3Visits'] as $visit) {
+            $day = $visit['scheduledDate'] ?? null;
+            if (! is_string($day) || ($upcoming ? $day < $date : $day !== $date)
+                || ($upcoming && in_array($visit['status'], \Modules\Cleaning\Enums\CleaningBookingSessionStatus::terminalValues(), true))) {
+                continue;
+            }
+            $row = $summary;
+            $row['calendarExecutionId'] = $visit['visitId'];
+            $row['scheduledDate'] = $day;
+            $row['scheduledTime'] = $visit['scheduledTime'];
+            $row['requiredWorkers'] = $visit['requiredWorkers'];
+            $row['acceptedWorkers'] = $visit['acceptedWorkers'];
+            $row['physicallyArrivedWorkers'] = $visit['physicallyArrivedWorkers'];
+            $row['arrivedWorkers'] = $visit['customerVerifiedWorkers'];
+            if (! isset($row['dailyBooking'])) {
+                // Parent timing and capabilities are not a particular visit's.
+                $row['scheduledStartAt'] = null;
+                $row['scheduledEndAt'] = null;
+                $row['originalScheduledEndAt'] = null;
+                $row['durationMinutes'] = null;
+                $row['workStartedAt'] = null;
+                $row['workFinishedAt'] = null;
+                $row['status'] = $visit['status'];
+                $row['teamState'] = in_array($visit['status'], ['scheduled', 'worker_assigned'], true) ? 'staffing' : $visit['status'];
+                $row['allowedActions'] = [];
+                $row['v3Visits'] = [$visit];
+                $row['v3VisitIds'] = [$visit['visitId']];
+            }
+            $rows[] = $row;
+        }
+        return $rows;
     }
 
     public function show(Request $request, int $booking): JsonResponse

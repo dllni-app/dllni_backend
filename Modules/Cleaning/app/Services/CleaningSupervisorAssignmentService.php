@@ -153,6 +153,21 @@ final class CleaningSupervisorAssignmentService
                 'previousSupervisorUserId' => $existing?->supervisor_user_id,
             ]);
 
+            // Persist the inbox entry atomically with the new assignment.
+            $supervisor->notifyNow(new \App\Notifications\Cleaning\SupervisorBookingAssignedNotification($bookingId));
+            $recipients = array_unique(array_filter([(int) $supervisor->id, (int) ($existing?->supervisor_user_id ?? 0)]));
+            DB::afterCommit(static function () use ($recipients): void {
+                foreach ($recipients as $recipient) {
+                    try {
+                        event(new \Modules\Cleaning\Events\CleaningSupervisorAssignmentsChanged($recipient));
+                    } catch (\Throwable $error) {
+                        \Illuminate\Support\Facades\Log::warning('Supervisor assignment refresh failed.', [
+                            'supervisor_user_id' => $recipient, 'error' => $error->getMessage(),
+                        ]);
+                    }
+                }
+            });
+
             return ['id' => $id, 'supervisorUserId' => (int) $supervisor->id, 'unchanged' => false];
         }, 3);
     }
