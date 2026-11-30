@@ -131,6 +131,12 @@ final class DepositService
 
     public function recordAdminFeeDebit(Worker $worker, CleaningBooking $booking, float $amount, ?int $createdByAdminId = null): ?CleaningDepositTransaction
     {
+        // For electronic bookings the platform already retained its margin.
+        // A legacy automatic commission debit would collect that margin twice.
+        if ($booking->payment_checkout_id !== null
+            || CleaningBooking::query()->whereKey($booking->id)->whereNotNull('payment_checkout_id')->exists()) {
+            return null;
+        }
         if ($amount <= 0) {
             return null;
         }
@@ -153,6 +159,10 @@ final class DepositService
 
         if ((int) $session->cleaning_booking_id !== (int) $booking->id) {
             throw new InvalidArgumentException('Session does not belong to this booking.');
+        }
+        if ($booking->payment_checkout_id !== null
+            || CleaningBooking::query()->whereKey($booking->id)->whereNotNull('payment_checkout_id')->exists()) {
+            return null;
         }
 
         $reference = CleaningDepositTransaction::AUTOMATIC_ADMIN_DEBT_REFERENCE_PREFIX.hash(

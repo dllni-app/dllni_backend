@@ -38,6 +38,7 @@ final class UserRestaurantCartService
     public function list(int $userId): array
     {
         return Cart::query()
+            ->personal()
             ->where('user_id', $userId)
             ->whereNotNull('restaurant_id')
             ->with(self::CART_RELATIONS)
@@ -52,6 +53,7 @@ final class UserRestaurantCartService
     public function show(int $userId, int $cartId): array
     {
         $cart = Cart::query()
+            ->personal()
             ->whereKey($cartId)
             ->where('user_id', $userId)
             ->whereNotNull('restaurant_id')
@@ -518,6 +520,7 @@ final class UserRestaurantCartService
 
     private function assertExpectedRevision(Cart $cart, ?int $expectedRevision): void
     {
+        app(CommercePaymentAdmission::class)->assertCartMutable('restaurant', (int) $cart->id);
         if ($expectedRevision !== null && ! array_key_exists('revision', $cart->getAttributes())) {
             throw new ConflictHttpException('CART_REVISION_UNAVAILABLE');
         }
@@ -528,7 +531,7 @@ final class UserRestaurantCartService
 
     private function resolveActiveCart(int $userId, int $restaurantId): Cart
     {
-        return Cart::firstOrCreate([
+        return Cart::query()->personal()->firstOrCreate([
             'user_id' => $userId,
             'restaurant_id' => $restaurantId,
         ]);
@@ -541,6 +544,9 @@ final class UserRestaurantCartService
                 ->whereKey($cart->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            if ($lockedCart->payment_hold_checkout_id !== null) {
+                return $lockedCart->fresh(self::CART_RELATIONS) ?? $lockedCart;
+            }
 
             $items = CartItem::query()
                 ->where('cart_id', $lockedCart->id)

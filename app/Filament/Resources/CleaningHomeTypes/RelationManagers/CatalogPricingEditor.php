@@ -58,6 +58,7 @@ final class CatalogPricingEditor extends RelationManager
                 'material' => 'مواد مطلوبة',
                 'equipment' => 'معدات تنظيف من المنصة (قابلة للإرجاع)',
                 'event_type' => 'نوع مناسبة',
+                'hourly_worker' => 'عامل بالساعة (مدة مدفوعة مسبقاً)',
             ])->live(),
             Select::make('source_id')->live()->label('العنصر من الكتالوج الحالي')->required()->searchable()
                 ->options(static fn (Get $get): array => self::sourceChoices((string) $get('source_type')))
@@ -100,22 +101,22 @@ final class CatalogPricingEditor extends RelationManager
                 ->columns(3)
                 ->defaultItems(0),
             TextInput::make('input_rules.min')->label('أقل كمية مسموحة')->numeric()->minValue(0.01)
-                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'event_type', 'material'], true)),
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'event_type', 'hourly_worker', 'material'], true)),
             TextInput::make('input_rules.max')->label('أكبر كمية مسموحة')->numeric()->minValue(0.01)
-                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'event_type', 'material'], true)),
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'event_type', 'hourly_worker', 'material'], true)),
             TextInput::make('input_rules.step')->label('خطوة تغيير الكمية')->numeric()->minValue(0.01)
-                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'event_type', 'material'], true)),
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'event_type', 'hourly_worker', 'material'], true)),
             TagsInput::make('input_rules.propertyKeys')
                 ->label('المنشآت التي يظهر فيها البند (رموز الكتالوج)')
                 ->helperText('اتركه فارغاً للبند المشترك. استخدم رموز بنود المنشآت الموجودة في المسودة.')
                 ->dehydrateStateUsing(static fn ($state) => array_values($state ?? []))
-                ->visible(static fn (Get $get): bool => $get('source_type') !== 'property')
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['property', 'hourly_worker'], true))
                 ->columnSpanFull(),
             TextInput::make('input_rules.splitUnitQuantity')
                 ->label('أقصى كمية للمهمة الواحدة القابلة للتوزيع')
                 ->helperText('اتركها فارغة إذا كان البند لا يقبل التقسيم. تطبق على الكمية وليس على السعر.')
                 ->numeric()->minValue(0.01)->maxValue(9999999999)
-                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'material'], true)
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'material', 'hourly_worker'], true)
                     && in_array($get('measurement_mode'), ['sqm', 'linear_meter', 'hour'], true)),
             Select::make('input_rules.equipmentAssetIds')
                 ->label('معدات إضافية مماثلة في المخزون')
@@ -237,6 +238,8 @@ final class CatalogPricingEditor extends RelationManager
             'material' => CleaningMaterialType::query()->where('is_active', true)->pluck('name', 'id')->all(),
             'equipment' => self::equipmentChoices(),
             'event_type' => CleaningEventType::query()->where('is_active', true)->pluck('name', 'id')->all(),
+            'hourly_worker' => \Modules\Cleaning\Models\CleaningBillingPolicy::query()
+                ->where('is_active', true)->where('billing_mode', 'full_booked_time')->pluck('name', 'id')->all(),
             default => [],
         };
     }
@@ -272,13 +275,16 @@ final class CatalogPricingEditor extends RelationManager
                 unset($data['input_rules'][$key]);
             }
         }
-        if (($data['source_type'] ?? null) === 'event_type') {
+        if (in_array($data['source_type'] ?? null, ['event_type', 'hourly_worker'], true)) {
             $data['measurement_mode'] = 'hour';
             $data['required'] = false;
             $data['input_rules']['componentId'] = 'numeric';
             $data['input_rules']['min'] = 1;
-            $data['input_rules']['max'] = 470;
+            $data['input_rules']['max'] = $data['source_type'] === 'hourly_worker' ? 160 : 470;
             $data['input_rules']['step'] = 0.5;
+            if ($data['source_type'] === 'hourly_worker') {
+                unset($data['input_rules']['propertyKeys'], $data['input_rules']['splitUnitQuantity']);
+            }
         }
         if (($data['measurement_mode'] ?? null) === 'fixed' && ($data['source_type'] ?? null) !== 'event_type') {
             $data['input_rules']['componentId'] = 'stepper';

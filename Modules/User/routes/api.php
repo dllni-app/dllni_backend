@@ -291,6 +291,12 @@ Route::prefix('v1/user')->group(function (): void {
         Route::patch('orders/{section}/{orderId}/schedule', UserOrderScheduleController::class);
 
         Route::get('commerce/submissions/{idempotencyKey}', UserCommerceSubmissionShowController::class);
+        Route::post('payments', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'store'])->middleware('throttle:20,1');
+        Route::get('payments/pending', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'pending']);
+        Route::get('payments/capabilities', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'capabilities']);
+        Route::get('payments/quotes/{section}/{quoteId}', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'forQuote'])
+            ->whereIn('section', ['restaurant', 'supermarket', 'cleaning'])->whereUuid('quoteId')->middleware('throttle:60,1');
+        Route::get('payments/{id}', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'show'])->whereUuid('id');
         Route::post('commerce/checkout/quotes', UserCommerceCheckoutQuoteStoreController::class);
 
         Route::get('restaurants/carts', UserRestaurantCartShowController::class);
@@ -350,5 +356,6 @@ Route::prefix('v1/user')->group(function (): void {
         Route::post('restaurants/group-orders/{groupOrder}/unsubmit', RestaurantGroupOrderUnsubmitController::class)->whereNumber('groupOrder');
         Route::post('restaurants/group-orders/{groupOrder}/cancel', RestaurantGroupOrderCancelController::class)->whereNumber('groupOrder');
         Route::post('restaurants/group-orders/{groupOrder}/place', RestaurantGroupOrderPlaceController::class)->whereNumber('groupOrder');
+        Route::post('restaurants/group-orders/{groupOrder}/checkout/quotes', Modules\User\Http\Controllers\API\RestaurantGroupOrderCheckoutQuoteController::class)->whereNumber('groupOrder');
     });
 });

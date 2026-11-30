@@ -551,6 +551,7 @@ final class CleaningBookingSessionLifecycleService
         if ($booking->contract_version === 'v3') {
             throw \Illuminate\Validation\ValidationException::withMessages(['extension' => ['V3_EXTENSION_APPROVAL_REQUIRED']]);
         }
+        \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
         $extensionPricing = $this->extensionPricingService->quoteForBooking(
             $booking,
             $additionalMinutes,

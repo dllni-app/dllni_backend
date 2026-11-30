@@ -42,6 +42,9 @@ final class CleaningV3PropertyFormSelector
     /** @param list<array<string,mixed>> $fields */
     public function select(array $fields, mixed $propertyKey): array
     {
+        // Standalone hourly work has no property/task form. It is selected
+        // exclusively by a validated timed schedule, never a raw answer.
+        $fields = array_values(array_filter($fields, static fn ($field) => $field['sourceType'] !== 'hourly_worker'));
         $grouped = array_filter($fields, static fn ($field) => $field['propertyScopeConfigured'] ?? false) !== [];
         if (! $grouped) {
             if ($propertyKey !== null) {
@@ -63,5 +66,22 @@ final class CleaningV3PropertyFormSelector
                 ? $field['key'] === $propertyKey
                 : (! ($field['propertyScopeConfigured'] ?? false) || in_array($propertyKey, $field['propertyKeys'], true))
         ));
+    }
+
+    public function forDraft(array $fields, mixed $propertyKey, mixed $timedRule): array
+    {
+        if (is_array($timedRule) && is_string($timedRule['eventItemKey'] ?? null)) {
+            $hourly = array_values(array_filter($fields, static fn ($field) =>
+                $field['key'] === $timedRule['eventItemKey'] && $field['sourceType'] === 'hourly_worker'));
+            if ($hourly !== []) {
+                if ($propertyKey !== null || ($timedRule['propertyKey'] ?? null) !== null
+                    || count($hourly) !== 1 || ! $hourly[0]['supportedByServer'] || $hourly[0]['required']
+                    || $hourly[0]['propertyScopeConfigured']) {
+                    throw new CleaningV3VisitPlanException('eventRule', 'V3_HOURLY_SCHEDULE_INVALID');
+                }
+                return $hourly;
+            }
+        }
+        return $this->select($fields, $propertyKey);
     }
 }

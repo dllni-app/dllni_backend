@@ -31,6 +31,7 @@ final class DriverUiOrderResource extends JsonResource
         return [
             'order_id' => $this->order_number,
             'id' => $this->id,
+            'customer_payment' => \App\Services\Payments\OperationalCustomerPayment::delivery($this->resource),
             'status' => $this->status,
             'status_ui' => $this->statusToUi((string) $this->status),
             'customer_name' => $this->customer_name,

@@ -7,6 +7,7 @@ namespace Modules\Cleaning\Services;
 use App\Models\User;
 use App\Models\Worker;
 use Carbon\CarbonImmutable;
+use DomainException;
 use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Enums\CleaningBookingSessionStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
@@ -100,7 +101,8 @@ final class CleaningV3WorkClockCommandService
 
             $interval = DB::table('cleaning_work_intervals')
                 ->where('active_session_id', $visit->id)->lockForUpdate()->first();
-            if ($interval === null || CarbonImmutable::parse($interval->started_at, 'UTC') >= $now) {
+            // Interval timestamps are persisted with second precision.
+            if ($interval === null || CarbonImmutable::parse($interval->started_at, 'UTC') >= $now->startOfSecond()) {
                 $this->fail('CLOCK_INTERVAL_NOT_READY');
             }
 
@@ -258,7 +260,7 @@ final class CleaningV3WorkClockCommandService
                         $interval = DB::table('cleaning_work_intervals')
                             ->where('active_session_id', $visit->id)->lockForUpdate()->first();
                         if ($interval === null
-                            || CarbonImmutable::parse($interval->started_at, 'UTC') >= $at) {
+                            || CarbonImmutable::parse($interval->started_at, 'UTC') >= $at->startOfSecond()) {
                             $this->fail('CLOCK_INTERVAL_NOT_READY');
                         }
                         DB::table('cleaning_work_intervals')->where('id', $interval->id)->update([
@@ -463,13 +465,16 @@ final class CleaningV3WorkClockCommandService
                 $digest = app(CleaningV3LiveExtensionPricing::class)->digest($quote->id, (int) $booking->id, (int) $visit->id, $revision, $row, $basis);
                 $obligations = app(CleaningV3ConfirmedVisitPrice::class)->obligations($snapshot, $row, $basis);
                 $cashPolicy = app(CleaningV3SupervisorCashPolicy::class);
-                if ($cashPolicy->applies($basis)) {
+                if ($booking->payment_checkout_id !== null) {
+                    app(CleaningCustomerPayment::class)->assertCollected($booking);
+                }
+                if ($booking->payment_checkout_id === null && $cashPolicy->applies($basis)) {
                     $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
                 } else {
                     app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision, $digest, $obligations);
                 }
             }
-        } catch (\DomainException $exception) {
+        } catch (DomainException $exception) {
             $this->fail($exception->getMessage());
         }
     }

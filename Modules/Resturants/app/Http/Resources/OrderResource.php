@@ -33,6 +33,7 @@ final class OrderResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'customerPayment' => \App\Services\Payments\OperationalCustomerPayment::merchant($this->resource),
             'deliveryOrderId' => $deliveryOrder?->id,
             'userId' => $this->user_id,
             'userAddressId' => $this->user_address_id,

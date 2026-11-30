@@ -40,7 +40,8 @@ final class PlatformCouponEligibilityService
             return $this->invalid('not_assigned_to_user');
         }
 
-        if ($coupon->total_usage_limit !== null && $coupon->used_count >= $coupon->total_usage_limit) {
+        if ($coupon->total_usage_limit !== null && (int) $coupon->used_count
+            + CommercePaymentCouponHolds::count('platform', (int) $coupon->id) >= $coupon->total_usage_limit) {
             return $this->invalid('global_usage_limit_reached');
         }
 
@@ -49,7 +50,7 @@ final class PlatformCouponEligibilityService
                 ->where('user_id', $userId)
                 ->whereNull('reversed_at')
                 ->count();
-            if ($redemptions >= $coupon->per_user_usage_limit) {
+            if ($redemptions + CommercePaymentCouponHolds::count('platform', (int) $coupon->id, $userId) >= $coupon->per_user_usage_limit) {
                 return $this->invalid('user_usage_limit_reached');
             }
         }

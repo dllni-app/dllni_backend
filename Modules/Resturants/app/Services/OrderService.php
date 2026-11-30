@@ -5,11 +5,17 @@ declare(strict_types=1);
 namespace Modules\Resturants\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Modules\Delivery\Enums\DeliveryOrderStatus;
+use Modules\Delivery\Models\DeliveryOrder;
+use Modules\Delivery\Services\DeliveryOrderCreationService;
 use Modules\Delivery\Services\MerchantOrderDeliveryService;
 use Modules\Resturants\Data\OrderData;
 use Modules\Resturants\Enums\OrderStatus;
 use Modules\Resturants\Models\Order;
+use Modules\Resturants\Support\RestaurantOwnerContext;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class OrderService
 {
@@ -71,6 +77,48 @@ final class OrderService
         $this->merchantDelivery->accepted($accepted);
 
         return $accepted->fresh();
+    }
+
+    /** Existing seller rejection authority, with an atomic exact refund intent for unfulfilled paid orders. */
+    public function rejectPending(Order $order, string $reasonCode, string $reason): Order
+    {
+        return $this->cancelByMerchant($order, $reasonCode, $reason, true);
+    }
+
+    public function cancelByMerchant(Order $order, string $reasonCode, string $reason, bool $pendingOnly = false): Order
+    {
+        app(RestaurantOwnerContext::class)->ensureOwnedOrder($order);
+
+        return DB::transaction(function () use ($order, $reasonCode, $reason, $pendingOnly): Order {
+            // Preserve the delivery -> merchant-order lock order used by customer cancellation.
+            $delivery = DeliveryOrder::query()->where('source_type', DeliveryOrderCreationService::SOURCE_RESTAURANT_ORDER)
+                ->where('source_id', $order->id)->lockForUpdate()->first();
+            $locked = Order::query()->whereKey($order->id)->lockForUpdate()->firstOrFail();
+            app(RestaurantOwnerContext::class)->ensureOwnedOrder($locked);
+            $allowed = $pendingOnly ? [OrderStatus::Pending] : [OrderStatus::Pending, OrderStatus::Accepted, OrderStatus::Preparing];
+            if (! in_array($locked->status, $allowed, true)) {
+                throw ValidationException::withMessages(['order' => 'Only pending restaurant orders can be rejected from this endpoint.']);
+            }
+            if ($locked->payment_checkout_id !== null) {
+                if ($locked->picked_up_at !== null || ($delivery !== null && in_array((string) $delivery->status, [
+                    DeliveryOrderStatus::PickedUp->value, DeliveryOrderStatus::ReturningToMerchant->value,
+                    DeliveryOrderStatus::ReturnedToMerchant->value, DeliveryOrderStatus::Delivered->value,
+                    DeliveryOrderStatus::Completed->value, DeliveryOrderStatus::Cancelled->value,
+                ], true))) {
+                    throw new ConflictHttpException('PAYMENT_CANCELLATION_REFUND_REVIEW_REQUIRED');
+                }
+                app(\Modules\User\Services\CommercePaymentRefunds::class)->reserveCancellation(
+                    $locked, $locked->status === OrderStatus::Pending ? 'merchant_rejected_pending' : 'merchant_cancelled',
+                );
+            }
+            $locked->update([
+                'status' => OrderStatus::Cancelled, 'cancelled_at' => now(),
+                'cancellation_reason_code' => $reasonCode, 'cancellation_reason' => $reason,
+            ]);
+            $this->merchantDelivery->cancelled($locked, $reason, auth()->id());
+
+            return $locked->fresh();
+        }, 3);
     }
 
     public function updatePreparationEstimate(Order $order, ?int $preparationMinutes): Order

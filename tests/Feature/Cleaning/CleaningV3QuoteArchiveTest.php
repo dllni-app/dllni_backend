@@ -27,6 +27,8 @@ function v3ArchiveFixture(): array
     ]);
     $catalog = $catalog->fresh();
     config()->set('cleaning_v3_catalog.read_enabled', true);
+    // This fixture exercises the configured digest path, not admin publication.
+    config()->set('cleaning_v3_catalog.admin_publication_enabled', false);
     config()->set('cleaning_v3_catalog.approved_publication_digest', str_repeat('a', 64));
     config()->set('cleaning_v3_catalog.new_quote_archive_enabled', true);
     config()->set('cleaning_v3_catalog.new_booking_admission_enabled', true);

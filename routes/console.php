@@ -18,6 +18,12 @@ use Modules\User\Models\UserAddress;
 // Sample purging and matching reconciliation are scheduled centrally by
 // CleaningServiceProvider; do not duplicate those jobs here.
 
+Artisan::command('payments:recover', function (\App\Services\Payments\CustomerPaymentRecovery $recovery): void {
+    $recovery->run();
+})->purpose('Recover persisted Sham Cash sandbox payment work');
+
+Schedule::command('payments:recover')->everyMinute()->withoutOverlapping();
+
 // A generic status alert is not evidence of wrongdoing and never includes
 // worker identities, customer addresses, or coordinates.
 Artisan::command('cleaning:notify-stale-compliance-workers', function (

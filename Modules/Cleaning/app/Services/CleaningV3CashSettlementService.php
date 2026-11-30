@@ -153,6 +153,9 @@ final class CleaningV3CashSettlementService
         return DB::transaction(function () use ($bookingId, $customerId) {
             $booking = CleaningBooking::query()->whereKey($bookingId)->where('customer_id', $customerId)->lockForUpdate()->firstOrFail();
             abort_unless($booking->contract_version === 'v3', 404);
+            if ($booking->payment_checkout_id !== null) {
+                return app(CleaningCustomerPayment::class)->summary($booking);
+            }
             $result = [];
             foreach ($booking->sessions()->orderBy('sequence')->lockForUpdate()->get() as $visit) {
                 $visit->setRelation('booking', $booking);
@@ -289,6 +292,9 @@ final class CleaningV3CashSettlementService
 
     private function assertEnabled(): void
     {
+        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+            throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
+        }
         if (! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {
             throw new DomainException('V3_CASH_SETTLEMENT_PAUSED');
         }
@@ -305,6 +311,7 @@ final class CleaningV3CashSettlementService
     private function lockVisit(int $bookingId, int $visitId): array
     {
         $booking = CleaningBooking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
+        CleaningCustomerPayment::assertNotCash($booking);
         $visit = $booking->sessions()->whereKey($visitId)->lockForUpdate()->firstOrFail();
         if ($booking->contract_version !== 'v3' || $visit->status !== CleaningBookingSessionStatus::Completed
             || ! $visit->is_pricing_final || (int) $visit->price_revision < 1

@@ -97,6 +97,7 @@ final class CleaningBookingTeamService
         return DB::transaction(function () use ($booking, $worker): CleaningBooking {
             $booking = $this->lockBooking($booking->id);
             $this->assertLegacyTeamMutationAllowed($booking);
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
             $worker = Worker::query()
                 ->whereKey($worker->id)
                 ->lockForUpdate()

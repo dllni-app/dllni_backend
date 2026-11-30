@@ -6,6 +6,7 @@ namespace Modules\User\Http\Controllers\API;
 
 use App\Models\CleaningFinancialSetting;
 use App\Support\Broadcast\BroadcastAfterResponse;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
@@ -16,6 +17,7 @@ use Modules\Cleaning\Services\CleaningLifecycleNotificationService;
 use Modules\User\Http\Requests\UserCleaningOrderCancelRequest;
 use Modules\User\Http\Resources\UserCleaningBookingResource;
 use Modules\User\Services\UserCleaningOrderService;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 final class UserCleaningOrderCancelController
 {
@@ -38,40 +40,63 @@ final class UserCleaningOrderCancelController
 
         $reason = $request->validated('reason');
         if ($model->contract_version === 'v3') {
-            $cancelled = DB::transaction(function () use ($model, $reason) {
-                $booking = CleaningBooking::query()->whereKey($model->id)->lockForUpdate()->firstOrFail();
-                abort_unless(data_get($booking->property_details, 'v3_admission_hold') === true, 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
-                if ($booking->status === CleaningBookingStatus::Cancelled) {
+            try {
+                $cancelled = DB::transaction(function () use ($model, $reason) {
+                    $booking = CleaningBooking::query()->whereKey($model->id)->lockForUpdate()->firstOrFail();
+                    abort_if($booking->payment_change_hold_id !== null, 409, 'PAYMENT_ALREADY_PENDING');
+                    abort_unless(data_get($booking->property_details, 'v3_admission_hold') === true, 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
+                    if ($booking->status === CleaningBookingStatus::Cancelled) {
+                        return $booking;
+                    }
+                    $visits = $booking->sessions()->lockForUpdate()->get();
+                    if ($visits->count() === 1 && ! $booking->isEventAssistanceBooking()) {
+                        abort_unless(app(\Modules\Cleaning\Services\CleaningV3DailyBookingProjection::class)
+                            ->canCancelHeld($booking, $visits->first()), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
+                    }
+                    abort_if($visits->contains(fn ($visit) => $visit->status->value !== 'scheduled'
+                        || $visit->workerAssignments()->exists()), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
+                    $ids = $visits->pluck('id');
+                    abort_if(DB::table('cleaning_v3_cash_movements')->whereIn('cleaning_booking_session_id', $ids)->exists()
+                        || DB::table('cleaning_work_intervals')->whereIn('cleaning_booking_session_id', $ids)->exists()
+                        || DB::table('cleaning_visit_funding_reservations')->whereIn('active_visit_id', $ids)->exists(),
+                        409, 'V3_CANCELLATION_REVIEW_REQUIRED');
+                    app(\Modules\Cleaning\Services\CleaningCustomerPayment::class)->reserveHeldCancellation($booking);
+                    if ($booking->payment_checkout_id !== null) {
+                        \Modules\Cleaning\Services\CleaningCustomerPayment::beginWritePhase($booking->payment_checkout_id, 'cancelling');
+                    }
+                    try {
+                        DB::table('cleaning_equipment_reservations')->where('cleaning_booking_id', $booking->id)
+                            ->where('status', 'reserved')->update(['status' => 'released', 'updated_at' => now()]);
+                        foreach ($visits as $visit) {
+                            $visit->forceFill(['status' => 'cancelled'])->saveQuietly();
+                        }
+                        $booking->forceFill(['status' => CleaningBookingStatus::Cancelled, 'cancelled_at' => now(),
+                            'cancelled_by_role' => 'customer', 'cancellation_reason' => $reason, 'cancellation_fee' => 0,
+                            'total_price' => 0])->saveQuietly();
+                        try {
+                            app(\Modules\Cleaning\Services\CleaningV3DailyCouponCancellation::class)->reverseIfEligible($booking);
+                        } catch (DomainException $exception) {
+                            abort(409, $exception->getMessage());
+                        }
+                        DB::table('booking_status_logs')->insert(['booking_id' => $booking->id, 'booking_type' => CleaningBooking::class,
+                            'from_status' => 'pending', 'to_status' => 'cancelled', 'created_at' => now(), 'updated_at' => now()]);
+                    } finally {
+                        if ($booking->payment_checkout_id !== null) {
+                            \Modules\Cleaning\Services\CleaningCustomerPayment::endWritePhase($booking->payment_checkout_id);
+                        }
+                    }
+
                     return $booking;
+                }, 3);
+            } catch (HttpExceptionInterface $exception) {
+                $code = $exception->getMessage();
+                if ($exception->getStatusCode() !== 409 || ! preg_match('/\A(?:V3|PAYMENT)_[A-Z0-9_]{1,72}\z/D', $code)) {
+                    throw $exception;
                 }
-                $visits = $booking->sessions()->lockForUpdate()->get();
-                if ($visits->count() === 1 && ! $booking->isEventAssistanceBooking()) {
-                    abort_unless(app(\Modules\Cleaning\Services\CleaningV3DailyBookingProjection::class)
-                        ->canCancelHeld($booking, $visits->first()), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
-                }
-                abort_if($visits->contains(fn ($visit) => $visit->status->value !== 'scheduled'
-                    || $visit->workerAssignments()->exists()), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
-                $ids = $visits->pluck('id');
-                abort_if(DB::table('cleaning_v3_cash_movements')->whereIn('cleaning_booking_session_id', $ids)->exists()
-                    || DB::table('cleaning_work_intervals')->whereIn('cleaning_booking_session_id', $ids)->exists()
-                    || DB::table('cleaning_visit_funding_reservations')->whereIn('active_visit_id', $ids)->exists(), 409);
-                DB::table('cleaning_equipment_reservations')->where('cleaning_booking_id', $booking->id)
-                    ->where('status', 'reserved')->update(['status' => 'released', 'updated_at' => now()]);
-                foreach ($visits as $visit) {
-                    $visit->forceFill(['status' => 'cancelled'])->saveQuietly();
-                }
-                $booking->forceFill(['status' => CleaningBookingStatus::Cancelled, 'cancelled_at' => now(),
-                    'cancelled_by_role' => 'customer', 'cancellation_reason' => $reason, 'cancellation_fee' => 0,
-                    'total_price' => 0])->saveQuietly();
-                try {
-                    app(\Modules\Cleaning\Services\CleaningV3DailyCouponCancellation::class)->reverseIfEligible($booking);
-                } catch (\DomainException $exception) {
-                    abort(409, $exception->getMessage());
-                }
-                DB::table('booking_status_logs')->insert(['booking_id' => $booking->id, 'booking_type' => CleaningBooking::class,
-                    'from_status' => 'pending', 'to_status' => 'cancelled', 'created_at' => now(), 'updated_at' => now()]);
-                return $booking;
-            }, 3);
+
+                return response()->json(['code' => $code, 'message' => $code], 409);
+            }
+
             return response()->json(['order' => UserCleaningBookingResource::make($cancelled->fresh())]);
         }
         // If the worker search expired without any acceptance, cancellation

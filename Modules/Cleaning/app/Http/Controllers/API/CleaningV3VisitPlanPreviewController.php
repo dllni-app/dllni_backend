@@ -73,7 +73,8 @@ final class CleaningV3VisitPlanPreviewController
             }
             $catalog = $serializer->serialize($version, $locale);
             $propertyKey = $request->input('propertyKey');
-            $fields = app(\Modules\Cleaning\Services\CleaningV3PropertyFormSelector::class)->select($catalog['items'], $propertyKey);
+            $fields = app(\Modules\Cleaning\Services\CleaningV3PropertyFormSelector::class)->forDraft(
+                $catalog['items'], $propertyKey, $request->input('eventRule'));
             $payload = $request->all();
             $customerNotes = $payload['customerNotes'] ?? '';
             if (! is_string($customerNotes) || mb_strlen($customerNotes) > 2000) {
@@ -108,10 +109,10 @@ final class CleaningV3VisitPlanPreviewController
             // schedule; event types are alternatives, not required form rows.
             $answerFields = $fields;
             if ($event !== null) {
-                $answerFields = array_values(array_filter($fields, static fn ($field) => $field['sourceType'] !== 'event_type'));
+                $answerFields = array_values(array_filter($fields, static fn ($field) => ! in_array($field['sourceType'], ['event_type', 'hourly_worker'], true)));
             }
             foreach ($fields as $field) {
-                if ($field['sourceType'] === 'event_type' && array_key_exists($field['key'], $rawAnswers)) {
+                if (in_array($field['sourceType'], ['event_type', 'hourly_worker'], true) && array_key_exists($field['key'], $rawAnswers)) {
                     throw new DomainException('V3_EVENT_SCHEDULE_REQUIRED');
                 }
             }

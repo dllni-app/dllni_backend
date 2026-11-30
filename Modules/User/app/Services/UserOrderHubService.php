@@ -130,6 +130,7 @@ final class UserOrderHubService
                 if (! in_array($status, [OrderStatus::Pending->value, OrderStatus::Accepted->value, OrderStatus::Preparing->value], true)) {
                     throw new ConflictHttpException('ORDER_CANNOT_BE_CANCELLED');
                 }
+                app(CommercePaymentRefunds::class)->reserveCancellation($order, 'customer_cancelled');
 
                 if ($deliveryOrder !== null) {
                     $this->assertDeliveryCanBeCancelled($deliveryOrder);
@@ -174,7 +175,8 @@ final class UserOrderHubService
 
     public function schedule(int $userId, string $section, int $orderId, string $scheduledAt): array
     {
-        $changes = ['pickup_mode' => 'scheduled_pickup', 'pickup_scheduled_for' => $scheduledAt];
+        $changes = ['pickup_mode' => 'scheduled_pickup',
+            'pickup_scheduled_for' => \Illuminate\Support\Carbon::parse($scheduledAt)->setTimezone(config('app.timezone'))];
         if ($section === 'restaurant') {
             return DB::transaction(function () use ($userId, $orderId, $changes, $scheduledAt): array {
                 $order = Order::query()->where('user_id', $userId)->lockForUpdate()->findOrFail($orderId);

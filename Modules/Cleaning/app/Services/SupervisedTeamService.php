@@ -182,6 +182,7 @@ final class SupervisedTeamService
 
         return [
             'id' => $booking->id,
+            'customerPayment' => \App\Services\Payments\OperationalCustomerPayment::cleaning($booking),
             // Expose visit identities only to the currently assigned supervisor
             // through the already authorization-scoped summary endpoint.
             'contractVersion' => (string) ($booking->contract_version ?? '') === 'v3' ? 3 : 2,

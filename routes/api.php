@@ -24,6 +24,8 @@ use Modules\User\Http\Controllers\API\UserPopularSearchesController;
 
 Route::post('login', [UserAuthController::class, 'login']);
 
+Route::post('webhooks/shamcash', \App\Http\Controllers\API\ShamCashWebhookController::class);
+
 Route::middleware(EnsureDallelniAiToken::class)
     ->prefix('internal/ai/catalog')
     ->group(function (): void {

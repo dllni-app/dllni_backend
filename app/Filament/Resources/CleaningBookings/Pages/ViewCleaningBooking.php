@@ -473,6 +473,7 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('reviewV3CashSettlement')
                     ->label(__('cleaning_admin.booking_workspace.actions.review_settlement'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
+                        && $this->record->payment_checkout_id === null
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions(true) !== [])
                     ->authorize(fn (): bool => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())
@@ -512,6 +513,8 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('receiveV3SupervisorCash')
                     ->label(__('cleaning_admin.booking_workspace.actions.receive_supervisor_cash'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
+                        && $this->record->payment_checkout_id === null
+                        && ! \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
                         && config('cleaning_v3_catalog.cash_settlement_enabled', false)
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions(true, true) !== [])
@@ -539,7 +542,7 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('recordV3SupervisorPresence')
                     ->label(__('cleaning_admin.booking_workspace.actions.record_presence'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
-                        && config('cleaning_v3_catalog.cash_settlement_enabled', false)
+                        && ($this->record->payment_checkout_id !== null || config('cleaning_v3_catalog.cash_settlement_enabled', false))
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions(true, true) !== [])
                     ->authorize(fn (): bool => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())
@@ -567,7 +570,7 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('verifyV3SupervisorPresence')
                     ->label(__('cleaning_admin.booking_workspace.actions.verify_presence'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
-                        && config('cleaning_v3_catalog.cash_settlement_enabled', false)
+                        && ($this->record->payment_checkout_id !== null || config('cleaning_v3_catalog.cash_settlement_enabled', false))
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions(true, true) !== [])
                     ->authorize(fn (): bool => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())
@@ -593,6 +596,8 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('recordV3CashMovement')
                     ->label(__('cleaning_admin.booking_workspace.actions.record_cash'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
+                        && $this->record->payment_checkout_id === null
+                        && ! \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
                         && config('cleaning_v3_catalog.cash_settlement_enabled', false)
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions(true) !== [])
@@ -624,6 +629,8 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('verifyV3CashMovement')
                     ->label(__('cleaning_admin.booking_workspace.actions.verify_cash'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
+                        && $this->record->payment_checkout_id === null
+                        && ! \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
                         && config('cleaning_v3_catalog.cash_settlement_enabled', false)
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions(true) !== [])

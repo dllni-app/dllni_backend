@@ -207,6 +207,9 @@ final class CleaningBookingInfolist
                 Section::make(__('cleaning_admin.booking_workspace.detail_finance'))
                     ->description(__('cleaning_admin.booking_workspace.amount_explanation'))
                     ->schema([
+                        TextEntry::make('customer_collection_status')
+                            ->label('حالة دفع العميل')
+                            ->state(fn (CleaningBooking $record): string => \App\Services\Payments\OperationalCustomerPayment::cleaning($record)['labelAr']),
                         TextEntry::make('recorded_v3_booking_amount')
                             ->label(__('cleaning_admin.booking_workspace.amount'))
                             ->state(fn (CleaningBooking $record): string => CleaningV3DisplayFormatter::money($record->getRawOriginal('total_price')))
@@ -579,6 +582,7 @@ final class CleaningBookingInfolist
             'office' => 'مكتب',
             'studio' => 'استوديو',
             'event_assistance' => 'مساعدة مناسبة',
+            'hourly_worker' => 'عامل بالساعة (مدة ثابتة)',
             null, '' => '-',
             default => $value,
         };

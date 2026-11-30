@@ -23,6 +23,12 @@ final class SmCart extends Model
         'store_id',
     ];
 
+    protected static function booted(): void
+    {
+        self::deleting(static fn (self $cart) => app(\Modules\User\Services\CommercePaymentAdmission::class)
+            ->assertCartMutable('supermarket', (int) $cart->id));
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');

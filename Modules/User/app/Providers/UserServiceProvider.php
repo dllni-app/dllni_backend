@@ -36,6 +36,12 @@ final class UserServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(SmsOtpProvider::class, NullSmsOtpProvider::class);
+        $this->app->scoped(\Modules\User\Services\CommercePaymentAdmission::class);
+        foreach (['restaurant', 'supermarket'] as $section) {
+            $this->app->bind('customer-payment.domain.'.$section, fn ($app) => $app->makeWith(
+                \Modules\User\Services\CommercePaymentDomain::class, ['section' => $section],
+            ));
+        }
 
         $this->app->register(RouteServiceProvider::class);
     }

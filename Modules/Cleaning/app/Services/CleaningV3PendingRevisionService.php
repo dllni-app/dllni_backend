@@ -15,7 +15,7 @@ use Modules\Cleaning\Models\CleaningBooking;
  */
 final class CleaningV3PendingRevisionService
 {
-    public function lock(int $customerId, int $bookingId, int $expectedRevision): array
+    public function lock(int $customerId, int $bookingId, int $expectedRevision, ?string $paymentCheckoutId = null): array
     {
         if (DB::transactionLevel() < 1 || $expectedRevision < 1 || $expectedRevision >= 2147483647) {
             throw new DomainException('INVALID_V3_PRICE_REVISION');
@@ -25,6 +25,15 @@ final class CleaningV3PendingRevisionService
             || $booking->status->value !== 'pending'
             || data_get($booking->property_details, 'v3_admission_hold') !== true) {
             throw new DomainException('V3_PENDING_REVISION_UNAVAILABLE');
+        }
+        if ($booking->payment_change_hold_id !== null && $booking->payment_change_hold_id !== $paymentCheckoutId) {
+            throw new DomainException('PAYMENT_ALREADY_PENDING');
+        }
+        if ($booking->payment_checkout_id !== null) {
+            app(CleaningCustomerPayment::class)->assertCollected($booking);
+            if ($booking->isEventAssistanceBooking() || $booking->property_type === 'hourly_worker' || $booking->sessions()->count() !== 1) {
+                throw new DomainException('V3_REVISION_RESOURCES_REVIEW_REQUIRED');
+            }
         }
         // Existing coupon reservations and equipment custody require a
         // replacement-aware allocation workflow. Never release them on preview.

@@ -139,6 +139,11 @@ test('signing requires a usable server secret and never degrades to unsigned quo
 });
 
 test('V3 financial API still refuses booking creation and quote issuance regardless of codec availability', function (): void {
+    config()->set([
+        'cleaning_v3_catalog.cash_quote_enabled' => false,
+        'cleaning_v3_catalog.new_booking_admission_enabled' => false,
+        'shamcash.cleaning_required' => false,
+    ]);
     Sanctum::actingAs(User::factory()->create(['is_active' => true]));
     $this->postJson('/api/v1/cleaning/v3/quotes', [])->assertStatus(503)
         ->assertJsonPath('code', 'V3_FINANCIAL_APPROVAL_REQUIRED');

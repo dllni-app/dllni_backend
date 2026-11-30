@@ -33,7 +33,7 @@ final class CleaningV3CashSettlementBasis
                 throw new DomainException('V3_COUPON_EXCEEDS_COMMISSION');
             }
             $visit = $basis['visits'][$row['occurrenceKey']] ?? null;
-            if (! is_array($visit) || ! in_array($visit['billingMode'] ?? null, ['task', 'event'], true)
+            if (! is_array($visit) || ! in_array($visit['billingMode'] ?? null, ['task', 'event', 'hourly'], true)
                 || ! is_int($visit['plannedMinutes'] ?? null) || $visit['plannedMinutes'] < 1 || $visit['plannedMinutes'] > 480
                 || self::cents($visit['materialAmountSyp'] ?? null) > self::cents($row['addonsAmountSyp'])) {
                 throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
@@ -58,10 +58,11 @@ final class CleaningV3CashSettlementBasis
             } elseif (array_key_exists('supervisorVisitCompensation', $visit) || self::cents($row['commissionAmountSyp'] ?? '0.00') !== 0) {
                 throw new DomainException('INVALID_V3_TEAM_CASH_POLICY');
             }
-            if ($visit['billingMode'] === 'event') {
+            if (in_array($visit['billingMode'], ['event', 'hourly'], true)) {
                 if ($visit['plannedMinutes'] < 60 || $visit['plannedMinutes'] % 30 !== 0
                     || self::cents($visit['eventRateSyp'] ?? null) <= 0
                     || ! in_array($visit['eventRateMinutes'] ?? null, [30, 60], true)
+                    || ($visit['billingMode'] === 'hourly' && $visit['eventRateMinutes'] !== 60)
                     || self::cents($row['addonsAmountSyp']) !== 0) {
                     throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
                 }

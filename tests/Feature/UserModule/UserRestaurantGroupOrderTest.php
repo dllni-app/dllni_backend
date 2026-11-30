@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Support\Facades\Bus;
+use Modules\Resturants\Jobs\SyncRestaurantMealIndex;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use Modules\Resturants\Models\Order;
@@ -11,6 +13,10 @@ use Modules\Resturants\Models\Restaurant;
 use Modules\Resturants\Models\RestaurantGroupOrder;
 use Modules\User\Events\RestaurantGroupOrderUpdated;
 use function Pest\Laravel\postJson;
+
+beforeEach(function (): void {
+    Bus::fake([SyncRestaurantMealIndex::class]);
+});
 
 it('requires authentication to create a group order', function (): void {
     $restaurant = Restaurant::factory()->create(['is_active' => true]);

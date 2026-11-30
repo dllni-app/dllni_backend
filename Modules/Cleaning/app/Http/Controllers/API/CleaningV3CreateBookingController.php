@@ -18,6 +18,7 @@ use Modules\Cleaning\Services\CleaningV3CustomerPreferences;
 use Modules\Cleaning\Services\CleaningV3DailyQuoteScope;
 use Modules\Cleaning\Services\CleaningV3EquipmentPreviewService;
 use Modules\Cleaning\Services\CleaningV3QuoteBookingAdmissionService;
+use Modules\Cleaning\Services\CleaningPaymentDomain;
 use Modules\User\Models\UserAddress;
 
 /** Persist the confirmed price, then admit each valid booking to worker discovery. */
@@ -76,12 +77,37 @@ final class CleaningV3CreateBookingController
 
     public function __invoke(Request $request): JsonResponse
     {
+        if (config('shamcash.cleaning_required') === true) {
+            return response()->json(['success' => false, 'code' => 'PAYMENT_REQUIRED'], 409, ['Cache-Control' => 'private, no-store']);
+        }
         if (! config('cleaning_v3_catalog.new_booking_admission_enabled', false)
             || ! config('cleaning_v3_catalog.admin_publication_enabled', false)
             || ! config('cleaning_v3_catalog.cash_quote_enabled', false)) {
             return app(CleaningV3FinancialHoldController::class)();
         }
 
+        return $this->confirm($request);
+    }
+
+    /** Internal paid finalization. The domain has verified and locked the payment. */
+    public function finalizePaid(object $checkout): array
+    {
+        $domain = app(CleaningPaymentDomain::class);
+        $domain->assertFinalizing($checkout);
+        [$request, $confirmation, $draft] = $domain->confirmedRequest($checkout);
+        $request->setJson(new \Symfony\Component\HttpFoundation\InputBag([
+            'confirmation' => $confirmation, 'draft' => $draft, 'termsAccepted' => true,
+        ]));
+        $response = $this->confirm($request, $checkout);
+        $body = $response->getData(true);
+        if (! in_array($response->getStatusCode(), [200, 201], true)) {
+            throw new DomainException($body['code'] ?? 'PAYMENT_CLEANING_FINALIZATION_FAILED');
+        }
+        return $body['data'];
+    }
+
+    private function confirm(Request $request, ?object $payment = null): JsonResponse
+    {
         $headers = ['Cache-Control' => 'private, no-store'];
         $customerId = (int) $request->user()->id;
         $confirmation = $request->input('confirmation');
@@ -99,9 +125,13 @@ final class CleaningV3CreateBookingController
         }
         $customerNotes = trim($customerNotes);
         try {
-            $result = DB::transaction(function () use ($request, $customerId, $confirmation, $draft, $customerNotes) {
+            $result = DB::transaction(function () use ($request, $customerId, $confirmation, $draft, $customerNotes, $payment) {
                 DB::table('cleaning_v3_catalog_publication')->where('id', 1)->sharedLock()->first();
-                DB::table('users')->where('id', $customerId)->lockForUpdate()->first();
+                // Paid finalization already owns the checkout lock. Do not
+                // acquire the owner after it (initiation locks owner first).
+                if ($payment === null) {
+                    DB::table('users')->where('id', $customerId)->lockForUpdate()->first();
+                }
                 $quote = DB::table('cleaning_booking_quotes')->where('id', $confirmation['quoteId'])
                     ->where('customer_id', $customerId)->where('contract_version', 'v3')->lockForUpdate()->first();
                 if ($quote === null) {
@@ -112,7 +142,13 @@ final class CleaningV3CreateBookingController
                 $canonicalConfirmation = $confirmation;
                 ksort($canonicalConfirmation);
                 $acceptanceHash = hash('sha256', json_encode($canonicalConfirmation, JSON_THROW_ON_ERROR));
+                if ($quote->payment_hold_checkout_id !== null && $quote->payment_hold_checkout_id !== $payment?->id) {
+                    throw new DomainException('PAYMENT_ALREADY_PENDING');
+                }
                 if ($quote->cleaning_booking_id !== null) {
+                    if ($payment !== null) {
+                        throw new DomainException('PAYMENT_CLEANING_QUOTE_ALREADY_CONSUMED');
+                    }
                     $envelope = json_decode((string) $quote->snapshot, true);
                     if (isset($envelope['snapshot']['dailyAppointments'])) {
                         $this->assertDailyReplay($quote, $envelope['snapshot'], $confirmation);
@@ -131,67 +167,35 @@ final class CleaningV3CreateBookingController
                     }
                     return $this->result($booking, true, $envelope['snapshot'] ?? null);
                 }
-                $preferences = app(CleaningV3CustomerPreferences::class)->resolve($customerId, $draft['preferences'] ?? null, true);
-                // Hold the persisted pricing inputs until the booking is linked.
-                CleaningFinancialSetting::query()->orderBy('id')->lockForUpdate()->get();
-                if (isset($draft['couponCode']) && is_string($draft['couponCode'])) {
-                    PlatformCoupon::query()->where('code', mb_strtoupper(trim($draft['couponCode'])))->lockForUpdate()->first();
+                if ($payment !== null) {
+                    app(CleaningPaymentDomain::class)->releaseHoldsForPlacement($payment, $quote);
                 }
-                $draft['pricingPreviewRequested'] = true;
-                $draft['expectedPricingFingerprint'] = $confirmation['pricingFingerprint'] ?? null;
-                $previewRequest = $request->duplicate([], $draft);
-                $previewRequest->setJson(new \Symfony\Component\HttpFoundation\InputBag($draft));
-                $previewRequest->setUserResolver($request->getUserResolver());
-                $response = app()->call(app(CleaningV3VisitPlanPreviewController::class), ['request' => $previewRequest]);
-                if ($response->getStatusCode() !== 200) {
-                    throw new DomainException($response->getData(true)['code'] ?? 'REQUOTE_REQUIRED');
-                }
-                $data = $response->getData(true)['data'];
-                $review = $data['commercialPricePreview'];
-                $snapshot = app(CleaningV3QuoteBookingAdmissionService::class)->assertCustomerConfirmation(
-                    $customerId, $confirmation, $review['pricingFingerprint'], $data['draftFingerprint'],
-                );
-                if (($snapshot['paymentMethod'] ?? null) !== 'cash_on_delivery'
-                    || ($snapshot['paymentStatus'] ?? null) !== 'unpaid'
-                    || ! isset($snapshot['settlementBasis'])) {
-                    throw new DomainException('REQUOTE_REQUIRED');
-                }
+                [$preferences, $data, $review, $snapshot, $coupon, $catalog, $answers, $requests, $allocation] =
+                    $this->reviewDraft($request, $quote, $confirmation, $draft, $payment === null ? null :
+                        app(CleaningPaymentDomain::class)->reviewedAt($payment));
                 $amendment = $snapshot['amendment'] ?? null;
-                app(\Modules\Cleaning\Services\CleaningV3WorkRequirements::class)->assertCapacity($snapshot, $data['capacityCheck']);
                 $existingBooking = null;
                 $existingVisits = null;
                 if ($amendment !== null) {
                     [$existingBooking, $existingVisits, $previousQuote] = app(\Modules\Cleaning\Services\CleaningV3PendingRevisionService::class)
-                        ->lock($customerId, $amendment['bookingId'], $amendment['previousRevision']);
+                        ->lock($customerId, $amendment['bookingId'], $amendment['previousRevision'], $payment?->id);
+                    if (($existingBooking->payment_checkout_id !== null) !== ($payment !== null)) {
+                        throw new DomainException('PAYMENT_CLEANING_REVISION_POLICY_MISMATCH');
+                    }
                     if ($previousQuote->id !== $amendment['previousQuoteId']
                         || (int) $existingBooking->catalog_version_id !== (int) $quote->catalog_version_id) {
                         throw new DomainException('V3_PRICE_REVISION_FROZEN_OR_STALE');
                     }
                     app(\Modules\Cleaning\Services\CleaningV3PendingRevisionService::class)->assertSameVisits($existingVisits, $data, $review);
+                    if ($payment !== null) {
+                        app(CleaningPaymentDomain::class)->applyRevisionDelta($payment, $existingBooking, $snapshot);
+                    }
                     $existingVisits = $existingVisits->keyBy('occurrence_key');
                 } elseif ($snapshot['pricingRevision'] !== 1) {
                     throw new DomainException('INVALID_V3_PRICE_REVISION');
                 }
-                // Reserve the coupon's usage under the same lock as the
-                // confirmed price. This is NOT cleared financial funding.
-                $coupon = $review['couponCode'] === null ? null : PlatformCoupon::query()
-                    ->where('code', $review['couponCode'])->lockForUpdate()->firstOrFail();
-                if ($coupon !== null && ($coupon->funding_type !== PlatformCoupon::FUNDING_PLATFORM
-                    || ($coupon->max_platform_funding_amount !== null
-                        && bccomp($review['totals']['discountAmountSyp'], (string) $coupon->max_platform_funding_amount, 2) > 0))) {
-                    throw new DomainException('V3_COUPON_FUNDING_POLICY_REVIEW_REQUIRED');
-                }
-                $catalog = CleaningV3CatalogVersion::query()->whereKey($quote->catalog_version_id)->firstOrFail();
-                $catalog->load('items.tariffRules');
-                $fields = app(\Modules\Cleaning\Services\CleaningV3PropertyFormSelector::class)->select(
-                    app(\Modules\Cleaning\Services\CleaningV3CatalogPublicSerializer::class)->serialize($catalog, 'ar')['items'], $draft['propertyKey'] ?? null,
-                );
-                $fields = array_values(array_filter($fields, static fn ($f) => $f['sourceType'] !== 'event_type'));
-                $answers = app(\Modules\Cleaning\Services\CleaningV3PublishedFormValidator::class)->normalize($fields, $draft['answers']);
-                $equipment = app(CleaningV3EquipmentPreviewService::class);
-                $requests = $equipment->requests($catalog->items, $answers);
-                $allocation = $equipment->allocate($requests, $data['appointments'], true);
                 $event = $data['event'] ?? null;
+                $hourly = ($event['serviceType'] ?? null) === 'hourly_worker';
                 $daily = array_key_exists('dailyAppointments', $snapshot);
                 $dailyEnabled = config('cleaning_v3_catalog.independent_daily_bookings_enabled', false);
                 if ($daily && (! $dailyEnabled || $event !== null || $amendment !== null || ($data['recurrenceRule'] ?? null) === null)) {
@@ -204,8 +208,8 @@ final class CleaningV3CreateBookingController
                 if ($propertyItem === null && $catalog->items->where('source_type', 'property')->where('is_enabled', true)->count() === 1) {
                     $propertyItem = $catalog->items->where('source_type', 'property')->where('is_enabled', true)->first();
                 }
-                $property = $event !== null ? 'event_assistance' : ($propertyItem?->source_type === 'property'
-                    ? \Modules\Cleaning\Models\CleaningHomeType::query()->whereKey($propertyItem->source_id)->value('booking_value') : null);
+                $property = $hourly ? 'hourly_worker' : ($event !== null ? 'event_assistance' : ($propertyItem?->source_type === 'property'
+                    ? \Modules\Cleaning\Models\CleaningHomeType::query()->whereKey($propertyItem->source_id)->value('booking_value') : null));
                 if (! is_string($property) || trim($property) === '') {
                     throw new DomainException('V3_PROPERTY_REQUIRED');
                 }
@@ -217,7 +221,7 @@ final class CleaningV3CreateBookingController
                 $owned = UserAddress::query()->whereKey($address['addressId'])->firstOrFail();
                 $groups = $daily ? $visits->map(fn ($visit) => collect([$visit])) : collect([$visits]);
                 $bookings = [];
-                $acceptedAt = now('UTC')->toIso8601String();
+                $acceptedAt = $payment === null ? now('UTC')->toIso8601String() : app(CleaningPaymentDomain::class)->reviewedAt($payment)->toIso8601String();
                 $work = collect($data['capacityCheck']['visits'])->keyBy('occurrenceKey');
                 foreach ($groups as $groupIndex => $visits) {
                 $first = $visits->first();
@@ -252,7 +256,8 @@ final class CleaningV3CreateBookingController
                     'customer_id' => $customerId,
                     'status' => 'pending', 'booking_kind' => $supervised ? 'supervised_team' : 'standard',
                     'property_type' => $property, 'property_details' => $details,
-                    'cleaning_event_type_id' => $event === null ? null : $catalog->items->firstWhere('item_key', $event['eventItemKey'])?->source_id,
+                    'cleaning_event_type_id' => $event === null || $hourly ? null : $catalog->items->firstWhere('item_key', $event['eventItemKey'])?->source_id,
+                    ...($hourly ? ['billing_policy_id' => $catalog->items->firstWhere('item_key', $event['eventItemKey'])->source_id] : []),
                     'assignment_mode' => 'open_count', 'worker_scope' => 'any',
                     'number_of_workers' => $visits->max('requiredWorkers'), 'gender_preference' => $preferences['genderPreference'],
                     'address_latitude' => $address['latitude'], 'address_longitude' => $address['longitude'],
@@ -267,6 +272,12 @@ final class CleaningV3CreateBookingController
                     'is_pricing_final' => true, 'terms_accepted' => true,
                 ]);
                 $booking->forceFill(['contract_version' => 'v3', 'catalog_version_id' => $catalog->id]);
+                if ($payment !== null) {
+                    if ($existingBooking === null) {
+                        $booking->forceFill(['payment_checkout_id' => $payment->id]);
+                    }
+                    app(CleaningPaymentDomain::class)->assertFinalizing($payment);
+                }
                 // Never fire legacy dispatch/repricing observers for an
                 // unpaid, not yet operationally admitted booking.
                 $booking->saveQuietly();
@@ -309,7 +320,7 @@ final class CleaningV3CreateBookingController
                     $basis = $snapshot['settlementBasis']['visits'][$key];
                     $visit = $existingVisits === null ? $booking->sessions()->make() : $existingVisits->get($key);
                     $visit->fill([
-                        'sequence' => $index + 1, 'session_type' => $event === null ? 'recurring_cleaning' : 'event_day',
+                        'sequence' => $index + 1, 'session_type' => $event === null || $hourly ? 'recurring_cleaning' : 'event_day',
                         'calculation_mode' => $event === null ? 'task' : 'time',
                         'scheduled_date' => $plan['scheduledDate'], 'scheduled_time' => $plan['scheduledTime'],
                         'duration_hours' => $plan['durationMinutes'] / 60, 'required_workers' => $plan['requiredWorkers'],
@@ -336,6 +347,7 @@ final class CleaningV3CreateBookingController
                         foreach ($entries as $entry) {
                             \Modules\Cleaning\Models\CleaningEquipmentReservation::query()->create([
                                 'cleaning_special_service_equipment_id' => $entry['assetId'],
+                                'payment_protected_asset_id' => $payment === null ? null : $entry['assetId'],
                                 'cleaning_booking_id' => $booking->id, 'cleaning_booking_session_id' => $visit->id,
                                 'reserved_from' => \Carbon\CarbonImmutable::createFromTimestampUTC($entry['from']),
                                 'reserved_until' => \Carbon\CarbonImmutable::createFromTimestampUTC($entry['until']),
@@ -343,6 +355,9 @@ final class CleaningV3CreateBookingController
                             ]);
                         }
                     }
+                }
+                if ($payment !== null && $existingBooking !== null) {
+                    $booking->forceFill(['payment_change_hold_id' => null])->saveQuietly();
                 }
                 $bookings[] = $booking;
                 }
@@ -356,8 +371,10 @@ final class CleaningV3CreateBookingController
                 // inventory handover are not prerequisites for worker search.
                 foreach ($bookings as $confirmedBooking) {
                     app(\Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->ensureKit($confirmedBooking);
-                    app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
-                        ->admitAutomatically((int) $confirmedBooking->id);
+                    if ($payment === null) {
+                        app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
+                            ->admitAutomatically((int) $confirmedBooking->id);
+                    }
                     $confirmedBooking->refresh();
                 }
                 if ($daily) {
@@ -371,6 +388,54 @@ final class CleaningV3CreateBookingController
             return response()->json(['success' => false, 'code' => $e->getMessage(),
                 'message' => 'تعذر تأكيد الحجز. راجع العرض والبيانات أو تواصل مع الإدارة.'], 409, $headers);
         }
+    }
+
+    /** Shared locked commercial preflight, used before charging and at placement. */
+    public function reviewDraft(Request $request, object $quote, array $confirmation, array $draft, ?\Carbon\CarbonImmutable $reviewedAt = null): array
+    {
+        $customerId = (int) $request->user()->id;
+        $preferences = app(CleaningV3CustomerPreferences::class)->resolve($customerId, $draft['preferences'] ?? null, true);
+        CleaningFinancialSetting::query()->orderBy('id')->lockForUpdate()->get();
+        if (isset($draft['couponCode']) && is_string($draft['couponCode'])) {
+            PlatformCoupon::query()->where('code', mb_strtoupper(trim($draft['couponCode'])))->lockForUpdate()->first();
+        }
+        $draft['pricingPreviewRequested'] = true;
+        $draft['expectedPricingFingerprint'] = $confirmation['pricingFingerprint'] ?? null;
+        $previewRequest = $request->duplicate([], $draft);
+        $previewRequest->setJson(new \Symfony\Component\HttpFoundation\InputBag($draft));
+        $previewRequest->setUserResolver($request->getUserResolver());
+        $response = app()->call(app(CleaningV3VisitPlanPreviewController::class), ['request' => $previewRequest]);
+        if ($response->getStatusCode() !== 200) {
+            throw new DomainException($response->getData(true)['code'] ?? 'REQUOTE_REQUIRED');
+        }
+        $data = $response->getData(true)['data'];
+        $review = $data['commercialPricePreview'];
+        $snapshot = app(CleaningV3QuoteBookingAdmissionService::class)->assertCustomerConfirmation(
+            $customerId, $confirmation, $review['pricingFingerprint'], $data['draftFingerprint'], $reviewedAt,
+        );
+        if (($snapshot['paymentMethod'] ?? null) !== ($reviewedAt === null ? 'cash_on_delivery' : 'sham_cash')
+            || ($snapshot['paymentStatus'] ?? null) !== 'unpaid' || ! isset($snapshot['settlementBasis'])) {
+            throw new DomainException('REQUOTE_REQUIRED');
+        }
+        app(\Modules\Cleaning\Services\CleaningV3WorkRequirements::class)->assertCapacity($snapshot, $data['capacityCheck']);
+        $coupon = $review['couponCode'] === null ? null : PlatformCoupon::query()
+            ->where('code', $review['couponCode'])->lockForUpdate()->firstOrFail();
+        if ($coupon !== null && ($coupon->funding_type !== PlatformCoupon::FUNDING_PLATFORM
+            || ($coupon->max_platform_funding_amount !== null
+                && bccomp($review['totals']['discountAmountSyp'], (string) $coupon->max_platform_funding_amount, 2) > 0))) {
+            throw new DomainException('V3_COUPON_FUNDING_POLICY_REVIEW_REQUIRED');
+        }
+        $catalog = CleaningV3CatalogVersion::query()->whereKey($quote->catalog_version_id)->firstOrFail();
+        $catalog->load('items.tariffRules');
+        $fields = app(\Modules\Cleaning\Services\CleaningV3PropertyFormSelector::class)->forDraft(
+            app(\Modules\Cleaning\Services\CleaningV3CatalogPublicSerializer::class)->serialize($catalog, 'ar')['items'], $draft['propertyKey'] ?? null, $draft['eventRule'] ?? null,
+        );
+        $fields = array_values(array_filter($fields, static fn ($f) => ! in_array($f['sourceType'], ['event_type', 'hourly_worker'], true)));
+        $answers = app(\Modules\Cleaning\Services\CleaningV3PublishedFormValidator::class)->normalize($fields, $draft['answers']);
+        $equipment = app(CleaningV3EquipmentPreviewService::class);
+        $requests = $equipment->requests($catalog->items, $answers);
+        $allocation = $equipment->allocate($requests, $data['appointments'], true);
+        return [$preferences, $data, $review, $snapshot, $coupon, $catalog, $answers, $requests, $allocation];
     }
 
     private function assertDailyReplay(object $quote, array $snapshot, array $confirmation): void
@@ -455,7 +520,10 @@ final class CleaningV3CreateBookingController
     {
         $approved = app(\Modules\Cleaning\Services\CleaningV3OperationalAdmissionPolicy::class)->approved($booking);
         $result = ['bookingId' => (int) $booking->id, 'bookingNumber' => $booking->booking_number,
-            'paymentStatus' => 'unpaid', 'admissionStatus' => $booking->status->value === 'cancelled' ? 'cancelled'
+            'paymentStatus' => $booking->payment_checkout_id === null ? 'unpaid' : 'paid',
+            'paymentMethod' => $booking->payment_checkout_id === null ? 'cash_on_delivery' : 'sham_cash',
+            'paymentCheckoutId' => $booking->payment_checkout_id,
+            'admissionStatus' => $booking->status->value === 'cancelled' ? 'cancelled'
                 : ($approved ? 'approved' : 'pending_operational_review'),
             'canDispatch' => $approved && $booking->status->value === 'pending', 'replayed' => $replayed,
             'visits' => $booking->sessions()->orderBy('sequence')->get()->map(fn ($v) => [

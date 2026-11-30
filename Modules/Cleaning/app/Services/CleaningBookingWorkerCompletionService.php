@@ -195,6 +195,7 @@ final class CleaningBookingWorkerCompletionService
         $result = DB::transaction(function () use ($booking, $additionalMinutes, $customerMessage, $workerId, $assignmentId, &$fromStatus, &$decisionWorkerId, &$decisionAssignmentId): array {
             $lockedBooking = $this->lockBooking($booking);
             $this->assertLegacyCompletionAllowed($lockedBooking);
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($lockedBooking);
             $fromStatus = (string) $lockedBooking->status->value;
             $assignment = $this->resolvePendingCompletionAssignment($lockedBooking, $workerId, $assignmentId, true);
 

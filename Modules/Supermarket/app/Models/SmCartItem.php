@@ -39,6 +39,11 @@ final class SmCartItem extends Model
 
     protected static function booted(): void
     {
+        $guard = static fn (self $item) => app(\Modules\User\Services\CommercePaymentAdmission::class)
+            ->assertCartMutable('supermarket', (int) $item->cart_id);
+        self::creating($guard);
+        self::updating($guard);
+        self::deleting($guard);
         $bump = static function (self $item): void {
             if (Schema::hasColumn('sm_carts', 'revision')) {
                 DB::table('sm_carts')->where('id', $item->cart_id)->increment('revision');

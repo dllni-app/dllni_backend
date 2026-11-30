@@ -78,6 +78,7 @@ final class CleaningV3RevisionDraftController
                 }
                 unset($draft['expectedPricingFingerprint']);
                 return ['bookingId' => $bookingId, 'previousQuoteId' => $quote->id,
+                    'paymentMethod' => $booking->payment_checkout_id === null ? 'cash_on_delivery' : 'sham_cash',
                     'priceRevision' => $revision, 'totalSyp' => bcadd((string) $booking->getRawOriginal('total_price'), '0', 2), 'draft' => $draft];
             }, 3);
             return response()->json(['success' => true, 'data' => $data], 200, ['Cache-Control' => 'private, no-store']);

@@ -51,6 +51,7 @@ final class CleaningTimeWarningService
 
             $booking = $this->lockedCleaningBooking($warning);
             $this->assertCleaningDecisionAllowed($booking, $warning);
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
             $fromStatus = $this->bookingStatus($booking);
             $quotedAmount = round((float) ($warning->quoted_amount ?? 0), 2);
             $quotedAdminMargin = round((float) ($warning->quoted_admin_margin_amount ?? 0), 2);

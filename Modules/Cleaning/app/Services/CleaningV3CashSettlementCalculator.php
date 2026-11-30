@@ -46,6 +46,11 @@ final class CleaningV3CashSettlementCalculator
         }
         $base = $cents($row['baseAmountSyp']);
         $minutes = intdiv($activeSeconds + 59, 60);
+        if ($visit['billingMode'] === 'hourly') {
+            // Full booked time: the customer amount is the signed prepaid
+            // amount, not a new calculation from the measured work clock.
+            $minutes = $visit['plannedMinutes'];
+        }
         if ($visit['billingMode'] === 'event') {
             $minutes = app(CleaningV3ActiveTimeBillingCalculator::class)->calculate(
                 $activeSeconds, 60, 30, $visit['plannedMinutes'],

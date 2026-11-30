@@ -37,6 +37,7 @@ final class CleaningBookingMultiDayTeamService
                 ->whereKey($booking->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
             $worker = Worker::query()->whereKey($worker->id)->lockForUpdate()->firstOrFail();
 
             if (! $worker->acceptsBookingType($booking)) {

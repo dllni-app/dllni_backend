@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\PlatformCoupon;
+use App\Models\PlatformCouponRedemption;
 use App\Models\RestaurantFinancialSetting;
 use App\Services\Coupons\PlatformCouponFundingAllocator;
 use Illuminate\Database\Eloquent\Model;
@@ -27,6 +28,56 @@ final class MerchantOrderFinancialSnapshotService
     public function initializeSupermarket(SmOrder $order): void
     {
         $this->persistSupermarket($order, null, 0.0);
+    }
+
+    /** Reuse the original commission terms, not today's settings, on a paid reduction. */
+    public function reduceRestaurant(Order $order, ?string $refundId, array $ingredients): void
+    {
+        $snapshot = $order->financial_snapshot;
+        if (! is_array($snapshot) || ! array_key_exists('commission_setting', $snapshot)) {
+            throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_REDUCTION_FUNDING_REVIEW_REQUIRED');
+        }
+        $original = $snapshot['payment_original'] ?? $snapshot;
+        $coupon = null;
+        $redemption = null;
+        if ($order->platform_coupon_id !== null) {
+            $redemption = PlatformCouponRedemption::query()
+                ->whereIn('order_type', [$order->getMorphClass(), $order::class])
+                ->where('order_id', $order->id)->where('platform_coupon_id', $order->platform_coupon_id)
+                ->whereNull('reversed_at')->lockForUpdate()->first();
+            $terms = $original['coupon_funding'] ?? [];
+            if ($redemption === null || ! isset($terms['funding_type'], $terms['requested_platform_percent'], $terms['cap_platform_funding_to_revenue'])) {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_REDUCTION_FUNDING_REVIEW_REQUIRED');
+            }
+            $coupon = (new PlatformCoupon)->forceFill([
+                'funding_type' => $terms['funding_type'],
+                'platform_funding_percent' => $terms['requested_platform_percent'],
+                'merchant_funding_percent' => $terms['requested_merchant_percent'],
+                'max_platform_funding_amount' => $terms['max_platform_funding_amount'],
+                'cap_platform_funding_to_revenue' => $terms['cap_platform_funding_to_revenue'],
+            ]);
+        } elseif ((float) $order->discount_amount > 0 && $order->promo_code_id === null) {
+            throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_REDUCTION_FUNDING_REVIEW_REQUIRED');
+        }
+        $funding = $this->persistRestaurant($order, $coupon, $coupon === null ? 0.0 : (float) $order->discount_amount, $original);
+        $order->forceFill(['financial_snapshot' => array_replace($order->financial_snapshot, [
+            'payment_original' => $original,
+            'payment_reduction_refund_id' => $refundId,
+            'payment_reduction_ingredients' => $ingredients,
+        ])])->saveQuietly();
+        if ($redemption !== null) {
+            $previous = $redemption->funding_snapshot['payment_original'] ?? [
+                'subtotal' => $redemption->subtotal, 'discount_amount' => $redemption->discount_amount,
+                'funding' => $redemption->funding_snapshot,
+            ];
+            $redemption->update([
+                'subtotal' => $order->subtotal, 'discount_amount' => $order->discount_amount,
+                'funding_type' => $funding['funding_type'],
+                'platform_funded_amount' => $funding['platform_funded_amount'],
+                'merchant_funded_amount' => $funding['merchant_funded_amount'],
+                'funding_snapshot' => array_replace($funding['funding_snapshot'], ['payment_original' => $previous]),
+            ]);
+        }
     }
 
     /**
@@ -67,8 +118,9 @@ final class MerchantOrderFinancialSnapshotService
             'financial_reversed_at' => now(),
         ])->saveQuietly();
     }
+
     /** @return array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,funding_snapshot:array<string,mixed>} */
-    private function persistRestaurant(Order $order, ?PlatformCoupon $coupon, float $platformCouponDiscount): array
+    private function persistRestaurant(Order $order, ?PlatformCoupon $coupon, float $platformCouponDiscount, ?array $original = null): array
     {
         $subtotal = round(max(0.0, (float) $order->subtotal), 2);
         $legacyMerchantDiscount = $coupon === null && $order->promo_code_id !== null
@@ -77,9 +129,10 @@ final class MerchantOrderFinancialSnapshotService
         $platformDiscount = $coupon !== null ? round(max(0.0, $platformCouponDiscount), 2) : 0.0;
         $allocation = $this->fundingAllocation($coupon, $platformDiscount);
 
-        $calculate = function (float $merchantFunded) use ($order, $subtotal, $legacyMerchantDiscount): array {
+        $calculate = function (float $merchantFunded) use ($order, $subtotal, $legacyMerchantDiscount, $original): array {
             $merchantGross = round(max(0.0, $subtotal - $legacyMerchantDiscount - $merchantFunded), 2);
-            $setting = RestaurantFinancialSetting::query()->latest('id')->first();
+            $setting = $original === null ? RestaurantFinancialSetting::query()->latest('id')->first()
+                : ($original['commission_setting'] === null ? null : (new RestaurantFinancialSetting)->forceFill($original['commission_setting']));
             $commission = $this->restaurantCommission($setting, $merchantGross);
             $platformGross = round($commission + max(0.0, (float) $order->service_fee), 2);
 
@@ -135,6 +188,7 @@ final class MerchantOrderFinancialSnapshotService
 
         return $this->redemptionFundingResult($allocation);
     }
+
     /** @return array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,funding_snapshot:array<string,mixed>} */
     private function persistSupermarket(SmOrder $order, ?PlatformCoupon $coupon, float $platformCouponDiscount): array
     {
@@ -195,6 +249,7 @@ final class MerchantOrderFinancialSnapshotService
 
         return $this->redemptionFundingResult($allocation);
     }
+
     /** @return array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,snapshot:array<string,mixed>} */
     private function fundingAllocation(?PlatformCoupon $coupon, float $discount): array
     {
@@ -215,8 +270,8 @@ final class MerchantOrderFinancialSnapshotService
     }
 
     /**
-     * @param callable(float):array<string,mixed> $calculate
-     * @param array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,snapshot:array<string,mixed>} $allocation
+     * @param  callable(float):array<string,mixed>  $calculate
+     * @param  array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,snapshot:array<string,mixed>}  $allocation
      * @return array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,snapshot:array<string,mixed>}
      */
     private function applyRevenueCapIfNeeded(?PlatformCoupon $coupon, float $discount, array $allocation, callable $calculate): array
@@ -257,6 +312,7 @@ final class MerchantOrderFinancialSnapshotService
 
         return $allocation;
     }
+
     private function restaurantCommission(?RestaurantFinancialSetting $setting, float $merchantGross): float
     {
         if ($setting === null || $merchantGross <= 0.0) {
@@ -273,7 +329,7 @@ final class MerchantOrderFinancialSnapshotService
     }
 
     /**
-     * @param array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,snapshot:array<string,mixed>} $allocation
+     * @param  array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,snapshot:array<string,mixed>}  $allocation
      * @return array{funding_type:string,platform_funded_amount:float,merchant_funded_amount:float,funding_snapshot:array<string,mixed>}
      */
     private function redemptionFundingResult(array $allocation): array

@@ -167,6 +167,10 @@ final class CleaningCatalogScenarioSeeder extends Seeder
             $legacyNote = 'Local seed review only; room prices are derived from existing room rates and explicit sizes. Material prices come from material types. One-minute material effort is a legacy V3 fixture constraint, not the target cost-only contract. Not approved for publication.';
             $note = 'Local seed review only; room prices are derived from existing room rates and explicit sizes. Material requirements use the canonical type rules and prices without workload effort. Not approved for publication.';
             if ($existing !== null) {
+                if ($existing->status === CleaningV3CatalogVersion::DRAFT && $existing->notes === $note) {
+                    $this->seedHourlyReviewItem($existing);
+                    return;
+                }
                 if ($existing->status !== CleaningV3CatalogVersion::DRAFT || $existing->notes !== $legacyNote) {
                     return;
                 }
@@ -192,6 +196,7 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                     }
                 }
                 $existing->update(['notes' => $note]);
+                $this->seedHourlyReviewItem($existing);
                 $issues = app(CleaningV3AdminCatalogPublication::class)->issues($existing->fresh());
                 if ($issues !== []) {
                     throw new \RuntimeException('Invalid upgraded V3 demo catalog: '.implode(', ', $issues));
@@ -245,11 +250,42 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                 ]);
             }
 
+            $this->seedHourlyReviewItem($draft);
             $issues = app(CleaningV3AdminCatalogPublication::class)->issues($draft);
             if ($issues !== []) {
                 throw new \RuntimeException('Invalid V3 demo catalog: '.implode(', ', $issues));
             }
         }, 3);
+    }
+
+    private function seedHourlyReviewItem(CleaningV3CatalogVersion $draft): void
+    {
+        if ($draft->status !== CleaningV3CatalogVersion::DRAFT
+            || $draft->items()->where('source_type', 'hourly_worker')->exists()
+            || $draft->items()->where('item_key', 'hourly.worker')->exists()) {
+            return;
+        }
+        $policy = \Modules\Cleaning\Models\CleaningBillingPolicy::query()
+            ->where('billing_mode', 'full_booked_time')->where('is_active', true)
+            ->orderByDesc('is_default')->orderBy('id')->first();
+        $rate = \App\Models\CleaningFinancialSetting::query()->value('extension_rate_per_30_minutes');
+        if ($policy === null || ! is_numeric($rate) || (float) $rate <= 0) {
+            return;
+        }
+        // Review fixture only: derive the demonstration worker-hour rate
+        // from the existing timed V3 half-hour rate. Never auto-publish.
+        $item = $draft->items()->create([
+            'item_key' => 'hourly.worker', 'source_type' => 'hourly_worker', 'source_id' => $policy->id,
+            'label_ar' => 'عامل بالساعة', 'label_en' => 'Hourly worker',
+            'measurement_mode' => 'hour', 'required' => false, 'is_enabled' => true,
+            'input_rules' => ['componentId' => 'numeric', 'min' => 1, 'max' => 160, 'step' => 0.5],
+            'sort_order' => ((int) $draft->items()->max('sort_order')) + 1,
+        ]);
+        $item->tariffRules()->create([
+            'rule_key' => 'regular', 'cleaning_mode' => 'regular', 'scope_key' => 'whole',
+            'quantity_min' => '1', 'quantity_max' => '161', 'unit_price' => bcmul((string) $rate, '2', 2),
+            'unit_effort_minutes' => '60.00', 'is_enabled' => true,
+        ]);
     }
 
     private function seedSpecialServiceCatalog(): void

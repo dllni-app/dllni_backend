@@ -144,7 +144,7 @@ final class CleaningV3SignedQuoteEnvelope
         }
         $commercial = array_key_exists('commercialReview', $snapshot);
         if (array_key_exists('paymentMethod', $snapshot) || array_key_exists('paymentStatus', $snapshot)) {
-            if (! $commercial || ($snapshot['paymentMethod'] ?? null) !== 'cash_on_delivery'
+            if (! $commercial || ! in_array($snapshot['paymentMethod'] ?? null, ['cash_on_delivery', 'sham_cash'], true)
                 || ($snapshot['paymentStatus'] ?? null) !== 'unpaid') {
                 throw new DomainException('INVALID_V3_QUOTE_PAYMENT_POLICY');
             }
@@ -216,7 +216,7 @@ final class CleaningV3SignedQuoteEnvelope
             app(CleaningV3CommercialQuoteSnapshot::class)->assertMatches($snapshot);
         }
         if (array_key_exists('settlementBasis', $snapshot)) {
-            if (($snapshot['paymentMethod'] ?? null) !== 'cash_on_delivery') {
+            if (! in_array($snapshot['paymentMethod'] ?? null, ['cash_on_delivery', 'sham_cash'], true)) {
                 throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
             }
             app(CleaningV3CashSettlementBasis::class)->assertValid($snapshot);

@@ -15,6 +15,7 @@ use Modules\Resturants\Enums\RestaurantGroupOrderParticipantStatus;
 use Modules\Resturants\Enums\RestaurantGroupOrderStatus;
 use Modules\Resturants\Enums\RestaurantPickupMode;
 use Modules\Resturants\Models\Modifier;
+use Modules\Resturants\Models\Cart;
 use Modules\Resturants\Models\Order;
 use Modules\Resturants\Models\OrderItem;
 use Modules\Resturants\Models\OrderStatusLog;
@@ -23,6 +24,7 @@ use Modules\Resturants\Models\RestaurantGroupOrder;
 use Modules\Resturants\Models\RestaurantGroupOrderItem;
 use Modules\Resturants\Models\RestaurantGroupOrderParticipant;
 use Modules\User\Events\RestaurantGroupOrderUpdated;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class RestaurantGroupOrderService
 {
@@ -40,18 +42,12 @@ final class RestaurantGroupOrderService
         ?string $name,
         int $durationMinutes,
     ): RestaurantGroupOrder {
-        $hasActive = RestaurantGroupOrder::query()
-            ->where('user_id', $organizerUserId)
-            ->where('status', RestaurantGroupOrderStatus::Active)
-            ->exists();
-
-        if ($hasActive) {
-            throw ValidationException::withMessages([
-                'groupOrder' => ['You already have an active group order.'],
-            ]);
-        }
-
         return DB::transaction(function () use ($organizerUserId, $restaurantId, $name, $durationMinutes): RestaurantGroupOrder {
+            \App\Models\User::query()->whereKey($organizerUserId)->lockForUpdate()->firstOrFail();
+            if (RestaurantGroupOrder::query()->where('user_id', $organizerUserId)
+                ->whereIn('status', [RestaurantGroupOrderStatus::Active, RestaurantGroupOrderStatus::Placing])->exists()) {
+                throw ValidationException::withMessages(['groupOrder' => ['You already have an active group order.']]);
+            }
             $order = RestaurantGroupOrder::query()->create([
                 'user_id' => $organizerUserId,
                 'restaurant_id' => $restaurantId,
@@ -74,27 +70,20 @@ final class RestaurantGroupOrderService
 
     public function joinByToken(string $shareToken, int $userId): RestaurantGroupOrder
     {
-        $order = RestaurantGroupOrder::query()
-            ->where('share_token', $shareToken)
-            ->firstOrFail();
-
-        $this->finalizeIfExpired($order);
-        $order->refresh();
-
-        if ($order->status !== RestaurantGroupOrderStatus::Active) {
-            throw ValidationException::withMessages([
-                'groupOrder' => ['This group order is no longer active.'],
+        return DB::transaction(function () use ($shareToken, $userId): RestaurantGroupOrder {
+            $order = RestaurantGroupOrder::query()->where('share_token', $shareToken)->lockForUpdate()->firstOrFail();
+            $this->finalizeIfExpired($order);
+            $order->refresh();
+            $this->assertActive($order);
+            RestaurantGroupOrderParticipant::query()->firstOrCreate([
+                'group_order_id' => $order->id,
+                'user_id' => $userId,
+            ], [
+                'status' => RestaurantGroupOrderParticipantStatus::Joined,
             ]);
-        }
 
-        RestaurantGroupOrderParticipant::query()->firstOrCreate([
-            'group_order_id' => $order->id,
-            'user_id' => $userId,
-        ], [
-            'status' => RestaurantGroupOrderParticipantStatus::Joined,
-        ]);
-
-        return $order->fresh();
+            return $order->fresh();
+        });
     }
 
     /**
@@ -103,7 +92,7 @@ final class RestaurantGroupOrderService
     public function activeOrdersForUser(int $userId): array
     {
         $orders = RestaurantGroupOrder::query()
-            ->where('status', RestaurantGroupOrderStatus::Active)
+            ->whereIn('status', [RestaurantGroupOrderStatus::Active, RestaurantGroupOrderStatus::Placing])
             ->where(function ($query) use ($userId): void {
                 $query->where('user_id', $userId)
                     ->orWhereHas('participants', fn($q) => $q->where('user_id', $userId));
@@ -117,7 +106,7 @@ final class RestaurantGroupOrderService
             $this->finalizeIfExpired($order);
             $order->refresh();
 
-            if ($order->status === RestaurantGroupOrderStatus::Active) {
+            if (in_array($order->status, [RestaurantGroupOrderStatus::Active, RestaurantGroupOrderStatus::Placing], true)) {
                 $payloads[] = $this->publicPayload($order, $userId);
             }
         }
@@ -316,6 +305,19 @@ final class RestaurantGroupOrderService
             $locked = RestaurantGroupOrder::query()->whereKey($groupOrder->id)->lockForUpdate()->firstOrFail();
             $this->assertOrganizer($locked, $actorUserId);
 
+            if ($locked->status === RestaurantGroupOrderStatus::Placing) {
+                $cart = Cart::query()->where('group_checkout_scope', $locked->id)->lockForUpdate()->first();
+                if ($cart?->payment_hold_checkout_id !== null) {
+                    throw new ConflictHttpException('PAYMENT_ALREADY_PENDING');
+                }
+                if ($cart !== null) {
+                    // Only this server-created projection is discarded; group history and personal cart remain.
+                    DB::table('carts')->where('id', $cart->id)->delete();
+                }
+                $locked->update(['status' => RestaurantGroupOrderStatus::Cancelled, 'cancelled_at' => now()]);
+                return;
+            }
+
             if ($locked->status !== RestaurantGroupOrderStatus::Active) {
                 throw ValidationException::withMessages([
                     'groupOrder' => ['Only active group orders can be cancelled.'],
@@ -333,6 +335,9 @@ final class RestaurantGroupOrderService
 
     public function placeNow(RestaurantGroupOrder $groupOrder, ?int $actorUserId = null): RestaurantGroupOrder
     {
+        if (CommercePaymentAdmission::required() || $groupOrder->status === RestaurantGroupOrderStatus::Placing) {
+            abort(409, 'PAYMENT_GROUP_REVIEW_REQUIRED');
+        }
         DB::transaction(function () use ($groupOrder, $actorUserId): void {
             $locked = RestaurantGroupOrder::query()->whereKey($groupOrder->id)->lockForUpdate()->firstOrFail();
 
@@ -344,6 +349,60 @@ final class RestaurantGroupOrderService
         });
 
         return $groupOrder->fresh();
+    }
+
+    /** The organizer explicitly reviews the frozen selections using normal checkout pricing. */
+    public function reviewCheckout(int $groupId, int $userId, array $selection): array
+    {
+        if (! CommercePaymentAdmission::required()) {
+            abort(503, 'PAYMENT_UNAVAILABLE');
+        }
+
+        return DB::transaction(function () use ($groupId, $userId, $selection): array {
+            $group = RestaurantGroupOrder::query()->whereKey($groupId)->lockForUpdate()->firstOrFail();
+            $this->assertOrganizer($group, $userId);
+            if (! in_array($group->status, [RestaurantGroupOrderStatus::Active, RestaurantGroupOrderStatus::Placing], true)) {
+                throw new ConflictHttpException('PAYMENT_GROUP_NOT_AVAILABLE');
+            }
+            $group->load('items.modifiers');
+            if ($group->items->isEmpty()) {
+                throw ValidationException::withMessages(['groupOrder' => ['Add at least one item before checkout.']]);
+            }
+            $cart = Cart::query()->where('user_id', $userId)->where('restaurant_id', $group->restaurant_id)
+                ->where('group_checkout_scope', $group->id)->lockForUpdate()->first();
+            if ($cart?->payment_hold_checkout_id !== null) {
+                throw new ConflictHttpException('PAYMENT_ALREADY_PENDING');
+            }
+            if ($cart === null) {
+                $cart = new Cart(['user_id' => $userId, 'restaurant_id' => $group->restaurant_id]);
+                $cart->forceFill(['group_checkout_scope' => $group->id, 'revision' => 1])->save();
+                // Projection only. The existing group items remain authoritative selections,
+                // and the existing restaurant pricing service owns every monetary calculation.
+                foreach ($group->items->sortBy('id') as $item) {
+                    $cartItemId = DB::table('cart_items')->insertGetId([
+                        'cart_id' => $cart->id, 'product_id' => $item->product_id,
+                        'substitute_product_id' => $item->substitute_product_id,
+                        'quantity' => $item->quantity, 'unit_price' => $item->unit_price,
+                        'total_price' => $item->total_price, 'special_instructions' => $item->special_instructions,
+                        'signature_hash' => hash('sha256', 'group:'.$group->id.':'.$item->id),
+                        'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                    foreach ($item->modifiers as $modifier) {
+                        DB::table('cart_item_modifier')->insert([
+                            'cart_item_id' => $cartItemId, 'modifier_id' => $modifier->id,
+                            'price' => $modifier->pivot->price, 'created_at' => now(), 'updated_at' => now(),
+                        ]);
+                    }
+                }
+            }
+            $group->update(['status' => RestaurantGroupOrderStatus::Placing]);
+            $preview = app(UserRestaurantCheckoutPipelineService::class)->preview($userId, (int) $cart->id, ...$selection);
+            $quote = app(CommerceCheckoutQuoteService::class)->issue(
+                $userId, 'restaurant', (int) $cart->id, $selection, $preview['amounts'], $preview['pricingFingerprint'] ?? null,
+            );
+
+            return array_merge($preview, $quote, ['groupOrderId' => $group->id]);
+        }, 3);
     }
 
     public function finalizeIfExpired(RestaurantGroupOrder $groupOrder): void
@@ -476,6 +535,8 @@ final class RestaurantGroupOrderService
                 'placedOrderId' => $groupOrder->placed_order_id,
                 'placedAt' => $groupOrder->placed_at?->toIso8601String(),
                 'createdAt' => $groupOrder->created_at?->toIso8601String(),
+                'requiresOrganizerPayment' => CommercePaymentAdmission::required()
+                    && $groupOrder->status === RestaurantGroupOrderStatus::Placing,
             ],
             'participants' => $participantRows,
             'counts' => [
@@ -606,8 +667,23 @@ final class RestaurantGroupOrderService
 
     private function attemptPlacement(RestaurantGroupOrder $groupOrder, bool $force): void
     {
+        if (CommercePaymentAdmission::required()) {
+            if ($groupOrder->status !== RestaurantGroupOrderStatus::Active) {
+                return;
+            }
+            $groupOrder->load(['participants', 'items']);
+            $allSubmitted = $groupOrder->participants->isNotEmpty() && $groupOrder->participants->every(
+                fn (RestaurantGroupOrderParticipant $participant): bool => $participant->status === RestaurantGroupOrderParticipantStatus::Submitted,
+            );
+            if ($force || $allSubmitted) {
+                $groupOrder->update(['status' => $groupOrder->items->isEmpty()
+                    ? RestaurantGroupOrderStatus::Expired : RestaurantGroupOrderStatus::Placing]);
+            }
+            return;
+        }
         if (
             $groupOrder->status === RestaurantGroupOrderStatus::Placed
+            || $groupOrder->status === RestaurantGroupOrderStatus::Placing
             || $groupOrder->status === RestaurantGroupOrderStatus::Cancelled
             || $groupOrder->status === RestaurantGroupOrderStatus::Expired
         ) {

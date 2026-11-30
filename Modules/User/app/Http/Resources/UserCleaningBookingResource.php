@@ -76,7 +76,7 @@ final class UserCleaningBookingResource extends JsonResource
         $bookingTotalHours = (float) ($this->total_hours ?? $bookingEstimatedHours ?? 0);
         $isEventAssistance = (string) $this->property_type === UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE;
 
-        if (! $isEventAssistance && $workerCount > 1) {
+        if (! $isEventAssistance && $this->property_type !== 'hourly_worker' && $workerCount > 1) {
             if ($bookingEstimatedHours !== null) {
                 $payload['estimatedHours'] = round($bookingEstimatedHours / $workerCount, 2);
             }

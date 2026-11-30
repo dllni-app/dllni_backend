@@ -47,7 +47,7 @@ final class CleaningV3LiveExtensionPricing
         $oldBase = CleaningV3CashSettlementBasis::cents($row['baseAmountSyp']);
         // A fixed task does not become a second chargeable task just because
         // it takes longer. A time-based event uses the original frozen rate.
-        $newBase = $visit['billingMode'] === 'event'
+        $newBase = in_array($visit['billingMode'], ['event', 'hourly'], true)
             ? $basis->eventAmount($visit, $visit['plannedMinutes'], $row['pricedWorkers'])
             : $oldBase;
         $increment = $newBase - $oldBase;

@@ -9,6 +9,8 @@ use App\Services\Coupons\PlatformCouponRedemptionService;
 use App\Services\MerchantOrderFinancialSnapshotService;
 use App\Support\DashboardAdminRecipients;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\DB;
+use Modules\User\Services\CommercePaymentAdmission;
 use Modules\Supermarket\Enums\SmOrderStatus;
 use Modules\Supermarket\Models\SmOrder;
 
@@ -19,14 +21,35 @@ final class SmOrderObserver
         private readonly PlatformCouponRedemptionService $platformCoupons,
     ) {}
 
+    public function creating(SmOrder $order): void
+    {
+        app(CommercePaymentAdmission::class)->assertCreation($order);
+    }
+
+    public function updating(SmOrder $order): void
+    {
+        app(CommercePaymentAdmission::class)->assertUpdate($order);
+    }
+
+    public function deleting(SmOrder $order): void
+    {
+        app(CommercePaymentAdmission::class)->assertDelete($order);
+    }
+
     public function created(SmOrder $order): void
     {
         $this->financials->initializeSupermarket($order);
 
-        $admins = DashboardAdminRecipients::all();
-
-        if ($admins->isNotEmpty()) {
-            Notification::send($admins, new NewSmOrderDashboardNotification($order->fresh()));
+        $notify = static function () use ($order): void {
+            $admins = DashboardAdminRecipients::all();
+            if ($admins->isNotEmpty()) {
+                Notification::send($admins, new NewSmOrderDashboardNotification($order->fresh()));
+            }
+        };
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($notify);
+        } else {
+            $notify();
         }
     }
 

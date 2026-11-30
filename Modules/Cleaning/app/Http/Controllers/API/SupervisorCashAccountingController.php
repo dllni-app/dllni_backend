@@ -23,6 +23,10 @@ final class SupervisorCashAccountingController
 
     public function report(Request $request, int $booking, int $visit, CleaningV3SupervisorCashAccountingService $service): JsonResponse
     {
+        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+            return response()->json(['code' => 'CUSTOMER_CASH_COLLECTION_RETIRED',
+                'message' => 'تم إيقاف تحصيل مبالغ العملاء نقداً.'], 409, ['Cache-Control' => 'private, no-store']);
+        }
         $data = $request->validate([
             'collectedAmountSyp' => ['required', 'string', 'regex:/^(?:0|[1-9][0-9]{0,11})\.[0-9]{2}$/D'],
             'reference' => ['required', 'string', 'max:128'],

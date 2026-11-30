@@ -54,6 +54,7 @@ final class CleaningBookingResource extends JsonResource
         'studio' => 'استوديو',
         'outdoor' => 'خارجي',
         'event_assistance' => 'مساعدة مناسبة',
+        'hourly_worker' => 'عامل بالساعة',
         'partially_completed' => 'اكتمل جزئياً',
         'family_dinner' => 'عشاء عائلي',
         'birthday' => 'عيد ميلاد',
@@ -134,7 +135,7 @@ final class CleaningBookingResource extends JsonResource
             : $this->finishedSnapshot($this->worker_finished_property_rooms, 'room');
         $urgency = app(CleaningOrderUrgencyService::class);
         $baseTitle = match (true) {
-            (string) ($this->booking_kind ?? 'standard') === 'open_time' => 'طلب عامل بالساعة',
+            (string) ($this->booking_kind ?? 'standard') === 'open_time' || $this->property_type === 'hourly_worker' => 'طلب عامل بالساعة',
             $this->property_type === UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE => 'طلب مناسبة',
             default => 'طلب تنظيف',
         };
@@ -163,6 +164,7 @@ final class CleaningBookingResource extends JsonResource
 
         $payload = [
             'id' => $this->id,
+            'customerPayment' => \App\Services\Payments\OperationalCustomerPayment::cleaning($this->resource),
             // Explicit contract identity is required by updated Flutter clients.
             // Never make a V3 visit appear as an ordinary legacy V1 request.
             'contractVersion' => (string) ($this->contract_version ?? '') === 'v3'
@@ -226,7 +228,7 @@ final class CleaningBookingResource extends JsonResource
             'order_status_label' => $this->label($globalOrderStatus),
             'worker_order_status' => $workerOrderStatus,
             'worker_order_status_label' => $this->label($workerOrderStatus),
-            'type' => (string) ($this->booking_kind ?? 'standard') === 'open_time'
+            'type' => (string) ($this->booking_kind ?? 'standard') === 'open_time' || $this->property_type === 'hourly_worker'
                 ? 'hourly_worker'
                 : ($this->property_type === UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE ? 'events' : 'cleaning'),
             'bookingKind' => (string) ($this->booking_kind ?? 'standard'),

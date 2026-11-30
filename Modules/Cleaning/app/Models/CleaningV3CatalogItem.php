@@ -14,7 +14,7 @@ final class CleaningV3CatalogItem extends Model
 {
     use LocksCleaningV3CatalogDraft;
 
-    public const SOURCE_TYPES = ['property', 'room', 'special_service', 'material', 'event_type', 'equipment'];
+    public const SOURCE_TYPES = ['property', 'room', 'special_service', 'material', 'event_type', 'equipment', 'hourly_worker'];
 
     public const MEASUREMENT_MODES = ['count', 'sqm', 'linear_meter', 'piece', 'hour', 'fixed'];
 

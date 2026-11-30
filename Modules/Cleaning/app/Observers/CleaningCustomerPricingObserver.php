@@ -13,6 +13,11 @@ final class CleaningCustomerPricingObserver
 {
     public function creating(CleaningBooking $booking): void
     {
+        if (config('shamcash.cleaning_required') === true || $booking->payment_checkout_id !== null) {
+            if (! app(\Modules\Cleaning\Services\CleaningPaymentDomain::class)->permitsCreation($booking)) {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_REQUIRED');
+            }
+        }
         if ((bool) $booking->is_pricing_final) {
             return;
         }
@@ -22,6 +27,10 @@ final class CleaningCustomerPricingObserver
 
     public function updating(CleaningBooking $booking): void
     {
+        if ($booking->isDirty('payment_checkout_id') || ($booking->getOriginal('payment_checkout_id') !== null
+            && $booking->isDirty(['customer_id', 'total_price', 'base_price', 'addons_total', 'travel_fee', 'discount_amount', 'cancellation_fee']))) {
+            throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_CLEANING_AMOUNT_IMMUTABLE');
+        }
         if (! $this->shouldNormalizeUpdate($booking)) {
             return;
         }

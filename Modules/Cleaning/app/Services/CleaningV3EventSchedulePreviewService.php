@@ -49,10 +49,16 @@ final class CleaningV3EventSchedulePreviewService
         }
 
         $fields = app(CleaningV3CatalogPublicSerializer::class)->serialize($catalog, 'ar')['items'];
-        $fields = app(CleaningV3PropertyFormSelector::class)->select($fields, $input['propertyKey'] ?? null);
-        if (! collect($fields)->contains(static fn ($field) => $field['key'] === $input['eventItemKey']
-            && $field['sourceType'] === 'event_type' && $field['supportedByServer'] === true)) {
+        $fields = app(CleaningV3PropertyFormSelector::class)->forDraft($fields, $input['propertyKey'] ?? null, $input);
+        $field = collect($fields)->first(static fn ($field) => $field['key'] === $input['eventItemKey']
+            && in_array($field['sourceType'], ['event_type', 'hourly_worker'], true) && $field['supportedByServer'] === true);
+        if ($field === null) {
             throw new DomainException('V3_EVENT_ITEM_UNAVAILABLE');
+        }
+        $hourly = $field['sourceType'] === 'hourly_worker';
+        if ($hourly && ($input['durationMinutes'] < 60 || $input['durationMinutes'] > 480
+            || $input['durationMinutes'] % 30 !== 0)) {
+            throw new DomainException('V3_HOURLY_DURATION_INVALID');
         }
 
         $tz = new DateTimeZone('Asia/Damascus');
@@ -92,6 +98,7 @@ final class CleaningV3EventSchedulePreviewService
             ...$plan,
             'event' => [
                 'eventItemKey' => $input['eventItemKey'],
+                ...($hourly ? ['serviceType' => 'hourly_worker'] : []),
                 'propertyKey' => $input['propertyKey'] ?? null,
                 'durationMinutes' => $input['durationMinutes'],
                 'distinctCrewsRequired' => count($segments) > 1,

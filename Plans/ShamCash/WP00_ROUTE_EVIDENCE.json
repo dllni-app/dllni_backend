@@ -1,0 +1,1344 @@
+{
+    "scope": "route inventory only; no database queries",
+    "database_inventory": "not run",
+    "routes": [
+        {
+            "method": "GET|HEAD",
+            "uri": "api/v1/supervisor/cash-accounting",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\SupervisorCashAccountingController@index",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\EnsureSupervisor"
+            ]
+        },
+        {
+            "method": "GET|HEAD",
+            "uri": "api/v1/supervisor/bookings/{booking}/visits/{visit}/cash-accounting",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\SupervisorCashAccountingController@show",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\EnsureSupervisor",
+                "throttle:30,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/supervisor/bookings/{booking}/visits/{visit}/cash-accounting",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\SupervisorCashAccountingController@report",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\EnsureSupervisor",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/worker-attendance/code",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\BookingWorkerAttendanceCodeController@issue",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:6,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning/v3/quotes",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3CashQuoteController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning/v3/bookings",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3CreateBookingController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "GET|HEAD",
+            "uri": "api/v1/cleaning/v3/confirmations/{quoteId}",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3CreateBookingController@confirmationOutcome",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/supervisor-execution/{action}",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3SupervisorVisitExecutionController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:30,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/pause-requests",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3WorkClockCommandController@requestPause",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/pause-requests/{pauseRequest}/withdraw",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3WorkClockCommandController@withdrawPause",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/pause-requests/{pauseRequest}/decision",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3WorkClockCommandController@decidePause",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/resume",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3WorkClockCommandController@resume",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/funding-reservation",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3OperationalFundingController@store",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/live-extensions/quote",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3LiveExtensionController@quote",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/live-extensions/{extension}/confirm",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3LiveExtensionController@confirm",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/live-extensions/{extension}/decision",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3LiveExtensionController@decide",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{booking}/sessions/{session}/live-extensions/{extension}/apply-funding",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningV3LiveExtensionController@apply",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/delivery-fee",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingDeliveryFeeController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/accept",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@accept",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/reject",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@reject",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sos",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@sos",
+            "middleware": [
+                "api",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/start-travel",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingStartTravelController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/location",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingLocationController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/arrive",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingArriveController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/price-adjustment-requests",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingPriceAdjustmentRequestController@store",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/start-work",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingStartWorkController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/complete",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingCompleteController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/finish",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@finish",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/cancel",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@cancel",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/open-time/extensions/{extension}/decision",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningOpenTimeController@decideExtension",
+            "middleware": [
+                "api",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/open-time/end/decision",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningOpenTimeController@decideEnd",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{session}/open-time/end/decision",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningOpenTimeController@decideSessionEnd",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/materials/receive",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningOperationalExtrasController@receiveKit",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectSupervisedWorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@store",
+            "middleware": [
+                "api",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "PUT|PATCH",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@update",
+            "middleware": [
+                "api",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "DELETE",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingController@destroy",
+            "middleware": [
+                "api",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/accept-all",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionAcceptanceController@acceptAll",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/accept-selected",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionAcceptanceController@acceptSelected",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/change-workers",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionWorkerChangeController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/schedule",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionScheduleController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/start-travel",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@startTravel",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/location",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLocationController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/arrive",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@arrive",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/start-verification/confirm",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@confirmStartVerification",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/start-work",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@startWork",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/complete",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@complete",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "Modules\\Cleaning\\Http\\Middleware\\RejectUnapprovedV3WorkerLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/completion/confirm",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@confirmCompletion",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/completion/reject",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@rejectCompletion",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/cancel",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@cancel",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/skip",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@skip",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/review",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionInteractionController@review",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/disputes",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionInteractionController@openDispute",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/attendance",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@attendance",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/cleaning-bookings/{cleaning_booking}/sessions/{cleaning_booking_session}/sos",
+            "action": "Modules\\Cleaning\\Http\\Controllers\\API\\CleaningBookingSessionLifecycleController@sos",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/start",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverOrderController@start",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/pickup",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverOrderController@pickup",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/delivery-failed",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverOrderController@deliveryFailed",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/returned-to-merchant",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverOrderController@returnedToMerchant",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/deliver",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverOrderController@deliver",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/arrived-pickup",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverUiController@arrivedPickup",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/arrived-dropoff",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverUiController@arrivedDropoff",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/delivery/driver/orders/{order}/call-events",
+            "action": "Modules\\Delivery\\Http\\Controllers\\API\\Driver\\DriverUiController@callEvent",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Delivery\\Http\\Middleware\\EnsureDeliveryDriver"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/orders/{order}/accept",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\OrderAcceptController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/orders/{order}/reject",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\OrderRejectController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/restaurant-owner/orders/{order}/status",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\RestaurantOwner\\RestaurantOwnerOrderStatusController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/restaurant-owner/orders/{order}/preparation-estimate",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\RestaurantOwner\\RestaurantOrderPreparationEstimateController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/restaurant-owner/orders/{order}/items",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\RestaurantOwner\\RestaurantOwnerOrderItemStoreController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/restaurant-owner/orders/{order}/items/{item}",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\RestaurantOwner\\RestaurantOwnerOrderItemUpdateController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "DELETE",
+            "uri": "api/v1/restaurant-owner/orders/{order}/items/{item}",
+            "action": "Modules\\Resturants\\Http\\Controllers\\API\\RestaurantOwner\\RestaurantOwnerOrderItemDestroyController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureSellerPermission:ro.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/store-owner/orders/{order}/accept",
+            "action": "Modules\\Supermarket\\Http\\Controllers\\API\\StoreOwner\\SmOrderStatusController@accept",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Supermarket\\Http\\Middleware\\InjectStoreIdFromOwnerContext",
+                "App\\Http\\Middleware\\EnsureSellerPermission:so.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/store-owner/orders/{order}/preparing",
+            "action": "Modules\\Supermarket\\Http\\Controllers\\API\\StoreOwner\\SmOrderStatusController@preparing",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Supermarket\\Http\\Middleware\\InjectStoreIdFromOwnerContext",
+                "App\\Http\\Middleware\\EnsureSellerPermission:so.orders"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/store-owner/orders/{order}/preparation-estimate",
+            "action": "Modules\\Supermarket\\Http\\Controllers\\API\\StoreOwner\\SmOrderPreparationEstimateController",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Supermarket\\Http\\Middleware\\InjectStoreIdFromOwnerContext",
+                "App\\Http\\Middleware\\EnsureSellerPermission:so.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/store-owner/orders/{order}/ready-for-pickup",
+            "action": "Modules\\Supermarket\\Http\\Controllers\\API\\StoreOwner\\SmOrderStatusController@readyForPickup",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Supermarket\\Http\\Middleware\\InjectStoreIdFromOwnerContext",
+                "App\\Http\\Middleware\\EnsureSellerPermission:so.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/store-owner/orders/{order}/courier-handover",
+            "action": "Modules\\Supermarket\\Http\\Controllers\\API\\StoreOwner\\SmOrderStatusController@courierHandover",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Supermarket\\Http\\Middleware\\InjectStoreIdFromOwnerContext",
+                "App\\Http\\Middleware\\EnsureSellerPermission:so.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/store-owner/orders/{order}/customer-pickup-complete",
+            "action": "Modules\\Supermarket\\Http\\Controllers\\API\\StoreOwner\\SmOrderStatusController@customerPickupComplete",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Supermarket\\Http\\Middleware\\InjectStoreIdFromOwnerContext",
+                "App\\Http\\Middleware\\EnsureSellerPermission:so.orders"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderStoreController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/estimate-size",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderEstimateSizeController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/materials-preview",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningMaterialsPreviewController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/estimate-price",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderEstimatePriceController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/user/cleaning/orders/{order}",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderUpdateController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/last-hour-team-decision",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningLastHourTeamDecisionController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/cancel",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderCancelController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/search/retry",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSearchRetryController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/preferred-worker-rejection/decision",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningPreferredWorkerRejectionDecisionController@decide",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/sos",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSosController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/start-verification/confirm",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderStartVerificationConfirmController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount",
+                "throttle:cleaning-start-verification"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/completion/confirm",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderCompletionConfirmController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/completion/reject",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderCompletionRejectController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/completion/extend-time",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderCompletionExtendTimeController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/open-time/extensions",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOpenTimeController@extend",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/open-time/end",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOpenTimeController@end",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/sessions/{session}/open-time/extensions",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOpenTimeController@extendSession",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/sessions/{session}/open-time/end",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOpenTimeController@endSession",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{order}/review",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderReviewController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/orders/{section}/{orderId}/cancel",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserOrderCancelController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/orders/{section}/{orderId}/reorder",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserOrderReorderController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/user/orders/{section}/{orderId}/schedule",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserOrderScheduleController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/payments",
+            "action": "Modules\\User\\Http\\Controllers\\API\\CustomerPaymentController@store",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount",
+                "throttle:20,1"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/commerce/checkout/quotes",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCommerceCheckoutQuoteStoreController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/carts/{cartId}/checkout/preview",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserRestaurantCheckoutPreviewController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/carts/{cartId}/orders",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserRestaurantOrderStoreController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/supermarket/carts/{cartId}/checkout/preview",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserSupermarketCheckoutPreviewController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/supermarket/carts/{cartId}/orders",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserSupermarketOrderStoreController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderStoreController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/join",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderJoinController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/items",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderItemStoreController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "PATCH",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/items/{itemId}",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderItemUpdateController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "DELETE",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/items/{itemId}",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderItemDestroyController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/submit",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderSubmitController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/unsubmit",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderUnsubmitController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/cancel",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderCancelController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/place",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderPlaceController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/restaurants/group-orders/{groupOrder}/checkout/quotes",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantGroupOrderCheckoutQuoteController",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\NormalizeCleaningMultiDayScheduleRequest",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle",
+                "auth:sanctum",
+                "App\\Http\\Middleware\\EnsureCustomerAccount"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v2/user/restaurants/orders/{orderId}/reorder-preview",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantV2ReorderController@preview",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\EnsureRestaurantV2Enabled",
+                "Modules\\User\\Http\\Middleware\\SetRestaurantV2CacheHeaders",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v2/user/restaurants/orders/{orderId}/reorder",
+            "action": "Modules\\User\\Http\\Controllers\\API\\RestaurantV2ReorderController@apply",
+            "middleware": [
+                "api",
+                "Modules\\User\\Http\\Middleware\\EnsureRestaurantV2Enabled",
+                "Modules\\User\\Http\\Middleware\\SetRestaurantV2CacheHeaders",
+                "auth:sanctum"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{booking}/sessions/{session}/start-verification/confirm",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSessionController@confirmStart",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{booking}/sessions/{session}/completion/confirm",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSessionController@confirmCompletion",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{booking}/sessions/{session}/completion/reject",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSessionController@rejectCompletion",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{booking}/sessions/{session}/completion/extend-time",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSessionController@extendTime",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        },
+        {
+            "method": "POST",
+            "uri": "api/v1/user/cleaning/orders/{booking}/sessions/{session}/cancel",
+            "action": "Modules\\User\\Http\\Controllers\\API\\UserCleaningOrderSessionController@cancel",
+            "middleware": [
+                "api",
+                "auth:sanctum",
+                "Modules\\Cleaning\\Http\\Middleware\\AppendCleaningBookingScheduleResponse",
+                "Modules\\Cleaning\\Http\\Middleware\\RequireSessionScopedCleaningLifecycle"
+            ]
+        }
+    ]
+}

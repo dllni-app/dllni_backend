@@ -79,7 +79,7 @@ final class RestaurantV2ReorderService
             if ((int) $order->restaurant_id !== ($payload['merchantId'] ?? null)) {
                 throw new ConflictHttpException('REORDER_REVIEW_REQUIRED');
             }
-            $cart = Cart::query()->where('user_id', $userId)->where('restaurant_id', $order->restaurant_id)->lockForUpdate()->first();
+            $cart = Cart::query()->personal()->where('user_id', $userId)->where('restaurant_id', $order->restaurant_id)->lockForUpdate()->first();
             if ($cart?->id !== ($payload['cartId'] ?? null) || (int) ($cart?->revision ?? 0) !== ($payload['revision'] ?? null)) {
                 throw new ConflictHttpException('CART_CONFLICT');
             }
@@ -119,7 +119,7 @@ final class RestaurantV2ReorderService
 
     private function cart(int $userId, int $merchantId): ?Cart
     {
-        return Cart::query()->where('user_id', $userId)->where('restaurant_id', $merchantId)->first();
+        return Cart::query()->personal()->where('user_id', $userId)->where('restaurant_id', $merchantId)->first();
     }
 
     /** @param array<string,mixed> $choice */

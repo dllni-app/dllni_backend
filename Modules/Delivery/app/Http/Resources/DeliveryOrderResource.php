@@ -20,6 +20,7 @@ final class DeliveryOrderResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'customerPayment' => \App\Services\Payments\OperationalCustomerPayment::delivery($order),
             'orderNumber' => $this->order_number,
             'companyId' => $this->company_id,
             'company' => $this->whenLoaded('company', fn () => [

@@ -9,6 +9,8 @@ use App\Services\Coupons\PlatformCouponRedemptionService;
 use App\Services\MerchantOrderFinancialSnapshotService;
 use App\Support\DashboardAdminRecipients;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\DB;
+use Modules\User\Services\CommercePaymentAdmission;
 use Modules\Resturants\Enums\OrderStatus;
 use Modules\Resturants\Models\Order;
 use Modules\Resturants\Services\RestaurantInventoryConsumptionService;
@@ -20,14 +22,35 @@ final class OrderObserver
         private readonly PlatformCouponRedemptionService $platformCoupons,
     ) {}
 
+    public function creating(Order $order): void
+    {
+        app(CommercePaymentAdmission::class)->assertCreation($order);
+    }
+
+    public function updating(Order $order): void
+    {
+        app(CommercePaymentAdmission::class)->assertUpdate($order);
+    }
+
+    public function deleting(Order $order): void
+    {
+        app(CommercePaymentAdmission::class)->assertDelete($order);
+    }
+
     public function created(Order $order): void
     {
         $this->financials->initializeRestaurant($order);
 
-        $admins = DashboardAdminRecipients::all();
-
-        if ($admins->isNotEmpty()) {
-            Notification::send($admins, new NewRestaurantOrderDashboardNotification($order->fresh()));
+        $notify = static function () use ($order): void {
+            $admins = DashboardAdminRecipients::all();
+            if ($admins->isNotEmpty()) {
+                Notification::send($admins, new NewRestaurantOrderDashboardNotification($order->fresh()));
+            }
+        };
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit($notify);
+        } else {
+            $notify();
         }
     }
 

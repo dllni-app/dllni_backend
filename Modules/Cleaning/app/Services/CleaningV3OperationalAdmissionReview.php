@@ -26,6 +26,12 @@ final class CleaningV3OperationalAdmissionReview
             abort_unless($booking->contract_version === 'v3', 404);
             $visits = $booking->sessions()->orderBy('sequence')->lockForUpdate()->get();
             $issues = [];
+            if ($booking->payment_change_hold_id !== null) {
+                $issues[] = 'PAYMENT_ALREADY_PENDING';
+            }
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                $issues[] = 'CUSTOMER_CASH_COLLECTION_RETIRED';
+            }
             if ($booking->status->value !== 'pending' || data_get($booking->property_details, 'v3_admission_hold') !== true) {
                 $issues[] = 'BOOKING_NOT_PENDING_OPERATIONAL_REVIEW';
             }
@@ -71,7 +77,11 @@ final class CleaningV3OperationalAdmissionReview
                     }
                     $expectedTotal = $sequence === null ? $snapshot['totalWithAdditionalWorkerFees']
                         : $rows->first()['totalAmountSyp'];
-                    $valid = ($snapshot['paymentMethod'] ?? null) === 'cash_on_delivery'
+                    $electronic = ($snapshot['paymentMethod'] ?? null) === 'sham_cash';
+                    if ($electronic) {
+                        app(CleaningCustomerPayment::class)->assertCollected($booking);
+                    }
+                    $valid = ($electronic || ($snapshot['paymentMethod'] ?? null) === 'cash_on_delivery')
                         && ($snapshot['paymentStatus'] ?? null) === 'unpaid' && $rows->count() === $visits->count()
                         && $visits->isNotEmpty() && bccomp($expectedTotal, (string) $booking->getRawOriginal('total_price'), 2) === 0;
                     $draft = json_decode((string) $quote->v3_confirmed_draft, true);
@@ -157,7 +167,8 @@ final class CleaningV3OperationalAdmissionReview
                     || ! config('cleaning_v3_catalog.read_enabled', false)) {
                     $issues[] = 'V3_QA_PUBLICATION_NOT_READY';
                 }
-                if (collect($fundingRequests)->contains(fn ($request) => ($request['collectionMode'] ?? null) !== 'supervisor_manual')) {
+                $expectedMode = $booking->payment_checkout_id === null ? 'supervisor_manual' : 'sham_cash';
+                if (collect($fundingRequests)->contains(fn ($request) => ($request['collectionMode'] ?? null) !== $expectedMode)) {
                     $issues[] = 'V3_QA_MANUAL_CASH_POLICY_REQUIRED';
                 }
             } else {
@@ -168,7 +179,7 @@ final class CleaningV3OperationalAdmissionReview
                     $issues[] = 'SIGNED_APK_ROLLOUT_AND_VISIT_EXECUTION_QA_REQUIRED';
                 }
             }
-            if (! $isQa && ! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {
+            if ($booking->payment_checkout_id === null && ! $isQa && ! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {
                 $issues[] = 'V3_CASH_SETTLEMENT_PAUSED';
             }
             return ['bookingId' => $bookingId, 'signedPriceVerified' => $valid,

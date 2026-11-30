@@ -26,6 +26,7 @@ final class SmOrderResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'customerPayment' => \App\Services\Payments\OperationalCustomerPayment::merchant($this->resource),
             'deliveryOrderId' => $deliveryOrder?->id,
             'deliveryDriverId' => $deliveryOrder?->driver_id,
             'fulfillmentType' => $fulfillmentType,

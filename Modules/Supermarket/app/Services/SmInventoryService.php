@@ -26,6 +26,57 @@ final class SmInventoryService
 
     private const DISCOUNT_PERCENTAGE_EXPIRING_SOON = 20;
 
+    /** Deduct from the existing available stock before a bill is created.
+     * The caller persists the returned reservation in the checkout transaction.
+     *
+     * @param array<int,int> $quantities
+     * @return list<array{productId:int,quantity:int}>
+     */
+    public function holdForPayment(string $checkoutId, array $quantities): array
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new \LogicException('Payment stock hold requires a transaction.');
+        }
+        ksort($quantities, SORT_NUMERIC);
+        $holds = [];
+        foreach ($quantities as $productId => $quantity) {
+            $product = SmProduct::query()->lockForUpdate()->findOrFail($productId);
+            if ($quantity <= 0 || ! $product->is_available || ($product->stock_quantity !== null && (int) $product->stock_quantity < $quantity)) {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_STOCK_UNAVAILABLE');
+            }
+            if ($product->stock_quantity === null) {
+                continue;
+            }
+            $previous = (int) $product->stock_quantity;
+            $product->stock_quantity = $previous - $quantity;
+            $product->save();
+            $this->logInventoryChange($product, SmInventoryLogType::StockOut, -$quantity,
+                (int) $product->stock_quantity, notes: 'Payment hold '.$checkoutId);
+            $holds[] = ['productId' => (int) $productId, 'quantity' => $quantity];
+        }
+
+        return $holds;
+    }
+
+    /** Only the row-locked payment finalizer/definitive expiry owns this hold. */
+    public function releasePaymentHold(string $checkoutId, array $holds): void
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new \LogicException('Payment stock release requires a transaction.');
+        }
+        usort($holds, static fn (array $a, array $b): int => $a['productId'] <=> $b['productId']);
+        foreach ($holds as $hold) {
+            $product = SmProduct::query()->lockForUpdate()->findOrFail($hold['productId']);
+            if ($product->stock_quantity === null || (int) $hold['quantity'] <= 0) {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_STOCK_HOLD_CHANGED');
+            }
+            $product->stock_quantity = (int) $product->stock_quantity + (int) $hold['quantity'];
+            $product->save();
+            $this->logInventoryChange($product, SmInventoryLogType::Return, (int) $hold['quantity'],
+                (int) $product->stock_quantity, notes: 'Payment hold released '.$checkoutId);
+        }
+    }
+
     /**
      * Reserve in the placement transaction and audit each stock movement.
      * The product lock is shared with checkout validation and serializes
@@ -52,7 +103,12 @@ final class SmInventoryService
             reference: $order,
             notes: "Stock reserved at customer checkout for order #{$order->order_number}",
         );
-        $this->dispatchStockUpdatedEvent($product, $previous, (int) $product->stock_quantity, 'Customer checkout stock reservation');
+        $updatedStock = (int) $product->stock_quantity;
+        if (DB::transactionLevel() > 0) {
+            DB::afterCommit(fn () => $this->dispatchStockUpdatedEvent($product, $previous, $updatedStock, 'Customer checkout stock reservation'));
+        } else {
+            $this->dispatchStockUpdatedEvent($product, $previous, $updatedStock, 'Customer checkout stock reservation');
+        }
     }
 
     /**

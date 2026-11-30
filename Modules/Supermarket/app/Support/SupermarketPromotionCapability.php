@@ -20,6 +20,7 @@ final class SupermarketPromotionCapability
 
     public static function clientSupports(?Request $request = null): bool
     {
-        return ($request ?? request())->header('X-Supermarket-Promotions') === '1';
+        return ($request ?? request())->header('X-Supermarket-Promotions') === '1'
+            || app(\Modules\User\Services\CommercePaymentAdmission::class)->finalizingSection('supermarket');
     }
 }

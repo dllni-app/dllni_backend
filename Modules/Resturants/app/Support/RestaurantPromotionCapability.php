@@ -20,6 +20,7 @@ final class RestaurantPromotionCapability
 
     public static function clientSupports(?Request $request = null): bool
     {
-        return ($request ?? request())->header('X-Restaurant-Promotions') === '1';
+        return ($request ?? request())->header('X-Restaurant-Promotions') === '1'
+            || app(\Modules\User\Services\CommercePaymentAdmission::class)->finalizingSection('restaurant');
     }
 }

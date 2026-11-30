@@ -21,7 +21,10 @@ final class CleaningV3OperationalFundingService
         $verified = false;
         $reason = null;
         $cashPolicy = app(CleaningV3SupervisorCashPolicy::class);
-        if ($cashPolicy->applies($basis)) {
+        if ($booking->payment_checkout_id !== null) {
+            app(CleaningCustomerPayment::class)->assertCollected($booking);
+        }
+        if ($booking->payment_checkout_id === null && $cashPolicy->applies($basis)) {
             $payable = false;
             try {
                 $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
@@ -42,6 +45,7 @@ final class CleaningV3OperationalFundingService
         }
         return ['bookingId' => (int) $booking->id, 'visitId' => (int) $visit->id, 'quoteId' => $quote->id,
             'pricingRevision' => $revision, 'pricingDigest' => $digest, 'currency' => 'SYP',
+            ...($booking->payment_checkout_id === null ? [] : ['collectionMode' => 'sham_cash', 'customerCollectionVerified' => true]),
             ...$obligations, 'verified' => $verified, 'blocker' => $reason];
     }
 

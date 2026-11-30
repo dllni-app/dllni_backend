@@ -113,14 +113,17 @@ final class CleaningV3SupervisorAttendanceProofService
     private function authorize(): void
     {
         abort_unless(CleaningV3CashSettlementService::authorized(), 403);
-        if (! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {
-            throw new DomainException('V3_CASH_SETTLEMENT_PAUSED');
-        }
     }
 
     private function lockVisit(int $bookingId, int $visitId): CleaningBookingSession
     {
         $booking = CleaningBooking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
+        // Attendance is documentary evidence, not a physical cash operation.
+        // Electronic bookings retain the same independent verification rules
+        // when the historical cash-settlement feature is switched off.
+        if ($booking->payment_checkout_id === null && ! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {
+            throw new DomainException('V3_CASH_SETTLEMENT_PAUSED');
+        }
         $visit = $booking->sessions()->whereKey($visitId)->lockForUpdate()->firstOrFail();
         if ($booking->contract_version !== 'v3' || $visit->status !== CleaningBookingSessionStatus::Completed
             || $visit->supervision_mode !== CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR

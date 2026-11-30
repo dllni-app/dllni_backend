@@ -10,8 +10,11 @@ use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\SmOrders\SmOrderResource;
 use App\Models\RestaurantFinancialSetting;
 use BackedEnum;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Models\DeliveryFinancialAccount;
 use Modules\Delivery\Models\DeliveryFinancialTransaction;
@@ -26,6 +29,8 @@ final class PlatformFinancialOperations extends Page
 
     public string $dateRange = '30';
 
+    public string $reviewReference = '';
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
     protected static ?string $navigationLabel = 'ماليات المنصة';
@@ -33,6 +38,11 @@ final class PlatformFinancialOperations extends Page
     protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.platform-financial-operations';
+
+    public static function canReviewPaymentExceptions(): bool
+    {
+        return self::canAccess() && self::dashboardAllowed('platform_finance.update');
+    }
 
     public static function getNavigationGroup(): ?string
     {
@@ -42,6 +52,17 @@ final class PlatformFinancialOperations extends Page
     public static function canAccess(): bool
     {
         return self::dashboardAllowed('platform_finance.view');
+    }
+
+    public function reviewPaymentException(string $kind, string $id): void
+    {
+        abort_unless(self::canReviewPaymentExceptions(), 403);
+        $result = app(\App\Services\Payments\PaymentExceptionReview::class)->review($kind, $id, $this->reviewReference);
+        $this->reviewReference = '';
+        Notification::make()
+            ->title($result['resolved'] ? 'تمت مطابقة الدليل المسجل' : 'تم تسجيل المراجعة، وما زالت الحالة تحتاج إلى دليل')
+            ->body('لم يتم إصدار حوالة أو استرداد جديد، ولم يتم اعتماد دفع يدوياً.')
+            ->send();
     }
 
     public function getTitle(): string
@@ -85,6 +106,7 @@ final class PlatformFinancialOperations extends Page
         };
 
         return [
+            'customerPayments' => $this->customerPaymentCounts($from, $to),
             'rangeOptions' => ['7' => '7 أيام', '30' => '30 يوم', '90' => '90 يوم'],
             'restaurant' => [
                 'completed_orders' => (clone $restaurantCompleted)->count(),
@@ -133,6 +155,61 @@ final class PlatformFinancialOperations extends Page
                 ->latest('created_at')
                 ->limit(20)
                 ->get(),
+        ];
+    }
+
+    private function customerPaymentCounts($from, $to): ?array
+    {
+        if (! Schema::hasTable('customer_payment_checkouts') || ! Schema::hasTable('customer_payment_refunds')) {
+            return null;
+        }
+        $checkouts = DB::table('customer_payment_checkouts')->whereBetween('created_at', [$from, $to]);
+        $refunds = DB::table('customer_payment_refunds')->whereBetween('created_at', [$from, $to]);
+
+        return [
+            'completed' => (clone $checkouts)->where('state', 'completed')->whereNotNull('receipt')->count(),
+            'awaiting_payment' => (clone $checkouts)->where('state', 'awaiting_payment')->count(),
+            'paid_pending_finalization' => (clone $checkouts)->where('state', 'paid_pending_finalization')->count(),
+            'requires_reconciliation' => (clone $checkouts)->where('state', 'requires_reconciliation')->count(),
+            'refund_pending' => (clone $refunds)->where('state', '!=', 'confirmed')->count(),
+            'refund_confirmed' => (clone $refunds)->where('state', 'confirmed')->count(),
+            'reconciliation' => $this->customerReconciliation(),
+        ];
+    }
+
+    /** Lifetime reconciliation of acquired provider evidence, separate from payouts. */
+    private function customerReconciliation(): ?array
+    {
+        if (! Schema::hasTable('customer_payment_provider_transactions')) {
+            return null;
+        }
+        $evidence = DB::table('customer_payment_provider_transactions');
+        $refunds = DB::table('customer_payment_refunds');
+        $totals = [];
+        // Exact decimal aggregation by account and currency; never mix USD/SYP
+        // or infer merchant/worker settlement from matched customer money.
+        foreach ((clone $evidence)->where('state', 'matched')
+            ->select('provider_account', 'currency_id', 'tran_type_id')
+            ->selectRaw('SUM(amount) AS total_amount')
+            ->groupBy('provider_account', 'currency_id', 'tran_type_id')->get() as $row) {
+            $key = $row->provider_account.':'.$row->currency_id;
+            $totals[$key] ??= ['account' => mb_substr($row->provider_account, 0, 12),
+                'currency' => (int) $row->currency_id === 1 ? 'USD' : 'SYP',
+                'collected' => '0.00', 'refunded' => '0.00'];
+            $totals[$key][(int) $row->tran_type_id === 1 ? 'collected' : 'refunded'] = (string) $row->total_amount;
+        }
+
+        return [
+            'totals' => array_values($totals),
+            'unmatched' => (clone $evidence)->whereIn('state', ['pending', 'unmatched'])->count(),
+            'conflicts' => (clone $evidence)->where('state', 'conflict')->count(),
+            'submitted' => (clone $refunds)->where('state', 'submitted')->count(),
+            'refund_review' => (clone $refunds)->whereIn('state', ['unknown', 'review_required'])->count(),
+            'last_observation' => (clone $evidence)->max('created_at'),
+            'cases' => (clone $evidence)->where('state', '!=', 'matched')->latest('updated_at')->limit(20)
+                ->get(['id', 'bill_no', 'tran_id', 'amount', 'currency_id', 'state', 'exception_code']),
+            'refund_cases' => (clone $refunds)->whereIn('state', ['unknown', 'review_required', 'submitted'])
+                ->latest('updated_at')->limit(20)->get(['id', 'checkout_id', 'amount', 'currency_id', 'state', 'exception_code']),
         ];
     }
 }

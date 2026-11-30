@@ -11,6 +11,75 @@
         </div>
     </x-filament::section>
 
+    <x-filament::section heading="مدفوعات العملاء" description="حالات العمليات المسجلة خلال الفترة، بما فيها العمليات دون مبلغ مستحق. لا تمثل هذه الأعداد تسوية مستحقات مقدمي الخدمة.">
+        @if ($customerPayments === null)
+            <p class="text-sm">بيانات الدفع الإلكتروني غير متاحة قبل استكمال ترحيل قاعدة البيانات.</p>
+        @else
+            <x-filament-hub.kpi-grid columns="md:grid-cols-3 xl:grid-cols-6">
+                <x-filament-hub.kpi-stat label="عمليات مكتملة بإيصال" :value="$customerPayments['completed']" format-value-as-integer />
+                <x-filament-hub.kpi-stat label="بانتظار الدفع" :value="$customerPayments['awaiting_payment']" format-value-as-integer />
+                <x-filament-hub.kpi-stat label="مدفوعة بانتظار إنشاء الطلب" :value="$customerPayments['paid_pending_finalization']" format-value-as-integer />
+                <x-filament-hub.kpi-stat label="تحتاج مطابقة" :value="$customerPayments['requires_reconciliation']" format-value-as-integer />
+                <x-filament-hub.kpi-stat label="استرداد غير مؤكد" :value="$customerPayments['refund_pending']" format-value-as-integer />
+                <x-filament-hub.kpi-stat label="استرداد مؤكد" :value="$customerPayments['refund_confirmed']" format-value-as-integer />
+            </x-filament-hub.kpi-grid>
+            @if ($customerPayments['reconciliation'] !== null)
+                @php($reconciliation = $customerPayments['reconciliation'])
+                <div class="mt-6 space-y-4">
+                    <h3 class="text-base font-semibold">مطابقة معاملات شام كاش</h3>
+                    <p class="text-sm">المبالغ المطابقة منذ بدء استيراد المعاملات، مفصولة بحسب الحساب والعملة. لا تمثل الرصيد المتاح أو مستحقات مقدمي الخدمة.</p>
+                    <x-filament-hub.kpi-grid columns="md:grid-cols-2 xl:grid-cols-4">
+                        <x-filament-hub.kpi-stat label="معاملات غير مطابقة" :value="$reconciliation['unmatched']" format-value-as-integer />
+                        <x-filament-hub.kpi-stat label="تعارضات المعاملات" :value="$reconciliation['conflicts']" format-value-as-integer />
+                        <x-filament-hub.kpi-stat label="استرداد بانتظار المطابقة" :value="$reconciliation['submitted']" format-value-as-integer />
+                        <x-filament-hub.kpi-stat label="استرداد يحتاج مراجعة" :value="$reconciliation['refund_review']" format-value-as-integer />
+                    </x-filament-hub.kpi-grid>
+                    <p class="text-xs">آخر معاملة مستوردة: {{ $reconciliation['last_observation'] ?? 'لا توجد بيانات مستوردة' }}</p>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-start">
+                            <thead><tr><th class="p-2">مرجع الحساب</th><th class="p-2">العملة</th><th class="p-2">تحصيل مطابق</th><th class="p-2">استرداد مطابق</th></tr></thead>
+                            <tbody>
+                            @forelse ($reconciliation['totals'] as $total)
+                                <tr class="border-t"><td class="p-2">{{ $total['account'] }}</td><td class="p-2">{{ $total['currency'] }}</td><td class="p-2">{{ $total['collected'] }}</td><td class="p-2">{{ $total['refunded'] }}</td></tr>
+                            @empty
+                                <tr><td class="p-2" colspan="4">لا توجد معاملات مطابقة بعد.</td></tr>
+                            @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (\App\Filament\Pages\PlatformFinancialOperations::canReviewPaymentExceptions())
+                        <div class="space-y-2">
+                            <label for="payment-review-reference" class="text-sm font-medium">مرجع المراجعة المالية</label>
+                            <x-filament::input.wrapper>
+                                <x-filament::input id="payment-review-reference" wire:model="reviewReference" maxlength="120" placeholder="مرجع الحالة أو طلب الدعم" />
+                            </x-filament::input.wrapper>
+                            @error('reviewReference') <p class="text-sm text-danger-600">{{ $message }}</p> @enderror
+                            <p class="text-xs">إعادة فحص الدليل المسجل فقط. الحالات غير المطابقة تبقى مفتوحة، ولا يتم إرسال أو اعتماد مبالغ يدوياً.</p>
+                        </div>
+                    @endif
+                    <h4 class="text-sm font-semibold">أحدث حالات المعاملات غير المطابقة</h4>
+                    @forelse ($reconciliation['cases'] as $case)
+                        <div class="border-t py-2 text-sm" dir="ltr">{{ $case->bill_no }} / {{ $case->tran_id }} — {{ $case->amount }} {{ $case->currency_id === 1 ? 'USD' : 'SYP' }} — {{ $case->exception_code ?? $case->state }}</div>
+                        @if (\App\Filament\Pages\PlatformFinancialOperations::canReviewPaymentExceptions())
+                            <x-filament::button size="sm" color="gray" wire:click="reviewPaymentException('transaction', '{{ $case->id }}')" wire:loading.attr="disabled">مراجعة الدليل</x-filament::button>
+                        @endif
+                    @empty
+                        <p class="text-sm">لا توجد حالات غير مطابقة مسجلة.</p>
+                    @endforelse
+                    <h4 class="text-sm font-semibold">أحدث حالات الاسترداد غير المؤكدة</h4>
+                    @forelse ($reconciliation['refund_cases'] as $case)
+                        <div class="border-t py-2 text-sm" dir="ltr">{{ $case->id }} — {{ $case->amount }} {{ $case->currency_id === 1 ? 'USD' : 'SYP' }} — {{ $case->exception_code ?? $case->state }}</div>
+                        @if (\App\Filament\Pages\PlatformFinancialOperations::canReviewPaymentExceptions())
+                            <x-filament::button size="sm" color="gray" wire:click="reviewPaymentException('refund', '{{ $case->id }}')" wire:loading.attr="disabled">مراجعة الاسترداد</x-filament::button>
+                        @endif
+                    @empty
+                        <p class="text-sm">لا توجد حالات استرداد مرسلة أو قيد المراجعة.</p>
+                    @endforelse
+                </div>
+            @endif
+        @endif
+    </x-filament::section>
+
     <x-filament::section heading="المطاعم" description="القيم من settlement snapshot المحفوظة على الطلبات الجديدة؛ كوبون المنصة لا يخفض مستحق المطعم إلا بمقدار التمويل المنسوب للمطعم صراحةً.">
         <x-filament-hub.kpi-grid columns="md:grid-cols-3 xl:grid-cols-5">
             <x-filament-hub.kpi-stat label="طلبات مكتملة" :value="$restaurant['completed_orders']" format-value-as-integer />

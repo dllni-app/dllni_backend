@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Support\Facades\Bus;
+use Modules\Resturants\Jobs\SyncRestaurantMealIndex;
 use Laravel\Sanctum\Sanctum;
 use Modules\Resturants\Enums\DiscountType;
 use Modules\Resturants\Models\Cart;
@@ -11,6 +13,10 @@ use Modules\Resturants\Models\ModifierGroup;
 use Modules\Resturants\Models\Product;
 use Modules\Resturants\Models\PromoCode;
 use Modules\Resturants\Models\Restaurant;
+
+beforeEach(function (): void {
+    Bus::fake([SyncRestaurantMealIndex::class]);
+});
 
 it('creates a single order from cart and clears the cart', function (): void {
     // Arrange

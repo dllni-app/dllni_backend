@@ -154,6 +154,9 @@ final class CleaningV3SupervisorCashAccountingService
                 ->orderByDesc('id')->limit(100)->get();
             $pending = [];
             foreach ($visits as $visit) {
+                if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                    break;
+                }
                 if (data_get($visit->pricing_snapshot, 'settlementBasis.commissionAdded') !== true) {
                     continue;
                 }
@@ -181,7 +184,7 @@ final class CleaningV3SupervisorCashAccountingService
                     // not an actionable report from a guessed collector.
                 }
             }
-            return ['currency' => 'SYP', ...$totals, 'unreportedVisits' => $pending,
+            return ['currency' => 'SYP', 'cashCollectionRetired' => \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired(), ...$totals, 'unreportedVisits' => $pending,
                 'reports' => $rows->take(100)->map(fn ($row) => ['visitId' => (int) $row->visit_id,
                     'bookingId' => (int) $row->booking_id, 'bookingNumber' => (string) $row->booking_number,
                     'scheduledDate' => $row->scheduled_date === null ? null : substr((string) $row->scheduled_date, 0, 10),
@@ -227,6 +230,7 @@ final class CleaningV3SupervisorCashAccountingService
     private function lockedCalculation(int $bookingId, int $visitId): array
     {
         $booking = CleaningBooking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
+        CleaningCustomerPayment::assertNotCash($booking);
         $visit = $booking->sessions()->whereKey($visitId)->lockForUpdate()->firstOrFail();
         $visit->setRelation('booking', $booking);
         [$quote, $calc, $digest] = app(CleaningV3CashSettlementService::class)->manualTeamCalculation($booking, $visit);
@@ -243,6 +247,9 @@ final class CleaningV3SupervisorCashAccountingService
 
     private function enabled(): void
     {
+        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+            throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
+        }
         if (! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {
             throw new DomainException('V3_CASH_SETTLEMENT_PAUSED');
         }

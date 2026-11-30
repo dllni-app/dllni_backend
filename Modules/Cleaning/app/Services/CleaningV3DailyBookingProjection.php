@@ -196,6 +196,7 @@ final class CleaningV3DailyBookingProjection
     public function canCancelHeld(CleaningBooking $booking, CleaningBookingSession $visit): bool
     {
         return $booking->status->value === 'pending'
+            && $booking->payment_change_hold_id === null
             && data_get($booking->property_details, 'v3_admission_hold') === true
             && $visit->status->value === 'scheduled'
             && ! $visit->workerAssignments()->exists()

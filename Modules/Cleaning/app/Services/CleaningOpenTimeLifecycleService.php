@@ -95,6 +95,7 @@ final class CleaningOpenTimeLifecycleService
 
         return DB::transaction(function () use ($booking, $customer, $minutes, $idempotencyKey): CleaningOpenTimeExtension {
             $locked = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($locked);
             $this->assertRunning($locked);
             $minutes = max(1, $minutes);
             $options = array_map('intval', (array) ($locked->open_time_extension_options ?? [15, 30, 60]));
@@ -160,6 +161,7 @@ final class CleaningOpenTimeLifecycleService
 
         return DB::transaction(function () use ($booking, $session, $customer, $minutes, $idempotencyKey): CleaningOpenTimeExtension {
             $lockedBooking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($lockedBooking);
             $lockedSession = CleaningBookingSession::query()
                 ->whereKey($session->id)
                 ->where('cleaning_booking_id', $lockedBooking->id)
@@ -261,6 +263,7 @@ final class CleaningOpenTimeLifecycleService
             $this->assertRunning($booking);
             $decision = $decision === 'accepted' ? 'accepted' : 'rejected';
             if ($decision === 'accepted') {
+                \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
                 $newMinutes = (int) ($booking->open_time_expected_max_minutes ?? 480) + (int) $lockedExtension->requested_minutes;
                 if ($newMinutes > (int) ($booking->open_time_hard_max_minutes ?? 480)) {
                     throw ValidationException::withMessages(['decision' => ['The hard maximum duration has been reached.']]);
@@ -322,6 +325,7 @@ final class CleaningOpenTimeLifecycleService
             $decision = $decision === 'accepted' ? 'accepted' : 'rejected';
             $conflicts = [];
             if ($decision === 'accepted') {
+                \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
                 $snapshot = is_array($session->pricing_snapshot) ? $session->pricing_snapshot : [];
                 $expectedMinutes = max(15, (int) ($session->open_time_expected_max_minutes ?? $snapshot['expectedMaxMinutes'] ?? 480));
                 $hardMaxMinutes = max($expectedMinutes, (int) ($session->open_time_hard_max_minutes ?? $snapshot['hardMaxMinutes'] ?? 480));

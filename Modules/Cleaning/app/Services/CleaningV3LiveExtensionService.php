@@ -28,6 +28,9 @@ final class CleaningV3LiveExtensionService
         return DB::transaction(function () use ($bookingId, $visitId, $actor, $minutes, $priceRevision, $clockRevision, $command) {
             [$booking, $visit] = $this->lock($bookingId, $visitId);
             abort_unless(app(CleaningV3WorkClockAccessPolicy::class)->isCustomer($actor, $booking), 404);
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
+            }
             if (! preg_match('/^[a-zA-Z0-9_.:-]{1,96}$/D', $command)) {
                 throw new DomainException('V3_EXTENSION_COMMAND_INVALID');
             }
@@ -39,13 +42,19 @@ final class CleaningV3LiveExtensionService
                 }
                 return $this->present($prior);
             }
+            if ($booking->payment_change_hold_id !== null) {
+                throw new DomainException('PAYMENT_ALREADY_PENDING');
+            }
             $this->assertPaused($booking, $visit, $priceRevision, $clockRevision);
             [$quote, $snapshot, $row, $basis, $revision] = $this->effectivePrice($booking, $visit);
             app(CleaningV3ConfirmedVisitPrice::class)->assertPersisted($visit, $row, $basis, $revision);
             $digest = app(CleaningV3LiveExtensionPricing::class)->digest($quote->id, $bookingId, $visitId, $revision, $row, $basis);
             $obligations = app(CleaningV3ConfirmedVisitPrice::class)->obligations($snapshot, $row, $basis);
             $cashPolicy = app(CleaningV3SupervisorCashPolicy::class);
-            if ($cashPolicy->applies($basis)) {
+            if ($booking->payment_checkout_id !== null) {
+                app(CleaningCustomerPayment::class)->assertCollected($booking);
+            }
+            if ($booking->payment_checkout_id === null && $cashPolicy->applies($basis)) {
                 $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
             } else {
                 app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision, $digest, $obligations);
@@ -131,9 +140,13 @@ final class CleaningV3LiveExtensionService
                 'plannedMinutes' => $minutes, 'maxAdditionalMinutes' => $maxAdditionalMinutes,
                 'visitLimitMinutes' => CleaningV3LiveExtensionPricing::MAX_VISIT_MINUTES,
                 'extensionStepMinutes' => CleaningV3LiveExtensionPricing::EXTENSION_STEP_MINUTES,
-                'canQuote' => $customer && $paused && ! $pending && $maxAdditionalMinutes > 0,
+                'canQuote' => $customer && $paused && ! $pending && $booking->payment_change_hold_id === null && $maxAdditionalMinutes > 0,
                 'canConfirm' => $customer && $paused && ($offer['status'] ?? null) === 'offered',
                 'canDecide' => $crew && $paused && ($offer['status'] ?? null) === 'customer_confirmed',
+                'canPay' => $customer && $paused && $booking->payment_checkout_id !== null
+                    && $booking->payment_change_hold_id === null && ($offer['status'] ?? null) === 'crew_approved'
+                    && ($row?->payment_checkout_id) === null && config('shamcash.checkout_enabled') === true
+                    && config('shamcash.cleaning_required') === true,
                 'offer' => $offer];
         }, 3);
     }
@@ -185,7 +198,7 @@ final class CleaningV3LiveExtensionService
                 'decision_mac' => $this->mac('crew', [$row->customer_confirmation_mac, (int) $actor->id, $status, $at]),
                 'updated_at' => now(),
             ]);
-            if ($status === 'crew_approved' && ($p['price']['basis']['commissionAdded'] ?? false) === true) {
+            if ($status === 'crew_approved' && $booking->payment_checkout_id === null && ($p['price']['basis']['commissionAdded'] ?? false) === true) {
                 return $this->applyApproved($bookingId, $visitId, $id, null);
             }
             return $this->present($this->find($visitId, $id));
@@ -203,6 +216,9 @@ final class CleaningV3LiveExtensionService
             $this->assertCurrent($row, $p, $booking, $visit, 'crew_approved');
             $this->assertCustomerConsent($row);
             $this->assertCrewConsent($row, 'crew_approved');
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
+            }
             [$original, $snapshot, $currentRow, $currentBasis, $revision] = $this->effectivePrice($booking, $visit);
             app(CleaningV3ConfirmedVisitPrice::class)->assertPersisted($visit, $currentRow, $currentBasis, $revision);
             $pricing = app(CleaningV3LiveExtensionPricing::class);
@@ -228,6 +244,152 @@ final class CleaningV3LiveExtensionService
         return $this->applyApproved($bookingId, $visitId, $id, $proof);
     }
 
+    /** Existing signed crew-approved offer is the reviewed delta quote. */
+    public function prepareElectronicPayment(int $userId, string $id, string $checkoutId): array
+    {
+        [$booking, $visit, $row, $p] = $this->electronicOffer($userId, $id);
+        if ($booking->payment_change_hold_id !== null || $row->payment_checkout_id !== null) {
+            throw new DomainException('PAYMENT_ALREADY_PENDING');
+        }
+        $this->assertElectronicOfferCurrent($booking, $visit, $row, $p);
+        $amount = \App\Services\Payments\ShamCashAmount::normalize($p['price']['additionalAmountSyp']);
+        $booking->forceFill(['payment_change_hold_id' => $checkoutId])->saveQuietly();
+        DB::table(self::TABLE)->where('id', $id)->update(['payment_checkout_id' => $checkoutId, 'updated_at' => now()]);
+        return ['subject' => 'booking:'.$booking->id, 'purpose' => 'delta',
+            'fingerprint' => $row->signature, 'amount' => $amount, 'currencyId' => 2,
+            'reservation' => ['extensionId' => $id, 'bookingId' => (int) $booking->id,
+                'visitId' => (int) $visit->id, 'decisionMac' => $row->decision_mac]];
+    }
+
+    /** Verified collection only; duration and funding still require applyApproved. */
+    public function finalizeElectronicPayment(object $checkout): array
+    {
+        app(CleaningPaymentDomain::class)->assertFinalizing($checkout);
+        [$booking, $visit, $row, $p] = $this->electronicOffer((int) $checkout->user_id, $checkout->quote_id);
+        $this->assertPaymentHold($checkout, $booking, $visit, $row, $p);
+        $this->assertElectronicOfferCurrent($booking, $visit, $row, $p);
+        return [
+            'receipt' => ['bookingId' => (int) $booking->id, 'visitId' => (int) $visit->id,
+                'extensionId' => $row->id, 'paymentCheckoutId' => $checkout->id,
+                'paymentStatus' => 'paid', 'extensionStatus' => 'awaiting_funding',
+                'additionalAmountSyp' => $p['price']['additionalAmountSyp'], 'priceRevision' => (int) $visit->price_revision],
+            'allocations' => [['type' => 'cleaning_extension', 'id' => $row->id, 'bookingId' => (int) $booking->id,
+                'amount' => $p['price']['additionalAmountSyp']]],
+        ];
+    }
+
+    public function releaseElectronicPayment(object $checkout): void
+    {
+        [$booking, $visit, $row, $p] = $this->electronicOffer((int) $checkout->user_id, $checkout->quote_id);
+        $this->assertPaymentHold($checkout, $booking, $visit, $row, $p);
+        if ($row->applied_revision !== null || $row->status === 'applied') {
+            throw new DomainException('PAYMENT_CLEANING_EXTENSION_ALREADY_APPLIED');
+        }
+        DB::table(self::TABLE)->where('id', $row->id)->update(['status' => 'superseded', 'updated_at' => now()]);
+        $booking->forceFill(['payment_change_hold_id' => null])->saveQuietly();
+    }
+
+    /** A completed, expired and still unapplied delta has no delivered extension. */
+    public function compensateExpiredElectronicOffer(string $checkoutId): bool
+    {
+        return DB::transaction(function () use ($checkoutId): bool {
+            $checkout = DB::table('customer_payment_checkouts')->where('id', $checkoutId)->lockForUpdate()->first();
+            if ($checkout === null || $checkout->section !== 'cleaning' || $checkout->purpose !== 'delta'
+                || $checkout->state !== 'completed' || $checkout->receipt === null) {
+                return false;
+            }
+            [$booking, $visit, $row, $p] = $this->electronicOffer((int) $checkout->user_id, $checkout->quote_id);
+            if ($row->status !== 'crew_approved' || $row->applied_revision !== null
+                || CarbonImmutable::parse($row->expires_at, 'UTC')->isFuture()) {
+                return false;
+            }
+            $this->assertPaymentHold($checkout, $booking, $visit, $row, $p);
+            $allocation = $this->assertElectronicDeltaCollected($booking, $row, $p);
+            $amount = \App\Services\Payments\ShamCashAmount::normalize((string) $allocation->amount);
+            if ($amount !== '0.00') {
+                app(\App\Services\Payments\PaymentRefundService::class)->reserve($checkoutId, $allocation->id, $amount,
+                    'extension-expired-'.$checkoutId, 'cleaning_extension_unfulfilled');
+            }
+            CleaningCustomerPayment::beginWritePhase($checkoutId, 'releasing');
+            try {
+                DB::table(self::TABLE)->where('id', $row->id)->update([
+                    'status' => $amount === '0.00' ? 'superseded' : 'payment_refund_pending', 'updated_at' => now(),
+                ]);
+                // Old execution remains valid at its previous cap; unresolved
+                // refunds are still visible on the immutable delta checkout.
+                $booking->forceFill(['payment_change_hold_id' => null])->saveQuietly();
+            } finally {
+                CleaningCustomerPayment::endWritePhase($checkoutId);
+            }
+            return true;
+        }, 3);
+    }
+
+    private function electronicOffer(int $userId, string $id): array
+    {
+        $candidate = DB::table(self::TABLE)->where('id', $id)->where('customer_id', $userId)->first();
+        if ($candidate === null || DB::transactionLevel() === 0) {
+            throw new DomainException('PAYMENT_CLEANING_EXTENSION_NOT_FOUND');
+        }
+        $visit = CleaningBookingSession::query()->findOrFail($candidate->cleaning_booking_session_id);
+        [$booking, $visit] = $this->lock((int) $visit->cleaning_booking_id, (int) $visit->id);
+        $row = $this->find((int) $visit->id, $id);
+        $p = $this->payload($row);
+        if ($booking->payment_checkout_id === null || (int) $booking->customer_id !== $userId || $p['bookingId'] !== (int) $booking->id) {
+            throw new DomainException('PAYMENT_CLEANING_EXTENSION_NOT_FOUND');
+        }
+        return [$booking, $visit, $row, $p];
+    }
+
+    private function assertElectronicOfferCurrent(CleaningBooking $booking, CleaningBookingSession $visit, object $row, array $p): void
+    {
+        $this->assertCurrent($row, $p, $booking, $visit, 'crew_approved');
+        $this->assertCustomerConsent($row);
+        $this->assertCrewConsent($row, 'crew_approved');
+        app(CleaningCustomerPayment::class)->assertCollected($booking);
+        $decider = User::query()->whereKey($row->decided_by)->first();
+        if (! app(CleaningV3WorkClockAccessPolicy::class)->canDecide($decider, $booking, $visit)) {
+            throw new DomainException('V3_EXTENSION_CREW_CHANGED');
+        }
+        [$quote, $snapshot, $currentRow, $basis, $revision] = $this->effectivePrice($booking, $visit);
+        app(CleaningV3ConfirmedVisitPrice::class)->assertPersisted($visit, $currentRow, $basis, $revision);
+        $pricing = app(CleaningV3LiveExtensionPricing::class);
+        if ($quote->id !== $p['originalQuoteId'] || $pricing->revise($snapshot, $visit->occurrence_key, $p['price']['additionalMinutes']) != $p['price']) {
+            throw new DomainException('V3_EXTENSION_PRICE_CHANGED');
+        }
+        app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision,
+            $pricing->digest($quote->id, (int) $booking->id, (int) $visit->id, $revision, $currentRow, $basis),
+            app(CleaningV3ConfirmedVisitPrice::class)->obligations($snapshot, $currentRow, $basis));
+        $this->assertWindow($visit, $p['price']['newMinutes'], app(CleaningV3WorkClockProjectionService::class)->project($visit)['activeSeconds']);
+    }
+
+    private function assertPaymentHold(object $checkout, CleaningBooking $booking, CleaningBookingSession $visit, object $row, array $p): void
+    {
+        $hold = json_decode((string) $checkout->reservation_reference, true, flags: JSON_THROW_ON_ERROR);
+        if ($checkout->purpose !== 'delta' || $row->payment_checkout_id !== $checkout->id
+            || $booking->payment_change_hold_id !== $checkout->id || $checkout->quote_id !== $row->id
+            || $checkout->quote_fingerprint !== $row->signature || $hold['decisionMac'] !== $row->decision_mac
+            || (int) $hold['bookingId'] !== (int) $booking->id || (int) $hold['visitId'] !== (int) $visit->id
+            || \App\Services\Payments\ShamCashAmount::normalize((string) $checkout->amount) !== $p['price']['additionalAmountSyp']) {
+            throw new DomainException('PAYMENT_CLEANING_EXTENSION_HOLD_MISSING');
+        }
+    }
+
+    private function assertElectronicDeltaCollected(CleaningBooking $booking, object $row, array $p): object
+    {
+        $checkout = DB::table('customer_payment_checkouts')->where('id', $row->payment_checkout_id)->first();
+        $allocation = DB::table('customer_payment_allocations')->where('checkout_id', $row->payment_checkout_id)
+            ->where('target_type', 'cleaning_extension')->where('target_id', $row->id)->first();
+        if ($allocation === null || $checkout === null || $checkout->purpose !== 'delta'
+            || $checkout->quote_id !== $row->id || $checkout->quote_fingerprint !== $row->signature
+            || \App\Services\Payments\ShamCashAmount::normalize((string) $allocation->amount) !== $p['price']['additionalAmountSyp']
+            || DB::table('customer_payment_refunds')->where('allocation_id', $allocation->id)->exists()) {
+            throw new DomainException('PAYMENT_CLEANING_EXTENSION_PAYMENT_REQUIRED');
+        }
+        app(CleaningCustomerPayment::class)->assertCheckoutEvidence($checkout, $booking, $allocation);
+        return $allocation;
+    }
+
     private function applyApproved(int $bookingId, int $visitId, string $id, ?array $proof): array
     {
         return DB::transaction(function () use ($bookingId, $visitId, $id, $proof) {
@@ -241,6 +403,13 @@ final class CleaningV3LiveExtensionService
             $this->assertCurrent($row, $p, $booking, $visit, 'crew_approved');
             $this->assertCustomerConsent($row);
             $this->assertCrewConsent($row, 'crew_approved');
+            if ($booking->payment_checkout_id !== null) {
+                app(CleaningCustomerPayment::class)->assertCollected($booking);
+                if ($booking->payment_change_hold_id === null || $booking->payment_change_hold_id !== $row->payment_checkout_id) {
+                    throw new DomainException('PAYMENT_CLEANING_EXTENSION_PAYMENT_REQUIRED');
+                }
+                $this->assertElectronicDeltaCollected($booking, $row, $p);
+            }
             $decider = User::query()->whereKey($row->decided_by)->first();
             abort_unless(app(CleaningV3WorkClockAccessPolicy::class)->canDecide($decider, $booking, $visit), 409, 'V3_EXTENSION_CREW_CHANGED');
             [$original, $snapshot, $currentRow, $currentBasis, $revision] = $this->effectivePrice($booking, $visit);
@@ -259,7 +428,7 @@ final class CleaningV3LiveExtensionService
             $obligations = array_intersect_key($price, array_flip(['workerObligationSyp', 'supervisorObligationSyp', 'requiredFundingSyp']));
             $cashPolicy = app(CleaningV3SupervisorCashPolicy::class);
             $allocationId = null;
-            if ($cashPolicy->applies($currentBasis)) {
+            if ($booking->payment_checkout_id === null && $cashPolicy->applies($currentBasis)) {
                 $cashPolicy->assertPayable($booking, $visit, $currentRow, $currentBasis, $oldObligations);
                 $cashPolicy->assertPayable($booking, $visit, $price['row'], $price['basis'], $obligations);
                 if ($proof !== null) {
@@ -279,6 +448,10 @@ final class CleaningV3LiveExtensionService
             if (bccomp($parentTotal, '99999999.99', 2) > 0 || bccomp($price['newTotalSyp'], '99999999.99', 2) > 0) {
                 throw new DomainException('V3_EXTENSION_AMOUNT_LIMIT');
             }
+            if ($booking->payment_checkout_id !== null) {
+                CleaningCustomerPayment::beginWritePhase($row->payment_checkout_id, 'extending');
+            }
+            try {
             $visit->forceFill([
                 'duration_hours' => $price['newMinutes'] / 60,
                 'base_price' => $price['row']['baseAmountSyp'], 'total_price' => $price['newTotalSyp'],
@@ -291,6 +464,7 @@ final class CleaningV3LiveExtensionService
                 'total_price' => $parentTotal,
                 'total_hours' => (float) $booking->total_hours + $price['additionalMinutes'] / 60,
                 'estimated_hours' => (float) $booking->estimated_hours + $price['additionalMinutes'] / 60,
+                ...($booking->payment_checkout_id === null ? [] : ['payment_change_hold_id' => null]),
                 ...($booking->subtotal_before_discount === null ? [] : [
                     'subtotal_before_discount' => bcadd((string) $booking->getRawOriginal('subtotal_before_discount'), $price['additionalAmountSyp'], 2),
                 ]),
@@ -300,6 +474,11 @@ final class CleaningV3LiveExtensionService
                 'applied_allocation_id' => $allocationId,
                 'applied_mac' => $this->mac($allocationId === null ? 'applied-cash' : 'applied', [$row->decision_mac, $allocationId, $at, $revision + 1]), 'updated_at' => now(),
             ]);
+            } finally {
+                if ($booking->payment_checkout_id !== null) {
+                    CleaningCustomerPayment::endWritePhase($row->payment_checkout_id);
+                }
+            }
             return $this->present($this->find($visitId, $id));
         }, 3);
     }
@@ -313,6 +492,9 @@ final class CleaningV3LiveExtensionService
         foreach ($history as $extension) {
             $p = $this->payload($extension);
             $this->assertApplied($extension);
+            if ($booking->payment_checkout_id !== null) {
+                $this->assertElectronicDeltaCollected($booking, $extension, $p);
+            }
             if ($p['originalQuoteId'] !== $quote->id || $p['bookingId'] !== (int) $booking->id || $p['visitId'] !== (int) $visit->id
                 || $p['customerId'] !== (int) $booking->customer_id || $p['previousRevision'] !== $revision || $p['nextRevision'] !== $revision + 1) {
                 throw new DomainException('V3_EXTENSION_HISTORY_MISMATCH');
@@ -456,6 +638,7 @@ final class CleaningV3LiveExtensionService
             $status = 'expired';
         }
         return ['extensionId' => $row->id, 'status' => $status, 'signature' => $row->signature,
+            'paymentCheckoutId' => $row->payment_checkout_id,
             'previousRevision' => $p['previousRevision'], 'nextRevision' => $p['nextRevision'], 'clockRevision' => $p['clockRevision'],
             'expiresAt' => CarbonImmutable::parse($p['expiresAt'], 'UTC')->toIso8601String(),
             ...array_intersect_key($p['price'], array_flip(['oldMinutes', 'newMinutes', 'additionalMinutes', 'oldTotalSyp',

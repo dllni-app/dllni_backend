@@ -69,7 +69,9 @@ final class CleaningV3AcceptedQuoteResolver
         $at = is_string($accepted) ? CarbonImmutable::parse($accepted)->utc() : CarbonImmutable::instance($booking->created_at)->utc();
         $snapshot = app(CleaningV3SignedQuoteEnvelope::class)->verify($envelope, (int) $booking->customer_id,
             $catalog->version_key, $catalog->published_digest, $at);
-        if (($snapshot['paymentMethod'] ?? null) !== 'cash_on_delivery' || ($snapshot['paymentStatus'] ?? null) !== 'unpaid') {
+        if (! in_array($snapshot['paymentMethod'] ?? null, ['cash_on_delivery', 'sham_cash'], true)
+            || ($snapshot['paymentStatus'] ?? null) !== 'unpaid'
+            || (($snapshot['paymentMethod'] === 'sham_cash') !== ($booking->payment_checkout_id !== null))) {
             throw new DomainException($error);
         }
 

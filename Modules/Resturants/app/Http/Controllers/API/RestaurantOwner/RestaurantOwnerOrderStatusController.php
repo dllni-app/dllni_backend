@@ -55,6 +55,9 @@ final class RestaurantOwnerOrderStatusController
                 assignedStaffId: null,
                 kitchenNotes: null,
             );
+        } elseif ($nextStatus === OrderStatus::Cancelled->value) {
+            $order = $orders->cancelByMerchant($order, $validated['reason'] ?? 'owner_cancelled',
+                $validated['customerMessage'] ?? 'Cancelled by restaurant owner');
         } else {
             $update = ['status' => $nextStatus];
             $now = now();

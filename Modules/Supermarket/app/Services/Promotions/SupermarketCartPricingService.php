@@ -72,7 +72,7 @@ final class SupermarketCartPricingService
                 (int) round((float) $product->price * 100), (int) round($product->effectivePrice() * 100),
                 array_sum(array_column($modifierPrices, 1)), $item->reward_offer_id === null ? null : (int) $item->reward_offer_id,
                 $available && (bool) $cart->store?->is_active && ! $cart->store?->is_temporarily_closed && ($cart->store?->suspension_until === null || $cart->store->suspension_until <= $at),
-                hash('sha256', json_encode([$modifierIds, $modifierPrices, $item->note, $item->substitute_product_id, $product->stock_quantity], JSON_THROW_ON_ERROR)));
+                hash('sha256', json_encode([$modifierIds, $modifierPrices, $item->note, $item->substitute_product_id], JSON_THROW_ON_ERROR)));
         }
         $rules = [];
         if (Capability::enabled()) {

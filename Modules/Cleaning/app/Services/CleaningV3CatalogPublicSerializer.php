@@ -37,9 +37,16 @@ final class CleaningV3CatalogPublicSerializer
                 'readOnlyPreview' => true,
                 'quoteEnabled' => false,
                 'cashQuoteEnabled' => $version->status === CleaningV3CatalogVersion::PUBLISHED
+                    && config('shamcash.cleaning_required') !== true
                     && config('cleaning_v3_catalog.admin_publication_enabled', false)
                     && config('cleaning_v3_catalog.read_enabled', false)
                     && config('cleaning_v3_catalog.cash_quote_enabled', false)
+                    && config('cleaning_v3_catalog.new_quote_archive_enabled', false),
+                'shamCashQuoteEnabled' => $version->status === CleaningV3CatalogVersion::PUBLISHED
+                    && config('shamcash.cleaning_required') === true
+                    && config('shamcash.checkout_enabled') === true
+                    && config('cleaning_v3_catalog.admin_publication_enabled', false)
+                    && config('cleaning_v3_catalog.read_enabled', false)
                     && config('cleaning_v3_catalog.new_quote_archive_enabled', false),
                 'createEnabled' => false,
                 'serverSupportedComponents' => self::SUPPORTED_COMPONENT_IDS,

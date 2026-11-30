@@ -36,6 +36,7 @@ final class CleaningBookingPriceAdjustmentService
                 ->firstOrFail();
 
             $this->ensureWorkerCanRequest($booking, $worker);
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
             $this->ensureBookingCanReceiveRequest($booking);
             $this->ensureNoPendingRequest($booking);
 
@@ -105,6 +106,7 @@ final class CleaningBookingPriceAdjustmentService
                 ]);
             }
 
+            \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking);
             $currentTotal = (float) ($booking->total_price ?? 0);
             $newTotal = (float) $adminFinalTotalPrice;
             $delta = $newTotal - $currentTotal;

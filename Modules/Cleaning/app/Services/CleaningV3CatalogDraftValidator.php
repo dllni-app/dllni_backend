@@ -25,6 +25,7 @@ final class CleaningV3CatalogDraftValidator
         'material' => CleaningMaterialType::class,
         'equipment' => CleaningSpecialServiceEquipment::class,
         'event_type' => CleaningEventType::class,
+        'hourly_worker' => \Modules\Cleaning\Models\CleaningBillingPolicy::class,
     ];
 
     public function assertActiveSource(string $type, int $id): void
@@ -32,6 +33,7 @@ final class CleaningV3CatalogDraftValidator
         $model = self::SOURCES[$type] ?? null;
         if ($model === null || $id < 1 || ! $model::query()->whereKey($id)->where('is_active', true)
             ->when($type === 'property', fn ($query) => $query->where('section', CleaningHomeType::SECTION_PROPERTY))
+            ->when($type === 'hourly_worker', fn ($query) => $query->where('billing_mode', 'full_booked_time'))
             ->exists()) {
             throw ValidationException::withMessages([
                 'source_id' => 'The item must reference an active record in the existing cleaning catalog.',
@@ -161,10 +163,17 @@ final class CleaningV3CatalogDraftValidator
                     $problems[] = 'MATERIAL_TYPE_PRICE_CHANGED:'.$item->item_key;
                 }
             }
-            if ($item->source_type === 'event_type' && ($item->measurement_mode !== 'hour'
+            if (in_array($item->source_type, ['event_type', 'hourly_worker'], true) && ($item->measurement_mode !== 'hour'
                 || $rules->contains(static fn ($rule): bool => $rule->cleaning_mode !== 'regular'
                     || $rule->scope_key !== 'whole' || (float) $rule->unit_effort_minutes !== 60.0))) {
                 $problems[] = 'INVALID_EVENT_HOURLY_TARIFF:'.$item->item_key;
+            }
+            if ($item->source_type === 'hourly_worker' && ($item->required
+                || $rules->isEmpty()
+                || array_key_exists('propertyKeys', $inputRules)
+                || array_key_exists('splitUnitQuantity', $inputRules)
+                || $rules->contains(static fn ($rule): bool => (float) $rule->unit_price <= 0))) {
+                $problems[] = 'INVALID_PREPAID_HOURLY_TARIFF:'.$item->item_key;
             }
             $scopeCatalog = app(CleaningV3DeepScopeCatalog::class);
             if (! $scopeCatalog->validLabels($inputRules['scopeLabels'] ?? [])) {

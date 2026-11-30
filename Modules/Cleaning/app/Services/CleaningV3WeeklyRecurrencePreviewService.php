@@ -158,6 +158,7 @@ final class CleaningV3WeeklyRecurrencePreviewService
             } else {
                 throw new DomainException('INVALID_V3_RECURRENCE_EXCEPTION');
             }
+            ksort($edit, SORT_STRING);
             $edits[$edit['occurrenceKey']] = $edit;
         }
         ksort($edits, SORT_STRING);
@@ -198,6 +199,9 @@ final class CleaningV3WeeklyRecurrencePreviewService
         $rule = $input;
         $rule['weekdays'] = $days;
         $rule['exceptions'] = array_values($edits);
+        // Persisted MySQL JSON can reorder object members. The normalized
+        // recurrence rule must have the same identity after a database read.
+        ksort($rule, SORT_STRING);
         $plan['draftFingerprint'] = hash('sha256', $plan['draftFingerprint'].'|'.json_encode($rule, JSON_THROW_ON_ERROR));
         return [
             ...$plan,

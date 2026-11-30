@@ -165,7 +165,7 @@ final class Worker extends Model implements HasMedia
 
     public function acceptsBookingType(CleaningBooking $booking): bool
     {
-        $type = (string) ($booking->booking_kind ?? 'standard') === 'open_time'
+        $type = (string) ($booking->booking_kind ?? 'standard') === 'open_time' || $booking->property_type === 'hourly_worker'
             ? 'hourly'
             : ((string) $booking->property_type === 'event_assistance' ? 'events' : 'cleaning');
 

@@ -31,6 +31,9 @@ final class UserCleaningOrderStoreController
         PlatformCouponRedemptionService $platformCoupons,
         CleaningCouponPricingService $couponPricing,
     ): JsonResponse {
+        if (config('shamcash.cleaning_required') === true) {
+            return response()->json(['code' => 'PAYMENT_REQUIRED'], 409);
+        }
         $couponCode = $request->input('couponCode');
         Validator::make(['couponCode' => $couponCode], [
             'couponCode' => ['nullable', 'string', 'max:50'],

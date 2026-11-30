@@ -62,6 +62,21 @@ it('does not silently partially accept accept-all when selected sessions overlap
         ->and($second->workerAssignments()->count())->toBe(0);
 });
 
+it('retires legacy session acceptance without creating new worker obligations', function (): void {
+    $worker = makeSessionWorker();
+    $booking = makeSessionBooking();
+    $session = makeExecutionSession($booking, 1, now()->addDay()->toDateString(), '10:00', 2.0);
+    config(['shamcash.cleaning_required' => true]);
+    $service = app(CleaningBookingSessionAcceptanceService::class);
+    $all = $service->acceptAllAvailableSessions($booking, $worker);
+    $selected = $service->acceptSelectedSessions($booking, $worker, [$session->id]);
+    expect($all['allAccepted'])->toBeFalse()
+        ->and($all['rejected'][0]['reasonCode'])->toBe('CUSTOMER_CASH_COLLECTION_RETIRED')
+        ->and($selected['acceptedSessionIds'])->toBe([])
+        ->and($selected['rejected'][0]['reasonCode'])->toBe('CUSTOMER_CASH_COLLECTION_RETIRED')
+        ->and($session->workerAssignments()->count())->toBe(0);
+});
+
 it('keeps the final worker seat exclusive and leaves no over-assignment', function (): void {
     $firstWorker = makeSessionWorker();
     $secondWorker = makeSessionWorker();

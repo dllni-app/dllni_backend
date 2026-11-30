@@ -86,6 +86,9 @@ final class CleaningBookingSessionAcceptanceService
             if ($booking->contract_version === 'v3') {
                 $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
             }
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                return $this->result(false, [], [$this->rejection(0, 'CUSTOMER_CASH_COLLECTION_RETIRED', 'Legacy customer cash collection is retired.')]);
+            }
             $this->lockWorkerFinancialRow($worker);
 
             $sessions = CleaningBookingSession::query()
@@ -150,6 +153,10 @@ final class CleaningBookingSessionAcceptanceService
         return DB::transaction(function () use ($booking, $worker, $requestedIds): array {
             if ($booking->contract_version === 'v3') {
                 $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            }
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                return $this->result(false, [], array_map(fn (int $id): array =>
+                    $this->rejection($id, 'CUSTOMER_CASH_COLLECTION_RETIRED', 'Legacy customer cash collection is retired.'), $requestedIds));
             }
             $this->lockWorkerFinancialRow($worker);
 

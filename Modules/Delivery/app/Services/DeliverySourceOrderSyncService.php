@@ -35,13 +35,16 @@ final class DeliverySourceOrderSyncService
     private function syncRestaurantOrder(Order $order, DeliveryOrderStatus $deliveryStatus, ?string $note): void
     {
         $current = $order->status?->value ?? (string) $order->status;
-        $changes = $this->restaurantChanges($deliveryStatus, $order);
+        $changes = $this->restaurantChanges($deliveryStatus, $order, $note);
 
         if ($changes === []) {
             return;
         }
 
         $nextStatus = (string) ($changes['status'] ?? $current);
+        if ($current !== $nextStatus && $nextStatus === OrderStatus::Cancelled->value) {
+            app(\Modules\User\Services\CommercePaymentRefunds::class)->recordDeliveryReview($order);
+        }
         $order->forceFill($changes)->save();
 
         if ($nextStatus !== $current) {
@@ -57,13 +60,16 @@ final class DeliverySourceOrderSyncService
     private function syncSupermarketOrder(SmOrder $order, DeliveryOrderStatus $deliveryStatus, ?string $note): void
     {
         $current = $order->status?->value ?? (string) $order->status;
-        $changes = $this->supermarketChanges($deliveryStatus, $order);
+        $changes = $this->supermarketChanges($deliveryStatus, $order, $note);
 
         if ($changes === []) {
             return;
         }
 
         $nextStatus = (string) ($changes['status'] ?? $current);
+        if ($current !== $nextStatus && $nextStatus === SmOrderStatus::Cancelled->value) {
+            app(\Modules\User\Services\CommercePaymentRefunds::class)->recordDeliveryReview($order);
+        }
         $order->forceFill($changes)->save();
 
         if ($nextStatus !== $current) {
@@ -78,7 +84,7 @@ final class DeliverySourceOrderSyncService
     }
 
     /** @return array<string, mixed> */
-    private function restaurantChanges(DeliveryOrderStatus $deliveryStatus, Order $order): array
+    private function restaurantChanges(DeliveryOrderStatus $deliveryStatus, Order $order, ?string $note): array
     {
         return match ($deliveryStatus) {
             DeliveryOrderStatus::PickedUp => [
@@ -106,7 +112,7 @@ final class DeliverySourceOrderSyncService
     }
 
     /** @return array<string, mixed> */
-    private function supermarketChanges(DeliveryOrderStatus $deliveryStatus, SmOrder $order): array
+    private function supermarketChanges(DeliveryOrderStatus $deliveryStatus, SmOrder $order, ?string $note): array
     {
         return match ($deliveryStatus) {
             DeliveryOrderStatus::PickedUp => [

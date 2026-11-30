@@ -57,7 +57,8 @@ final class CleaningV3CatalogController
         $cashCapability = config('cleaning_v3_catalog.admin_publication_enabled', false)
             && config('cleaning_v3_catalog.cash_quote_enabled', false)
             && config('cleaning_v3_catalog.new_quote_archive_enabled', false);
-        $etag = '"'.hash('sha256', $version->version_key.':'.$version->published_digest.':'.$locale.':renderer-1:cash-'.(int) $cashCapability).'"';
+        $etag = '"'.hash('sha256', $version->version_key.':'.$version->published_digest.':'.$locale.':renderer-1:cash-'.(int) $cashCapability
+            .':sham-'.(int) config('shamcash.cleaning_required').':checkout-'.(int) config('shamcash.checkout_enabled')).'"';
         $headers['ETag'] = $etag;
 
         if ($request->header('If-None-Match') === $etag) {

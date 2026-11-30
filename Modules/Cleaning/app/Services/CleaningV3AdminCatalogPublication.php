@@ -115,6 +115,9 @@ final class CleaningV3AdminCatalogPublication
         ]));
         $version->load('items.tariffRules', 'items.presets');
         $enabled = $version->items->where('is_enabled', true);
+        if ($enabled->where('source_type', 'hourly_worker')->count() > 1) {
+            $issues[] = 'DUPLICATE_PREPAID_HOURLY_SERVICE';
+        }
         if ($enabled->count() > 100) {
             $issues[] = 'CATALOG_FIELD_LIMIT_EXCEEDED';
         }
@@ -138,7 +141,8 @@ final class CleaningV3AdminCatalogPublication
                         && ! in_array($f['sourceType'], ['event_type', 'equipment'], true))) {
                     $issues[] = 'EVENT_FORM_REQUIRES_TASK_FIELDS:'.($propertyKey ?? 'shared');
                 }
-                if (! $visible->contains(static fn ($f) => ! in_array($f['sourceType'], ['equipment', 'material'], true))) {
+                if (! $visible->contains(static fn ($f) => ! in_array($f['sourceType'], ['equipment', 'material'], true))
+                    && ! ($propertyKey === null && $visible->isEmpty() && $enabled->contains('source_type', 'hourly_worker'))) {
                     $issues[] = 'CATALOG_NO_BOOKABLE_SERVICE:'.($propertyKey ?? 'shared');
                 }
             }
@@ -155,16 +159,17 @@ final class CleaningV3AdminCatalogPublication
             }
             $rules = $item->tariffRules->where('is_enabled', true);
             $input = $item->input_rules ?? [];
-            if ($item->source_type === 'event_type') {
+            if (in_array($item->source_type, ['event_type', 'hourly_worker'], true)) {
                 // Event schedule accepts 1..20 workers, half-hour steps,
                 // 60 minutes through a same-day maximum of 1410 minutes.
                 $min = $input['min'] ?? 1;
-                $max = $input['max'] ?? 470;
+                $maximum = $item->source_type === 'hourly_worker' ? 160 : 470;
+                $max = $input['max'] ?? $maximum;
                 if ($item->required) {
                     $issues[] = 'EVENT_TYPE_MUST_BE_OPTIONAL:'.$key;
                 }
                 if (! is_numeric($min) || ! is_numeric($max) || (float) $min > 1
-                    || (float) $max < 470 || (isset($input['step']) && (float) $input['step'] !== 0.5)) {
+                    || (float) $max < $maximum || (isset($input['step']) && (float) $input['step'] !== 0.5)) {
                     $issues[] = 'EVENT_COVERAGE_INCOMPLETE:'.$key;
                 }
                 $groups = ['regular|whole'];

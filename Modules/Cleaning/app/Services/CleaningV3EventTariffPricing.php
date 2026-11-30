@@ -19,7 +19,7 @@ final class CleaningV3EventTariffPricing
     /** @return array{ruleKey:string, quantity:string, unitPriceSyp:string, totalAmountSyp:string, visits:array<string,string>} */
     public function price(CleaningV3CatalogVersion $catalog, CleaningV3CatalogItem $item, array $plan, array $event): array
     {
-        if ($item->source_type !== 'event_type' || $item->measurement_mode !== 'hour'
+        if (! in_array($item->source_type, ['event_type', 'hourly_worker'], true) || $item->measurement_mode !== 'hour'
             || ! $item->is_enabled || $item->item_key !== ($event['eventItemKey'] ?? null)
             || count($plan['appointments'] ?? []) !== 1) {
             throw new DomainException('V3_COMMERCIAL_EVENT_TARIFF_UNSUPPORTED');

@@ -6,6 +6,7 @@ use App\Filament\Pages\PlatformFinancialOperations;
 use App\Models\RestaurantFinancialSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Models\DeliveryFinancialAccount;
@@ -114,4 +115,69 @@ it('renders platform financial operations from backend source-of-truth values', 
         ->assertSee('إعداد العمولة الحالي للطلبات الجديدة')
         ->assertSee('نسبة مئوية / 12.50')
         ->assertSee('Finance Delivery');
+});
+
+it('keeps reconciliation read-only and separates matched amounts by currency', function (): void {
+    $account = str_repeat('a', 64);
+    foreach ([
+        [101, 1, 2, '100.00', 'matched'],
+        [102, 2, 2, '25.00', 'matched'],
+        [103, 1, 1, '5.20', 'matched'],
+        [104, 2, 2, '15.00', 'unmatched'],
+        [105, 1, 1, '2.00', 'conflict'],
+    ] as [$id, $type, $currency, $amount, $state]) {
+        DB::table('customer_payment_provider_transactions')->insert([
+            'provider_account' => $account, 'tran_id' => $id, 'bill_no' => 'fixture-bill-'.$id,
+            'tran_type_id' => $type, 'currency_id' => $currency, 'amount' => $amount, 'state' => $state,
+            'exception_code' => $state === 'matched' ? null : 'TEST_REVIEW',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+    $page = Livewire::test(PlatformFinancialOperations::class);
+    $report = $page->instance()->getViewData()['customerPayments']['reconciliation'];
+    $byCurrency = collect($report['totals'])->keyBy('currency');
+    expect($report['unmatched'])->toBe(1)->and($report['conflicts'])->toBe(1)
+        ->and((string) $byCurrency['SYP']['collected'])->toEqual('100')
+        ->and((string) $byCurrency['SYP']['refunded'])->toEqual('25')
+        ->and((string) $byCurrency['USD']['collected'])->toEqual('5.2')
+        ->and($byCurrency['USD']['refunded'])->toBe('0.00')
+        ->and($report['cases'])->toHaveCount(2);
+    $this->get(PlatformFinancialOperations::getUrl([], isAbsolute: false))
+        ->assertSuccessful()->assertSee('مطابقة معاملات شام كاش')->assertSee('TEST_REVIEW');
+    $this->actingAs(User::factory()->create());
+    expect(PlatformFinancialOperations::canAccess())->toBeFalse();
+    expect(DB::table('customer_payment_provider_transactions')->count())->toBe(5);
+});
+
+it('permits only finance editors to recheck existing evidence and audits the unresolved result', function (): void {
+    $id = DB::table('customer_payment_provider_transactions')->insertGetId([
+        'provider_account' => str_repeat('c', 64), 'tran_id' => 901,
+        'bill_no' => 'unmapped-test-bill', 'tran_type_id' => 2,
+        'currency_id' => 2, 'amount' => '55.00', 'state' => 'unmatched',
+        'exception_code' => 'REFUND_TRANSACTION_NOT_MAPPED', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    \Illuminate\Support\Facades\Http::fake();
+    Livewire::test(PlatformFinancialOperations::class)
+        ->set('reviewReference', 'FIN-TEST-901')
+        ->call('reviewPaymentException', 'transaction', (string) $id)
+        ->assertHasNoErrors();
+    $case = DB::table('customer_payment_provider_transactions')->where('id', $id)->first();
+    expect($case->state)->toBe('unmatched')->and($case->refund_id)->toBeNull()
+        ->and($case->amount)->toEqual(55);
+    $audit = \Spatie\Activitylog\Models\Activity::query()
+        ->where('log_name', 'customer_payment_reconciliation')->sole();
+    expect($audit->properties['financeReference'])->toBe('FIN-TEST-901')
+        ->and($audit->properties['resolved'])->toBeFalse()
+        ->and((int) $audit->causer_id)->toBe((int) auth()->id());
+    $viewer = User::factory()->create();
+    $viewer->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('platform_finance.view', 'web'));
+    $this->actingAs($viewer);
+    expect(PlatformFinancialOperations::canAccess())->toBeTrue()
+        ->and(PlatformFinancialOperations::canReviewPaymentExceptions())->toBeFalse();
+    Livewire::test(PlatformFinancialOperations::class)
+        ->set('reviewReference', 'FIN-TEST-DENIED')
+        ->call('reviewPaymentException', 'transaction', (string) $id)
+        ->assertForbidden();
+    expect(\Spatie\Activitylog\Models\Activity::query()->where('log_name', 'customer_payment_reconciliation')->count())->toBe(1);
+    \Illuminate\Support\Facades\Http::assertNothingSent();
 });

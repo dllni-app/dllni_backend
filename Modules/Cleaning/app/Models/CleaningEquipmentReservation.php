@@ -17,6 +17,7 @@ final class CleaningEquipmentReservation extends Model
         'handed_over_by_user_id', 'return_confirmed_by_user_id', 'return_confirmed_at',
         'return_resolution', 'return_admin_note',
         'cleaning_booking_id', 'supervisor_user_id',
+        'payment_protected_asset_id',
     ];
 
     public function equipment(): BelongsTo

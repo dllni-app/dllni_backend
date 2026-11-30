@@ -53,6 +53,7 @@ final class RestaurantCheckoutService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            app(CommercePaymentAdmission::class)->assertCartMutable('restaurant', $cartId);
             if ($cart->items->isEmpty()) {
                 throw ValidationException::withMessages(['cart' => ['Cart is empty.']]);
             }
@@ -109,7 +110,8 @@ final class RestaurantCheckoutService
                 'status' => OrderStatus::Pending->value,
                 'order_type' => $orderType,
                 'pickup_mode' => $pickupMode ?? RestaurantPickupMode::ImmediatePickup->value,
-                'pickup_scheduled_for' => $pickupScheduledFor,
+                'pickup_scheduled_for' => $pickupScheduledFor === null ? null
+                    : \Illuminate\Support\Carbon::parse($pickupScheduledFor)->setTimezone(config('app.timezone')),
                 'subtotal' => $subtotal,
                 'original_items_subtotal' => PromotionPricingResult::money($pricing->originalSubtotal),
                 'promotion_discount_amount' => PromotionPricingResult::money($pricing->promotionDiscount),
@@ -241,7 +243,7 @@ final class RestaurantCheckoutService
         if ($promo->min_order_amount !== null && $subtotal < (float) $promo->min_order_amount) {
             return false;
         }
-        if ($promo->usage_limit !== null && (int) $promo->usage_count >= (int) $promo->usage_limit) {
+        if (! \App\Services\Coupons\CommercePaymentCouponHolds::legacyHasCapacity($promo)) {
             return false;
         }
 

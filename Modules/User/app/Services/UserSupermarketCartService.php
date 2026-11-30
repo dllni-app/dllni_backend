@@ -438,6 +438,7 @@ final class UserSupermarketCartService
 
     private function assertExpectedRevision(SmCart $cart, ?int $expectedRevision): void
     {
+        app(CommercePaymentAdmission::class)->assertCartMutable('supermarket', (int) $cart->id);
         if ($expectedRevision !== null && ! array_key_exists('revision', $cart->getAttributes())) {
             throw new ConflictHttpException('CART_REVISION_UNAVAILABLE');
         }
@@ -461,6 +462,9 @@ final class UserSupermarketCartService
                 ->whereKey($cart->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+            if ($lockedCart->payment_hold_checkout_id !== null) {
+                return $lockedCart->fresh(self::CART_RELATIONS) ?? $lockedCart;
+            }
 
             $items = SmCartItem::query()
                 ->where('cart_id', $lockedCart->id)

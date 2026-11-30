@@ -38,7 +38,8 @@ final class CommerceCheckoutQuoteService
             throw new ConflictHttpException('QUOTE_NOT_AVAILABLE');
         }
 
-        if (now()->greaterThanOrEqualTo(Carbon::parse($quote->expires_at))) {
+        if (now()->greaterThanOrEqualTo(Carbon::parse($quote->expires_at))
+            && ! app(CommercePaymentAdmission::class)->allowsQuote($userId, $section, $cartId, $quoteId)) {
             throw new ConflictHttpException('QUOTE_EXPIRED');
         }
 
@@ -180,7 +181,6 @@ final class CommerceCheckoutQuoteService
                     'productPrice' => (string) $item->product?->price,
                     'productDiscountedPrice' => $item->product?->discounted_price === null ? null : (string) $item->product->discounted_price,
                     'productAvailable' => (bool) $item->product?->is_available,
-                    'productStock' => $item->product?->stock_quantity,
                     'modifierIds' => $modifierIds,
                     'note' => $item->note,
                     'substituteProductId' => $item->substitute_product_id,

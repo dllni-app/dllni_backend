@@ -80,6 +80,7 @@ final class UserSupermarketCheckoutPipelineService
 
     public function place(int $userId, int $cartId, string $fulfillmentType, string $receiveMode, ?string $scheduledAt, ?string $couponCode, ?string $note, ?int $addressId = null, ?string $idempotencyKey = null, ?string $quoteId = null): SmOrder
     {
+        app(CommercePaymentAdmission::class)->assertPlacement($userId, 'supermarket', $cartId, $quoteId);
         $receiptPayload = compact('fulfillmentType', 'receiveMode', 'scheduledAt', 'couponCode', 'note', 'addressId', 'quoteId');
         $placeNew = fn (): SmOrder => $this->placeWithOptionalQuote($userId, $cartId, $fulfillmentType, $receiveMode, $scheduledAt, $couponCode, $note, $addressId, $quoteId);
 
@@ -99,7 +100,11 @@ final class UserSupermarketCheckoutPipelineService
 
         $order = $order->fresh(['customer', 'store', 'items.product', 'statusLogs', 'deliveryOrder.driver.user', 'deliveryOrder.driver.latestLocation', 'deliveryOrder.events']);
         if ($created) {
-            $this->notifications->notifyCreated($order);
+            if (DB::transactionLevel() > 0) {
+                DB::afterCommit(fn () => $this->notifications->notifyCreated($order));
+            } else {
+                $this->notifications->notifyCreated($order);
+            }
         }
 
         return $order;
@@ -184,7 +189,8 @@ final class UserSupermarketCheckoutPipelineService
                 'order_number' => 'SM-'.mb_strtoupper(Str::random(8)).'-'.random_int(1000, 9999),
                 'status' => SmOrderStatus::Pending->value,
                 'pickup_mode' => $receiveMode === 'scheduled' ? SmPickupMode::ScheduledPickup->value : SmPickupMode::ImmediatePickup->value,
-                'pickup_scheduled_for' => $scheduledAt,
+                'pickup_scheduled_for' => $scheduledAt === null ? null
+                    : \Illuminate\Support\Carbon::parse($scheduledAt)->setTimezone(config('app.timezone')),
                 'subtotal' => $subtotal,
                 'original_items_subtotal' => $pricing->originalSubtotal / 100,
                 'promotion_discount_amount' => $pricing->promotionDiscount / 100,
@@ -418,7 +424,7 @@ final class UserSupermarketCheckoutPipelineService
         if ($coupon->min_order_amount !== null && $subtotal < (float) $coupon->min_order_amount) {
             return null;
         }
-        if ($coupon->usage_limit !== null && (int) $coupon->used_count >= (int) $coupon->usage_limit) {
+        if (! \App\Services\Coupons\CommercePaymentCouponHolds::legacyHasCapacity($coupon)) {
             return null;
         }
 

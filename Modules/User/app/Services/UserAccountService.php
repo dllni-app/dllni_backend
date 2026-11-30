@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\DashboardUserAccountNotificationService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Modules\User\Models\UserOtp;
 use Mrmarchone\LaravelAutoCrud\Helpers\MediaHelper;
@@ -70,6 +71,15 @@ final class UserAccountService
     public function deleteAccount(User $user): void
     {
         DB::transaction(function () use ($user): void {
+            // Serialize against payment initiation before any token, address or
+            // cart deletion. Financial history remains eligible for anonymization;
+            // an unresolved payment must first release or consume its resources.
+            $user = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if (Schema::hasTable('customer_payment_checkouts')
+                && DB::table('customer_payment_checkouts')->where('user_id', $user->id)
+                    ->whereNotNull('active_subject')->exists()) {
+                throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_ACCOUNT_DELETION_PENDING');
+            }
             $originalEmail = $user->email;
             $originalPhone = $user->phone;
 

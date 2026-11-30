@@ -223,7 +223,7 @@ final class UserCouponAvailabilityService
 
     private function restaurantCart(int $userId, mixed $cartId): Cart
     {
-        $query = Cart::query()->where('user_id', $userId)->with(['items.product']);
+        $query = Cart::query()->personal()->where('user_id', $userId)->with(['items.product']);
         $cart = is_numeric($cartId) ? $query->whereKey((int) $cartId)->first() : $query->latest()->first();
 
         if (! $cart || $cart->items->isEmpty()) {

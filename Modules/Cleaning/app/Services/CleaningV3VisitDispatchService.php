@@ -30,9 +30,15 @@ final class CleaningV3VisitDispatchService
     {
         return DB::transaction(function () use ($session, $clock): array {
             $visit = $this->lockVisit($session);
-            if (data_get($visit->booking->property_details, 'v3_admission_hold') === true) {
-                throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
-            }
+              if (data_get($visit->booking->property_details, 'v3_admission_hold') === true) {
+                  throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
+              }
+              if ($visit->booking->payment_checkout_id !== null) {
+                  app(CleaningCustomerPayment::class)->assertCollected($visit->booking);
+                  if (! app(CleaningV3OperationalAdmissionPolicy::class)->approved($visit->booking, $visit)) {
+                      throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
+                  }
+              }
             $now = $this->clock($clock);
             $existing = DB::table('cleaning_v3_visit_dispatches')
                 ->where('cleaning_booking_session_id', $visit->id)

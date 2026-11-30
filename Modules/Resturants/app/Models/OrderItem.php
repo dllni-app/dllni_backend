@@ -9,6 +9,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 final class OrderItem extends Model
 {
+    protected static function booted(): void
+    {
+        $guard = static function (self $item): void {
+            $admission = app(\Modules\User\Services\CommercePaymentAdmission::class);
+            foreach (array_unique([(int) $item->order_id, (int) $item->getOriginal('order_id')]) as $id) {
+                $admission->assertOrderItemsMutable('restaurant', $id);
+            }
+        };
+        static::saving($guard);
+        static::deleting($guard);
+    }
+
     protected $fillable = [
         'order_id',
         'product_id',

@@ -18,6 +18,12 @@ Route::redirect('/cleaning-admin', '/admin', 302)->name('cleaning-admin.legacy-r
 
 Route::middleware('auth')->get('/admin/alert-sound-check', AlertSoundCheckController::class)->name('admin.alert-sound-check');
 
+// Navigation only. Never interpret query parameters as proof of payment.
+Route::get('/payments/shamcash/return', static fn () => response(
+    'عد إلى تطبيق ع الندهة للتحقق من حالة الدفع.',
+    200, ['Content-Type' => 'text/plain; charset=UTF-8', 'Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer'],
+));
+
 Route::prefix('v1/apps')->group(function (): void {
     Route::get('download', AppDownloadController::class);
 });

@@ -147,6 +147,7 @@ final class PlatformCouponForm
                     Select::make('property_types')->label('أنواع العقارات')->multiple()->native(false)->options([
                         'apartment' => 'شقة', 'villa' => 'فيلا', 'house' => 'منزل', 'office' => 'مكتب', 'studio' => 'استديو',
                         'event_assistance' => 'مساعدة مناسبات',
+                        'hourly_worker' => 'عامل بالساعة',
                     ]),
                     Select::make('cleaning_modes')->label('أنواع التنظيف')->multiple()->native(false)->options([
                         'regular' => 'تنظيف عادي', 'deep' => 'تنظيف عميق',

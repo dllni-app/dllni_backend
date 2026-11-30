@@ -48,22 +48,25 @@ final class CleaningV3CommercialPricePreviewService
         $eventRate = null;
         $eventTariff = null;
         $eventType = null;
+        $hourly = ($event['serviceType'] ?? null) === 'hourly_worker';
         if ($event !== null) {
             $eventItem = $items->get($event['eventItemKey']);
-            if ($eventItem === null || $eventItem->source_type !== 'event_type' || ! $eventItem->is_enabled) {
+            if ($eventItem === null || $eventItem->source_type !== ($hourly ? 'hourly_worker' : 'event_type') || ! $eventItem->is_enabled) {
                 throw new DomainException('V3_COMMERCIAL_EVENT_TARIFF_UNSUPPORTED');
             }
             // A configured event-specific tariff always takes precedence.
             // Disabled/gapped tariffs must never fall back to the global rate.
             if ($eventItem->tariffRules->isNotEmpty()) {
                 $eventTariff = app(CleaningV3EventTariffPricing::class)->price($catalog, $eventItem, $plan, $event);
-            } else {
+            } elseif (! $hourly) {
                 $eventRate = $this->money((string) $setting->extension_rate_per_30_minutes);
                 if (bccomp($eventRate, '0', 2) <= 0) {
                     throw new DomainException('V3_FINANCIAL_SETTINGS_UNAVAILABLE');
                 }
+            } else {
+                throw new DomainException('V3_PUBLISHED_TARIFF_COVERAGE_MISSING');
             }
-            $eventType = \Modules\Cleaning\Models\CleaningEventType::query()->whereKey($eventItem->source_id)->value('slug');
+            $eventType = $hourly ? null : \Modules\Cleaning\Models\CleaningEventType::query()->whereKey($eventItem->source_id)->value('slug');
             foreach ($fields as $field) {
                 $key = $field['key'];
                 if (! array_key_exists($key, $answers)) {
@@ -75,7 +78,7 @@ final class CleaningV3CommercialPricePreviewService
                 if ($item === null || ($item->source_type !== 'equipment'
                     && ($item->tariffRules->where('is_enabled', true)->isNotEmpty()
                         || in_array($field['componentId'], ['numeric', 'stepper'], true)
-                        || $item->source_type === 'event_type'))) {
+                        || in_array($item->source_type, ['event_type', 'hourly_worker'], true)))) {
                     throw new DomainException('V3_COMMERCIAL_EVENT_ANSWERS_UNSUPPORTED');
                 }
             }
@@ -108,7 +111,7 @@ final class CleaningV3CommercialPricePreviewService
                 $material = '0.00';
                 foreach ($w['taskGroups'] ?? [] as $group) {
                     $item = $items->get($group['itemKey']);
-                    if ($item === null || $item->source_type === 'equipment' || $item->source_type === 'event_type') {
+                    if ($item === null || in_array($item->source_type, ['equipment', 'event_type', 'hourly_worker'], true)) {
                         throw new DomainException('V3_COMMERCIAL_SERVICE_UNSUPPORTED');
                     }
                     $amount = $this->money($group['estimatedBaseAmountSyp']);
@@ -158,7 +161,7 @@ final class CleaningV3CommercialPricePreviewService
                     'eligibleBeforeDiscountSyp' => $eligible,
                 ];
                 $settlementVisits[$key] = [
-                    'billingMode' => $event === null ? 'task' : 'event',
+                    'billingMode' => $hourly ? 'hourly' : ($event === null ? 'task' : 'event'),
                     'plannedMinutes' => $visit['durationMinutes'],
                     'materialAmountSyp' => $material,
                     ...($materialRequirements === null ? [] : ['materialRequirements' => $materialRequirements]),
@@ -193,8 +196,8 @@ final class CleaningV3CommercialPricePreviewService
             }
             $coupon = PlatformCoupon::query()->with('constraints')->where('code', mb_strtoupper(trim($couponCode)))->first();
             $property = $items->get($propertyKey ?? '');
-            $propertyType = $event !== null ? 'event_assistance' : ($property?->source_type === 'property'
-                ? CleaningHomeType::query()->whereKey($property->source_id)->value('booking_value') : null);
+            $propertyType = $hourly ? 'hourly_worker' : ($event !== null ? 'event_assistance' : ($property?->source_type === 'property'
+                ? CleaningHomeType::query()->whereKey($property->source_id)->value('booking_value') : null));
             if ($coupon === null || ! $this->eligibility->evaluate($coupon, $customerId, PlatformCoupon::SECTION_CLEANING,
                 (float) $totalBeforeDiscount, ['propertyType' => $propertyType, 'cleaningMode' => $mode, 'eventType' => $eventType])['isValid']) {
                 throw new DomainException('V3_COUPON_NOT_ELIGIBLE');

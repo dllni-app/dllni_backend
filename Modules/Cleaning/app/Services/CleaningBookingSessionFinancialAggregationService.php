@@ -12,6 +12,11 @@ final class CleaningBookingSessionFinancialAggregationService
 {
     public function sync(CleaningBooking $booking): void
     {
+        // V3 prices are signed and already contain allocated discounts.
+        // The legacy rollup would subtract those discounts a second time.
+        if ($booking->contract_version === 'v3' && $booking->payment_checkout_id !== null) {
+            return;
+        }
         $sessions = CleaningBookingSession::query()
             ->where('cleaning_booking_id', $booking->id)
             ->lockForUpdate()

@@ -111,7 +111,7 @@ final class CleaningV3ReleaseReadinessAuditService implements CleaningV3ReleaseR
         $checks[] = $this->check(
             'signed_v3_financial_admission',
             false,
-            'Pending booking and signed pre-dispatch revisions, coupon usage and manual cash reconciliation are implemented. Independently verified pre-work treasury funding and worker/supervisor operational admission remain required.'
+            'Signed electronic collection and daily allocations do not establish treasury clearance. Independent funding, payout/reconciliation, and worker/supervisor operational admission evidence remain required.'
         );
         $checks[] = $this->check(
             'mysql_concurrency_and_mobile_e2e_evidence',

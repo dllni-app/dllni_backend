@@ -84,6 +84,7 @@ final class UserRestaurantCheckoutPipelineService
 
     public function place(int $userId, int $cartId, string $fulfillmentType, string $receiveMode, ?string $scheduledAt, ?string $couponCode, ?string $note, ?int $addressId = null, ?string $idempotencyKey = null, ?string $quoteId = null): Order
     {
+        app(CommercePaymentAdmission::class)->assertPlacement($userId, 'restaurant', $cartId, $quoteId);
         $receiptPayload = compact('fulfillmentType', 'receiveMode', 'scheduledAt', 'couponCode', 'note', 'addressId', 'quoteId');
         $placeNew = fn (): Order => $this->placeWithOptionalQuote($userId, $cartId, $fulfillmentType, $receiveMode, $scheduledAt, $couponCode, $note, $addressId, $quoteId, $idempotencyKey !== null);
 
@@ -103,7 +104,11 @@ final class UserRestaurantCheckoutPipelineService
 
         $order = $order->fresh(['restaurant', 'userAddress', 'orderItems.product', 'orderStatusLogs', 'deliveryOrder.driver.user', 'deliveryOrder.driver.latestLocation', 'deliveryOrder.events']);
         if ($created) {
-            $this->notifications->notifyCreated($order);
+            if (DB::transactionLevel() > 0) {
+                DB::afterCommit(fn () => $this->notifications->notifyCreated($order));
+            } else {
+                $this->notifications->notifyCreated($order);
+            }
         }
 
         return $order;
@@ -229,7 +234,7 @@ final class UserRestaurantCheckoutPipelineService
         if ($coupon->min_order_amount !== null && $subtotal < (float) $coupon->min_order_amount) {
             return 0.0;
         }
-        if ($coupon->usage_limit !== null && (int) $coupon->usage_count >= (int) $coupon->usage_limit) {
+        if (! \App\Services\Coupons\CommercePaymentCouponHolds::legacyHasCapacity($coupon)) {
             return 0.0;
         }
         if ($coupon->discount_type?->value === 'percentage') {

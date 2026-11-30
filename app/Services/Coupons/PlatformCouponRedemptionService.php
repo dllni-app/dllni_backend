@@ -142,9 +142,11 @@ final class PlatformCouponRedemptionService
             return $redemption->fresh();
         });
     }
-    private function assertUsageStillAvailable(PlatformCoupon $coupon, int $userId): void
+    /** The caller must hold the matching coupon row lock. */
+    public function assertUsageStillAvailable(PlatformCoupon $coupon, int $userId): void
     {
-        if ($coupon->total_usage_limit !== null && (int) $coupon->used_count >= (int) $coupon->total_usage_limit) {
+        if ($coupon->total_usage_limit !== null && (int) $coupon->used_count
+            + CommercePaymentCouponHolds::count('platform', (int) $coupon->id, lock: true) >= (int) $coupon->total_usage_limit) {
             throw ValidationException::withMessages(['couponCode' => ['global_usage_limit_reached']]);
         }
 
@@ -156,9 +158,9 @@ final class PlatformCouponRedemptionService
             ->where('platform_coupon_id', $coupon->id)
             ->where('user_id', $userId)
             ->whereNull('reversed_at')
-            ->count();
+            ->lockForUpdate()->get(['id'])->count();
 
-        if ($activeUserRedemptions >= (int) $coupon->per_user_usage_limit) {
+        if ($activeUserRedemptions + CommercePaymentCouponHolds::count('platform', (int) $coupon->id, $userId, true) >= (int) $coupon->per_user_usage_limit) {
             throw ValidationException::withMessages(['couponCode' => ['user_usage_limit_reached']]);
         }
     }
@@ -195,6 +197,9 @@ final class PlatformCouponRedemptionService
         $result = $this->eligibility->evaluate($coupon, $userId, $section, $subtotal, $context);
         if (! $result['isValid']) {
             throw ValidationException::withMessages(['couponCode' => [$result['reason']]]);
+        }
+        if ($lock) {
+            $this->assertUsageStillAvailable($coupon, $userId);
         }
 
         return [

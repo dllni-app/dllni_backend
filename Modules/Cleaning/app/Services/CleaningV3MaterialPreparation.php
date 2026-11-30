@@ -28,7 +28,7 @@ final class CleaningV3MaterialPreparation
         $lines = [];
         foreach ($booking->sessions()->whereNotIn('status', ['superseded', 'cancelled', 'skipped'])->get() as $visit) {
             $basis = $signed['settlementBasis']['visits'][$visit->occurrence_key] ?? [];
-            if (($basis['billingMode'] ?? null) === 'event' && ($basis['materialAmountSyp'] ?? null) === '0.00') {
+            if (in_array($basis['billingMode'] ?? null, ['event', 'hourly'], true) && ($basis['materialAmountSyp'] ?? null) === '0.00') {
                 continue; // Timed events have no room-based material requirements.
             }
             if (array_key_exists('materialRequirements', $basis)) {
