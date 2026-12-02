@@ -181,7 +181,7 @@ final class SmProductController
 
         $payload = [
             'query' => $query,
-            'top_k' => $request->integer('top_k', max($perPage * $page, $perPage)),
+            'top_k' => $request->integer('top_k', \App\Services\Search\CatalogSearchWindow::DEFAULT_LIMIT),
         ];
 
         if ($ownedStoreId !== null) {
@@ -227,6 +227,11 @@ final class SmProductController
 
         $products = SmProduct::query()
             ->whereIn('id', $ids)
+            ->when(isset($payload['store_id']), fn ($q) => $q->where('store_id', (int) $payload['store_id']))
+            ->when(isset($payload['category_id']), fn ($q) => $q->where('category_id', (int) $payload['category_id']))
+            ->when(isset($payload['price_min']), fn ($q) => $q->where('price', '>=', $payload['price_min']))
+            ->when(isset($payload['price_max']), fn ($q) => $q->where('price', '<=', $payload['price_max']))
+            ->when(isset($payload['is_available']), fn ($q) => $q->where('is_available', $payload['is_available']))
             ->with('store', 'category', 'media', 'offerProducts.offer', 'masterProduct.media', 'modifierGroups.modifiers')
             ->get()
             ->keyBy('id');

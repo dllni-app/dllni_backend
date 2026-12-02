@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\User\Services;
 
+use App\Services\Search\MeilisearchCatalogGateway;
+use App\Services\Search\OllamaRestaurantRanker;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -75,6 +77,14 @@ final class RestaurantV2CatalogService
     /** @return array<string, mixed> */
     public function search(Request $request, string $text, string $scope, array $filters, int $perPage, int $restaurantPage, int $dishPage): array
     {
+        // Only the experimental typed dish route gets this bounded
+        // transliteration. Every translated token must match a current
+        // product name, including on SQL fallback.
+        if ($request->isMethod('get') && $scope === 'dishes' && MeilisearchCatalogGateway::enabled()
+            && ($terms = RestaurantFoodSearchNormalizer::transliteratedDishTerms($text) ?? RestaurantFoodSearchNormalizer::dialectDishTerms($text)) !== null) {
+            $text = implode(' ', $terms);
+            $filters['requiredDishTerms'] = $terms;
+        }
         $filters['browseEligible'] = $text === '';
         $escaped = addcslashes($text, '%_\\');
         $normalizedText = RestaurantFoodSearchNormalizer::normalize($text);
@@ -86,9 +96,21 @@ final class RestaurantV2CatalogService
             Restaurant::query()->where('is_active', true)->findOrFail($filters['restaurantId']);
         }
 
+        // Candidate lookup is local-only. All eligibility, filters, prices,
+        // taxonomy and response hydration remain owned by the existing SQL path.
+        $candidates = $this->indexedTextCandidates($text, $scope, $filters);
+
         if ($scope !== 'dishes') {
             $restaurants = $this->applyRestaurantFilters(
-                $this->restaurantQuery($request)->when($text !== '', fn (Builder $restaurants): Builder => $restaurants->where(function (Builder $query) use ($escaped, $normalizedText, $normalizedPattern, $filters): void {
+                $this->restaurantQuery($request)->when($text !== '', fn (Builder $restaurants): Builder => $restaurants->where(function (Builder $query) use ($escaped, $normalizedText, $normalizedPattern, $filters, $candidates): void {
+                    if ($candidates !== null) {
+                        $query->whereIntegerInRaw('restaurants.id', $candidates['restaurants'])
+                            ->orWhereHas('products', function (Builder $product) use ($filters, $candidates): void {
+                                $this->matchingRestaurantProducts($product, $filters);
+                                $product->whereIntegerInRaw('products.id', $candidates['meals']);
+                            });
+                        return;
+                    }
                     $query->where('restaurants.name', 'like', "%{$escaped}%")
                         ->orWhere('restaurants.description', 'like', "%{$escaped}%")
                         ->orWhere('restaurants.city', 'like', "%{$escaped}%")
@@ -121,8 +143,11 @@ final class RestaurantV2CatalogService
                         'CASE WHEN '.RestaurantFoodSearchNormalizer::sql('restaurants.name').' = ? THEN 0 WHEN '.
                         RestaurantFoodSearchNormalizer::sql('restaurants.name').' LIKE ? THEN 1 ELSE 2 END',
                         [$normalizedText, $normalizedPrefix],
-                    )
-                    ->orderByDesc('restaurants.is_featured')
+                    );
+                if ($candidates !== null) {
+                    $this->rankIndexedCandidates($restaurants, 'restaurants.id', $candidates['restaurants']);
+                }
+                $restaurants->orderByDesc('restaurants.is_featured')
                     ->orderByRaw('CASE WHEN reviews_avg_rating IS NULL THEN 1 ELSE 0 END')
                     ->orderByDesc('reviews_avg_rating')
                     ->orderBy('restaurants.id');
@@ -135,7 +160,11 @@ final class RestaurantV2CatalogService
 
         if ($scope !== 'restaurants') {
             $products = $this->productQuery($request)
-                ->when($text !== '', fn (Builder $products): Builder => $products->where(function (Builder $query) use ($escaped, $normalizedText, $normalizedPattern): void {
+                ->when($text !== '', fn (Builder $products): Builder => $products->where(function (Builder $query) use ($escaped, $normalizedText, $normalizedPattern, $candidates): void {
+                    if ($candidates !== null) {
+                        $query->whereIntegerInRaw('products.id', $candidates['meals']);
+                        return;
+                    }
                     $query->where('products.name', 'like', "%{$escaped}%")
                         ->orWhere('products.description', 'like', "%{$escaped}%")
                         ->orWhere('products.search_tags', 'like', "%{$escaped}%")
@@ -145,38 +174,18 @@ final class RestaurantV2CatalogService
                     }
                 }));
 
-            $this->applySmartConstraints($products, $filters);
-            if (isset($filters['restaurantId'])) {
-                $products->where('products.restaurant_id', $filters['restaurantId']);
-            }
-            $this->applyFoodFilters($products, $filters);
-            if (isset($filters['cuisineId'])) {
-                $products->whereHas('restaurant.cuisineTypes', fn (Builder $cuisine): Builder => $cuisine->where('cuisine_types.id', $filters['cuisineId']));
-            }
-            if (($filters['hasOffers'] ?? false) === true) {
-                $products->whereHas('offers', fn (Builder $offer): Builder => $this->eligibleOffers($offer));
-            }
-            if (($filters['openNow'] ?? false) === true) {
-                $products->whereHas('restaurant', fn (Builder $merchant): Builder => RestaurantV2Availability::constrainOpen($merchant));
-            }
-
-            if (isset($filters['area'])) {
-                $area = '%'.addcslashes($filters['area'], '%_\\').'%';
-                $products->whereHas('restaurant', fn (Builder $restaurant): Builder => $restaurant->where(fn (Builder $location) => $location->where('city', 'like', $area)->orWhere('district', 'like', $area)));
-            }
-            foreach (['minPrice' => '>=', 'maxPrice' => '<='] as $key => $operator) {
-                if (isset($filters[$key])) {
-                    $products->whereRaw($this->effectivePriceSql().' '.$operator.' ?', [...$this->effectivePriceBindings(), $filters[$key]]);
-                }
-            }
+            $this->applyProductSearchFilters($products, $filters);
             $sort = (string) ($filters['sort'] ?? 'relevance');
             if ($sort === 'relevance' && $text !== '') {
                 $products->orderByRaw(
                     'CASE WHEN '.RestaurantFoodSearchNormalizer::sql('products.name').' = ? THEN 0 WHEN '.
                     RestaurantFoodSearchNormalizer::sql('products.name').' LIKE ? THEN 1 ELSE 2 END',
                     [$normalizedText, $normalizedPrefix],
-                )
-                    ->orderByDesc('products.is_featured')->orderBy('products.name')->orderBy('products.id');
+                );
+                if ($candidates !== null) {
+                    $this->rankIndexedCandidates($products, 'products.id', $candidates['meals']);
+                }
+                $products->orderByDesc('products.is_featured')->orderBy('products.name')->orderBy('products.id');
             } else {
                 if ($sort === 'relevance' && $text === '' && ! isset($filters['foodCategoryId']) && ! isset($filters['categoryId']) && ! array_key_exists('candidateIds', $filters)) {
                     $sales = \Modules\Resturants\Models\OrderItem::query()->join('orders', 'orders.id', '=', 'order_items.order_id')
@@ -188,8 +197,7 @@ final class RestaurantV2CatalogService
                         ->orderByDesc('search_sales.units');
                 }
                 if ($sort === 'relevance' && !empty($filters['candidateIds'])) {
-                    $ids = array_values($filters['candidateIds']);
-                    $products->orderByRaw('FIELD(products.id, '.implode(',', array_fill(0, count($ids), '?')).')', $ids);
+                    $this->rankIndexedCandidates($products, 'products.id', array_values($filters['candidateIds']));
                 }
                 $this->sortProducts($products, $sort, $request);
             }
@@ -572,6 +580,64 @@ final class RestaurantV2CatalogService
         return RestaurantFoodEligibility::curatedMeals($this->productQuery($request));
     }
 
+    /**
+     * Text search uses native lexical matching for the experimental V2 route.
+     * Smart-intent candidates and taxonomy-only browsing remain unchanged.
+     * Null means a provider failure: use the existing complete SQL text path.
+     * An empty successful response means no indexed candidates.
+     *
+     * @return array{restaurants:list<int>,meals:list<int>}|null
+     */
+    private function indexedTextCandidates(string $text, string $scope, array $filters): ?array
+    {
+        if ($text === '' || !MeilisearchCatalogGateway::enabled() || array_key_exists('candidateIds', $filters)) {
+            return null;
+        }
+
+        $gateway = app(MeilisearchCatalogGateway::class);
+        // A stable bounded window, independent of requested page and scope.
+        // Do not push time-sensitive eligibility or discounted prices into this
+        // query: the V2 SQL rules below are authoritative for those constraints.
+        $mealPayload = ['query' => $text, 'top_k' => 1000];
+        if (isset($filters['restaurantId'])) {
+            $mealPayload['restaurant_id'] = (int) $filters['restaurantId'];
+        }
+        if ($scope === 'dishes') {
+            $meals = $gateway->search('meals', $mealPayload, semanticRatio: 0.0);
+            // Arabic surface spelling may differ from the normalized name.
+            // Recover only through the existing exact SQL name-term guard;
+            // never broaden an ordinary successful empty search.
+            if ($meals === [] && !empty($filters['requiredDishTerms'])) {
+                return null;
+            }
+            return $meals === null ? null : ['restaurants' => [], 'meals' => array_column($meals, 'id')];
+        }
+
+        $matches = $gateway->searchMany([
+            ['key' => 'meals', 'kind' => 'meals', 'payload' => $mealPayload],
+            ['key' => 'restaurants', 'kind' => 'restaurants', 'payload' => ['query' => $text, 'top_k' => 1000]],
+        ], semanticRatio: 0.0);
+        if ($matches === null || ($matches['meals'] === [] && !empty($filters['requiredDishTerms']))) {
+            return null;
+        }
+
+        return ['restaurants' => array_column($matches['restaurants'], 'id'), 'meals' => array_column($matches['meals'], 'id')];
+    }
+
+    /** Candidate IDs have been validated by the gateway. Column is call-site owned. */
+    private function rankIndexedCandidates(Builder $query, string $column, array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $clauses = [];
+        foreach ($ids as $rank => $id) {
+            $clauses[] = 'WHEN '.(int) $id.' THEN '.(int) $rank;
+        }
+        $query->orderByRaw('CASE '.$column.' '.implode(' ', $clauses).' ELSE '.count($ids).' END');
+    }
+
     private function restaurantQuery(Request $request): Builder
     {
         $query = Restaurant::query()->select('restaurants.*')->where('restaurants.is_active', true)
@@ -666,6 +732,7 @@ final class RestaurantV2CatalogService
         $productScoped = ($filters['browseEligible'] ?? false) || isset($filters['categoryId']) || isset($filters['foodCategoryId']) || isset($filters['foodCategorySlug']) || !empty($filters['itemTypes'])
             || isset($filters['minPrice']) || isset($filters['maxPrice'])
             || array_key_exists('candidateIds', $filters) || isset($filters['requiredTerm']) || isset($filters['maxPreparationMinutes']) || isset($filters['servings']) || isset($filters['ingredientExclusions'])
+            || !empty($filters['excludedTerms']) || !empty($filters['excludedItemTypes']) || !empty($filters['requiredDishTerms'])
             || (isset($filters['cuisineId']) && ($filters['hasOffers'] ?? false) === true);
         if ($productScoped) {
             $query->whereHas('products', fn (Builder $product): Builder => $this->matchingRestaurantProducts($product, $filters));
@@ -697,7 +764,7 @@ final class RestaurantV2CatalogService
         $this->applyFoodFilters($product, $filters);
         foreach (['minPrice' => '>=', 'maxPrice' => '<='] as $key => $operator) {
             if (isset($filters[$key])) {
-                $product->whereRaw($this->effectivePriceSql().' '.$operator.' ?', [...$this->effectivePriceBindings(), $filters[$key]]);
+                $product->whereRaw($this->effectivePriceSql().' '.$operator.' (? + 0)', [...$this->effectivePriceBindings(), $filters[$key]]);
             }
         }
         if (($filters['hasOffers'] ?? false) === true) {
@@ -705,6 +772,107 @@ final class RestaurantV2CatalogService
         }
 
         return $product;
+    }
+
+    /**
+     * Bounded descriptive retrieval, then authoritative eligibility and a
+     * menu-text evidence gate before local ranking. Null means use the
+     * original strict search; [] is a successful abstention.
+     * @return array{ids:list<int>,ranked:bool}|null
+     */
+    public function descriptiveCandidates(string $query, array $filters): ?array
+    {
+        if (!RestaurantDescriptiveSearch::enabled()) return null;
+        if (array_key_exists('candidateIds', $filters)) return null;
+        $terms = RestaurantDescriptiveSearch::terms($filters['descriptiveEvidence'] ?? $query);
+        if (count($terms) < 2 || count($terms) > 16) return null;
+
+        $payload = ['query'=>$query, 'top_k'=>40, 'is_available'=>true];
+        if (isset($filters['restaurantId'])) $payload['restaurant_id'] = $filters['restaurantId'];
+        $normalized = implode(' ', $terms);
+        $gateway = app(MeilisearchCatalogGateway::class);
+        $results = $gateway->searchMany([
+            ['key'=>'original','kind'=>'meals','payload'=>$payload],
+            ['key'=>'normalized','kind'=>'meals','payload'=>array_replace($payload,['query'=>$normalized])],
+        ], semanticRatio: 0.3);
+        if ($results === null) return null;
+        $ids = array_values(array_unique([...array_column($results['original'],'id'),...array_column($results['normalized'],'id')]));
+        $benchmark = RestaurantDescriptiveSearch::benchmarkObserver();
+        if ($ids === []) {
+            if ($benchmark !== null) $benchmark($query, ['original'=>[], 'normalized'=>[], 'union'=>[], 'eligible'=>[], 'supported'=>[], 'candidates'=>[]]);
+            return ['ids'=>[], 'ranked'=>false];
+        }
+
+        // Strip only the strict named-dish token requirements for this
+        // descriptive branch. Explicit business constraints remain intact.
+        unset($filters['requiredDishTerms'], $filters['descriptiveQuery'], $filters['descriptiveEvidence']);
+        $product = $this->availableProducts(Product::query())
+            ->whereHas('restaurant', fn (Builder $q): Builder => $q->where('restaurants.is_active',true)
+                ->where(fn (Builder $active): Builder => $active->whereNull('restaurants.suspension_until')->orWhere('restaurants.suspension_until','<=',now())))
+            ->whereIntegerInRaw('products.id',$ids);
+        $this->applyProductSearchFilters($product, $filters);
+        $eligible = $product->get(['products.id','products.name','products.description'])->keyBy('id');
+        $supported = [];
+        foreach ($ids as $position => $id) {
+            $meal = $eligible->get($id);
+            if ($meal === null) continue;
+            $name = mb_substr((string)$meal->name,0,100);
+            $description = mb_substr((string)$meal->description,0,160);
+            $score = RestaurantDescriptiveSearch::evidence($terms,$name,$description);
+            if ($score > 0 && (!RestaurantDescriptiveSearch::requiresCompleteEvidence($query) || $score === count($terms))) {
+                $supported[] = ['id'=>(int)$id,'name'=>$name,'description'=>$description,'score'=>$score,'position'=>$position];
+            }
+        }
+        usort($supported, fn ($a,$b) => ($b['score'] <=> $a['score']) ?: ($a['position'] <=> $b['position']));
+        // Where the menu contains a stronger-supported match, weaker partial
+        // ingredient matches must not compete with it merely because an
+        // embedding or model favors the broader related dish.
+        $best = $supported[0]['score'] ?? 0;
+        $supported = array_values(array_filter($supported, fn ($row) => $row['score'] === $best));
+        $candidates = array_map(fn ($row)=>array_intersect_key($row,['id'=>true,'name'=>true,'description'=>true]),array_slice($supported,0,10));
+        // Local QA-only benchmark seam. No public input or persisted setting
+        // can select this ablation. Both arms share retrieval and hydration.
+        if ($benchmark !== null) {
+            $deterministic = $benchmark($query, [
+                'original'=>array_column($results['original'], 'id'),
+                'normalized'=>array_column($results['normalized'], 'id'),
+                'union'=>$ids, 'eligible'=>$eligible->keys()->all(),
+                'supported'=>array_column($supported, 'id'), 'candidates'=>$candidates,
+            ]);
+            if ($deterministic === true) return ['ids'=>array_slice(array_column($candidates, 'id'), 0, 5), 'ranked'=>false];
+        }
+        if ($candidates === []) return ['ids'=>[], 'ranked'=>false];
+        $ranked = app(OllamaRestaurantRanker::class)->rank($query, $candidates);
+        return $ranked === null ? null : ['ids'=>$ranked, 'ranked'=>true];
+    }
+
+    /** All dish filters shared by pre-ranking eligibility and final hydration. */
+    private function applyProductSearchFilters(Builder $product, array $filters): void
+    {
+        $this->applySmartConstraints($product, $filters);
+        if (isset($filters['restaurantId'])) {
+            $product->where('products.restaurant_id', $filters['restaurantId']);
+        }
+        $this->applyFoodFilters($product, $filters);
+        if (isset($filters['cuisineId'])) {
+            $product->whereHas('restaurant.cuisineTypes', fn (Builder $cuisine): Builder => $cuisine->where('cuisine_types.id', $filters['cuisineId']));
+        }
+        if (($filters['hasOffers'] ?? false) === true) {
+            $product->whereHas('offers', fn (Builder $offer): Builder => $this->eligibleOffers($offer));
+        }
+        if (($filters['openNow'] ?? false) === true) {
+            $product->whereHas('restaurant', fn (Builder $merchant): Builder => RestaurantV2Availability::constrainOpen($merchant));
+        }
+
+        if (isset($filters['area'])) {
+            $area = '%'.addcslashes($filters['area'], '%_\\').'%';
+            $product->whereHas('restaurant', fn (Builder $restaurant): Builder => $restaurant->where(fn (Builder $location) => $location->where('city', 'like', $area)->orWhere('district', 'like', $area)));
+        }
+        foreach (['minPrice' => '>=', 'maxPrice' => '<='] as $key => $operator) {
+            if (isset($filters[$key])) {
+                $product->whereRaw($this->effectivePriceSql().' '.$operator.' (? + 0)', [...$this->effectivePriceBindings(), $filters[$key]]);
+            }
+        }
     }
 
     private function applySmartConstraints(Builder $product, array $filters): void
@@ -715,6 +883,18 @@ final class RestaurantV2CatalogService
         if (isset($filters['requiredTerm'])) {
             $pattern = RestaurantFoodSearchNormalizer::likePattern($filters['requiredTerm']);
             $product->where(fn (Builder $q) => $q->whereRaw(RestaurantFoodSearchNormalizer::sql('products.name').' LIKE ?', [$pattern])->orWhereRaw(RestaurantFoodSearchNormalizer::sql('products.description').' LIKE ?', [$pattern])->orWhere('products.search_tags', 'like', $pattern));
+        }
+        foreach ($filters['requiredDishTerms'] ?? [] as $term) {
+            $product->whereRaw(RestaurantFoodSearchNormalizer::sql('products.name').' LIKE ?', [RestaurantFoodSearchNormalizer::likePattern($term)]);
+        }
+        foreach ($filters['excludedTerms'] ?? [] as $term) {
+            $pattern = RestaurantFoodSearchNormalizer::likePattern($term);
+            $product->whereRaw(RestaurantFoodSearchNormalizer::sql('products.name').' NOT LIKE ?', [$pattern])
+                ->whereRaw(RestaurantFoodSearchNormalizer::sql('products.description').' NOT LIKE ?', [$pattern])
+                ->whereRaw("COALESCE(products.search_tags, '') NOT LIKE ?", [$pattern]);
+        }
+        if (!empty($filters['excludedItemTypes'])) {
+            $product->whereNotIn('products.item_type', $filters['excludedItemTypes']);
         }
         if (isset($filters['servings'])) {
             $product->where('products.servings', '>=', $filters['servings']);

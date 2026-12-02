@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Supermarket\Services;
 
+use App\Services\Search\RustCatalogGateway;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -12,6 +13,14 @@ final class SmSemanticProductSearchService
 {
     public function batchSearch(array $queries): ?array
     {
+        if (RustCatalogGateway::enabled()) {
+            return app(RustCatalogGateway::class)->batchProductSearch($queries);
+        }
+
+        if (\App\Services\Search\MeilisearchCatalogGateway::enabled()) {
+            return app(\App\Services\Search\MeilisearchCatalogGateway::class)->batchSearch($queries);
+        }
+
         $baseUrl = (string) config('services.dallelni_search.products_base_url');
         $authToken = (string) config('services.dallelni_search.auth_token');
         $timeout = (int) config('services.dallelni_search.timeout', 10);
@@ -75,6 +84,14 @@ final class SmSemanticProductSearchService
      */
     public function search(array $payload): ?array
     {
+        if (RustCatalogGateway::enabled()) {
+            return app(RustCatalogGateway::class)->search('products', $payload);
+        }
+
+        if (\App\Services\Search\MeilisearchCatalogGateway::enabled()) {
+            return app(\App\Services\Search\MeilisearchCatalogGateway::class)->search('products', $payload);
+        }
+
         $baseUrl = (string) config('services.dallelni_search.products_base_url');
         $authToken = (string) config('services.dallelni_search.auth_token');
         $timeout = (int) config('services.dallelni_search.timeout', 10);

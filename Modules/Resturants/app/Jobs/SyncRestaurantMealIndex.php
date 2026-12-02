@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Modules\Resturants\Jobs;
 
+use App\Services\Search\RustCatalogGateway;
+use App\Services\Search\RustCatalogSync;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -29,6 +31,14 @@ final class SyncRestaurantMealIndex implements ShouldQueue
     public function handle(): void
     {
         if (!config('services.dallelni_search.meal_index_enabled')) return;
+        if (RustCatalogGateway::enabled()) {
+            app(RustCatalogSync::class)->refreshMeal($this->productId);
+            return;
+        }
+        if (\App\Services\Search\MeilisearchCatalogGateway::enabled()) {
+            app(\App\Services\Search\MeilisearchCatalogReconciler::class)->refreshMeal($this->productId);
+            return;
+        }
         $base = rtrim((string) config('services.dallelni_search.restaurant_products_base_url'), '/');
         $token = (string) config('services.dallelni_search.auth_token');
         if ($base === '' || $token === '') throw new \RuntimeException('Meal index configuration is incomplete.');

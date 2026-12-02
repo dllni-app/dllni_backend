@@ -55,7 +55,7 @@ final class UserRestaurantProductsSearchService
     {
         $payload = [
             'query' => $text,
-            'top_k' => max($perPage * $page, $perPage),
+            'top_k' => \App\Services\Search\CatalogSearchWindow::DEFAULT_LIMIT,
         ];
 
         if ($categoryId !== null) {

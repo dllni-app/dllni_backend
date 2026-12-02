@@ -36,6 +36,19 @@ final class RestaurantV2SearchController
             $text = $resolved['text'];
             $filters = $resolved['filters'];
             $interpretation = $resolved['interpretation'];
+            if (isset($filters['descriptiveQuery'])) {
+                $selection = $this->catalog->descriptiveCandidates($filters['descriptiveQuery'], $filters);
+                unset($filters['descriptiveQuery'], $filters['descriptiveEvidence']);
+                if ($selection !== null) {
+                    // Candidate membership is final; the regular catalog path
+                    // revalidates prices, availability and all other filters.
+                    unset($filters['requiredDishTerms']);
+                    $filters['candidateIds'] = $selection['ids'];
+                    $text = '';
+                    $interpretation['searchText'] = '';
+                    if ($selection['ranked']) $interpretation['source'] = 'ollama';
+                }
+            }
         }
         $request->attributes->set('restaurant_home_thumbnail', true);
         $result = $this->catalog->search(

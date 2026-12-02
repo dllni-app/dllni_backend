@@ -364,22 +364,19 @@ it('shows a supermarket store by id', function (): void {
         ->assertJsonPath('store.highestOffer.id', $offer->id)
         ->assertJsonStructure([
             'store' => [
-                'owner',
                 'storeHours',
                 'categories',
                 'products',
                 'offers',
                 'coupons',
-                'orders',
-                'documents',
-                'trustLogs',
-                'dailyStats',
-                'commissionRules',
-                'assistantQueries',
-                'recurringOrders',
-                // 'staff',
+                'isOpenNow',
             ],
         ]);
+
+    // The customer resource intentionally excludes merchant-only relations.
+    foreach (['owner', 'ownerUserId', 'orders', 'documents', 'trustLogs', 'dailyStats', 'commissionRules', 'assistantQueries', 'recurringOrders', 'staff'] as $privateField) {
+        $response->assertJsonMissingPath('store.'.$privateField);
+    }
 
     expect((float) $response->json('store.highestOfferDiscountValue'))->toBe(30.0);
 

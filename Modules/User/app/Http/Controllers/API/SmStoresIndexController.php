@@ -102,7 +102,7 @@ final class SmStoresIndexController
 
         $payload = [
             'query' => $query,
-            'top_k' => $request->integer('top_k', max($perPage * $page, $perPage)),
+            'top_k' => $request->integer('top_k', \App\Services\Search\CatalogSearchWindow::DEFAULT_LIMIT),
         ];
 
         $isActive = $request->input('is_active', $request->input('filter.isActive'));
@@ -136,6 +136,9 @@ final class SmStoresIndexController
         $stores = SmStore::query()
             ->whereIn('id', $ids)
             ->where('is_active', true)
+            ->when(isset($payload['is_active']), fn ($q) => $q->where('is_active', $payload['is_active']))
+            ->when(isset($payload['is_featured']), fn ($q) => $q->where('is_featured', $payload['is_featured']))
+            ->when(isset($payload['average_rating_min']), fn ($q) => $q->where('average_rating', '>=', $payload['average_rating_min']))
             ->where(fn ($q) => $q->whereNull('suspension_until')->orWhere('suspension_until', '<=', $now))
             ->with('owner', 'highestDiscountOffer')
             ->get()

@@ -77,7 +77,7 @@ final class SmStoreShowController
                     ? Favorite::query()
                         ->where('user_id', $user->id)
                         ->where('favorable_type', $favoriteType)
-                        ->whereIn('favorable_id', $products->modelKeys())
+                        ->whereIn('favorable_id', $products->pluck('id')->all())
                         ->pluck('favorable_id')
                         ->flip()
                     : collect();

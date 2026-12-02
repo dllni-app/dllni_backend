@@ -97,7 +97,7 @@ final class SmProductsSearchController
 
         $payload = [
             'query' => $query,
-            'top_k' => $request->integer('top_k', max($perPage * $page, $perPage)),
+            'top_k' => $request->integer('top_k', \App\Services\Search\CatalogSearchWindow::DEFAULT_LIMIT),
         ];
 
         $storeId = $request->input('store_id', $request->input('filter.storeId'));
@@ -137,6 +137,11 @@ final class SmProductsSearchController
         $products = SmProduct::query()
             ->whereIn('id', $ids)
             ->where('is_available', true)
+            ->when(isset($payload['store_id']), fn ($q) => $q->where('store_id', (int) $payload['store_id']))
+            ->when(isset($payload['category_id']), fn ($q) => $q->where('category_id', (int) $payload['category_id']))
+            ->when(isset($payload['price_min']), fn ($q) => $q->where('price', '>=', $payload['price_min']))
+            ->when(isset($payload['price_max']), fn ($q) => $q->where('price', '<=', $payload['price_max']))
+            ->when(isset($payload['is_available']), fn ($q) => $q->where('is_available', $payload['is_available']))
             ->whereHas('store', fn ($storeQuery) => $storeQuery
                 ->where('is_active', true)
                 ->where(fn ($q) => $q

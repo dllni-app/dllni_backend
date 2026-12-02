@@ -59,7 +59,7 @@ final class RestaurantSearchController
         $payload = [
             'query' => $query,
             'restaurant_id' => (string) $restaurantId,
-            'top_k' => $request->integer('top_k', max($perPage * $page, $perPage)),
+            'top_k' => $request->integer('top_k', \App\Services\Search\CatalogSearchWindow::DEFAULT_LIMIT),
         ];
 
         $categoryId = $request->input('filter.categoryId');

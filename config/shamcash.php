@@ -9,8 +9,9 @@ return [
     'checkout_enabled' => (bool) env('SHAM_CASH_CHECKOUT_ENABLED', false),
     // Coordinated commerce cutover. Keep false until all domain slices pass.
     'commerce_required' => (bool) env('SHAM_CASH_COMMERCE_REQUIRED', false),
-    // Cleaning cutover is independent until all cleaning payment journeys pass.
-    'cleaning_required' => (bool) env('SHAM_CASH_CLEANING_REQUIRED', false),
+    // Cleaning always uses verified electronic collection. A paused or
+    // unavailable provider cannot re-enable a legacy cash booking.
+    'cleaning_required' => true,
     // Independent release gates; recovery can read while new refunds are paused.
     'refunds_enabled' => (bool) env('SHAM_CASH_REFUNDS_ENABLED', false),
     'reconciliation_enabled' => (bool) env('SHAM_CASH_RECONCILIATION_ENABLED', false),

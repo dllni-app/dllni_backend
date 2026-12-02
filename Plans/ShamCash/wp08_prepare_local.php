@@ -12,7 +12,7 @@ if (!$guard->isLocalDatabase() || file_exists(base_path('bootstrap/cache/config.
     throw new \RuntimeException('Refuse non-local or cached configuration');
 }
 $db = \Illuminate\Support\Facades\DB::connection();
-foreach (['sandbox_enabled','checkout_enabled','commerce_required','cleaning_required','refunds_enabled','reconciliation_enabled'] as $flag) {
+foreach (['sandbox_enabled','checkout_enabled','commerce_required','refunds_enabled','reconciliation_enabled'] as $flag) {
     if (config('shamcash.'.$flag) === true) {
         throw new \RuntimeException('Refuse preparation with payment activation enabled');
     }
@@ -77,7 +77,6 @@ if ($admins->count() !== 1) {
     throw new \RuntimeException('Expected one active local administrative account');
 }
 \Illuminate\Support\Facades\Auth::setUser($admins->sole());
-config(['cleaning_v3_catalog.qa_enabled' => false]);
 $version = $db->transaction(function () {
     $draft = \Modules\Cleaning\Models\CleaningV3CatalogVersion::query()
         ->where('version_key', 'a1aad1a0-0000-4000-8000-000000000004')->lockForUpdate()->firstOrFail();
@@ -115,12 +114,9 @@ if (!is_string($original)) {
 $updated = $original;
 $settings = [
     'TELESCOPE_ENABLED' => 'false',
-    'CLEANING_V3_QA_ENABLED' => 'false',
-    'CLEANING_V3_INDEPENDENT_DAILY_BOOKINGS_ENABLED' => 'true',
     'SHAM_CASH_SANDBOX_ENABLED' => 'false',
     'SHAM_CASH_CHECKOUT_ENABLED' => 'false',
     'SHAM_CASH_COMMERCE_REQUIRED' => 'false',
-    'SHAM_CASH_CLEANING_REQUIRED' => 'false',
     'SHAM_CASH_REFUNDS_ENABLED' => 'false',
     'SHAM_CASH_RECONCILIATION_ENABLED' => 'false',
 ];

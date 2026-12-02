@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Resturants\Services;
 
+use App\Services\Search\RustCatalogGateway;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -16,6 +17,14 @@ final class RestaurantSemanticProductSearchService
      */
     public function search(array $payload): ?array
     {
+        if (RustCatalogGateway::enabled()) {
+            return app(RustCatalogGateway::class)->search('meals', $payload);
+        }
+
+        if (\App\Services\Search\MeilisearchCatalogGateway::enabled()) {
+            return app(\App\Services\Search\MeilisearchCatalogGateway::class)->search('meals', $payload);
+        }
+
         $baseUrl = (string) config('services.dallelni_search.restaurant_products_base_url', config('services.dallelni_search.products_base_url'));
         $authToken = (string) config('services.dallelni_search.auth_token');
         $timeout = (int) config('services.dallelni_search.timeout', 10);

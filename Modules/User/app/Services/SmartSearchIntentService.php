@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Modules\User\Services;
 
 use App\Services\GeminiProductService;
+use App\Services\Search\MeilisearchCatalogGateway;
+use App\Services\Search\OllamaRestaurantRanker;
 use Throwable;
 
 final class SmartSearchIntentService
@@ -17,10 +19,18 @@ final class SmartSearchIntentService
     /**
      * @return array<string, mixed>
      */
-    public function interpret(string $section, string $query, ?string $locale = 'ar'): array
+    public function interpret(string $section, string $query, ?string $locale = 'ar', bool $allowLocalRestaurant = false): array
     {
         $query = mb_trim($query);
         $payload = null;
+
+        // Experimental V2 search is deterministic first. The local model is
+        // used only later to rank already eligible descriptive candidates.
+        // Neither model failure nor an ordinary name search calls cloud AI.
+        if ($section === 'restaurant' && $allowLocalRestaurant
+            && (MeilisearchCatalogGateway::enabled() || OllamaRestaurantRanker::enabled())) {
+            return $this->fallbackRestaurant($query) + ['source' => 'fallback'];
+        }
 
         try {
             $payload = $this->gemini->interpretSmartSearch($section, $query, $locale);

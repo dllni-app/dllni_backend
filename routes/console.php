@@ -436,3 +436,9 @@ Artisan::command(
 if (app()->environment('local') && config('telescope.enabled') && class_exists(Laravel\Telescope\Telescope::class)) {
     Schedule::command('telescope:prune --hours=48')->daily();
 }
+
+// Experimental search synchronization is local-only and explicitly enabled.
+// Periodic reconciliation also covers bulk SQL updates and related-model changes.
+if (\App\Services\Search\MeilisearchCatalogGateway::enabled() && config('meilisearch_catalog.sync_enabled')) {
+    Schedule::command('search:catalog-reconcile --apply')->everyFiveMinutes()->withoutOverlapping(20);
+}

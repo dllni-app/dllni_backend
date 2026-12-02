@@ -26,7 +26,7 @@ foreach ($repo in $apps) {
         $args += "--dart-define=API_BASE_URL=$base"
     }
     if ($repo -eq 'dllni-user-app') {
-        $args += @('--dart-define=SHAM_CASH_CUSTOMER_UI=true','--dart-define=ENABLE_CLEANING_V3_RENDERER=true')
+        $args += '--dart-define=SHAM_CASH_CUSTOMER_UI=true'
     }
     Write-Output ('BUILD START ' + $repo)
     # Windows PowerShell treats native stderr warnings as terminating
