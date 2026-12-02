@@ -47,6 +47,8 @@ final class CleaningBooking extends Model
         'customer_id',
         'worker_id',
         'preferred_worker_id',
+        'specific_worker_ids',
+        'specific_worker_offer_expires_at',
         'assignment_mode',
         'converted_from_preferred_worker',
         'converted_from_preferred_worker_at',
@@ -213,6 +215,8 @@ final class CleaningBooking extends Model
         return [
             'status' => CleaningBookingStatus::class,
             'assignment_mode' => CleaningAssignmentMode::class,
+            'specific_worker_ids' => 'array',
+            'specific_worker_offer_expires_at' => 'datetime',
             'converted_from_preferred_worker' => 'boolean',
             'converted_from_preferred_worker_at' => 'datetime',
             'preferred_worker_rejection_worker_id' => 'integer',
@@ -252,6 +256,24 @@ final class CleaningBooking extends Model
             'address_longitude' => 'decimal:8',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    /** @return list<int> */
+    public function specificWorkerIds(): array
+    {
+        return array_values(array_unique(array_map('intval', $this->getAttribute('specific_worker_ids') ?? [])));
+    }
+
+    public function isSpecificWorkerOfferExpired(): bool
+    {
+        return $this->specificWorkerIds() !== []
+            && $this->specific_worker_offer_expires_at !== null
+            && $this->specific_worker_offer_expires_at->lte(now());
+    }
+
+    public function allowsSpecificWorker(int $workerId): bool
+    {
+        return $this->specificWorkerIds() === [] || in_array($workerId, $this->specificWorkerIds(), true);
     }
 
     public function resolvedAssignmentMode(): string

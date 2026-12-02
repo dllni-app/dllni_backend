@@ -67,6 +67,13 @@ final class NotificationTemplateResolver
         string $resolvedLocale,
         ?string $requestedLocale,
     ): ?array {
+        if ($canonicalType === 'cleaning.booking.order_cancelled' && ($context['action'] ?? null) === 'selected_workers_timeout') {
+            return [
+                'title' => 'تم إلغاء طلب التنظيف',
+                'body' => 'تم إلغاء طلب التنظيف رقم :booking_number لعدم اكتمال قبول العمال المختارين خلال 6 ساعات.',
+            ];
+        }
+
         if (
             $canonicalType !== 'cleaning.booking.worker_assigned'
             || ($context['actor_role'] ?? null) !== 'admin'

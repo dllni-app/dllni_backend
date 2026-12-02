@@ -54,6 +54,14 @@ Artisan::command('delivery:recover-driver-trust', function (): int {
 
 Schedule::command('delivery:recover-driver-trust')->daily();
 
+Artisan::command('cleaning:expire-selected-worker-offers', function (): int {
+    $count = app(\Modules\Cleaning\Services\CleaningSpecificWorkerExpiryService::class)->expireDue();
+    $this->info("Expired selected-worker offers: {$count}");
+
+    return 0;
+});
+Schedule::command('cleaning:expire-selected-worker-offers')->everyMinute()->withoutOverlapping();
+
 Artisan::command('cleaning:map-legacy-zones-to-neighborhoods {--dry-run}', function (CleaningNeighborhoodResolver $resolver): int {
     $dryRun = (bool) $this->option('dry-run');
     $summary = [

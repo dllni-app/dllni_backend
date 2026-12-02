@@ -94,6 +94,13 @@ final class UserCleaningOrderService
                 ]);
             }
 
+            $selectedWorkerIds = array_values(array_unique(array_map('intval', $validated['preferredWorkerIds'] ?? [])));
+            if (count($selectedWorkerIds) > 1 && count($selectedWorkerIds) !== $requestedWorkers) {
+                throw ValidationException::withMessages([
+                    'preferredWorkerIds' => ['يجب أن يساوي عدد العمال المختارين عدد العمال المطلوبين.'],
+                ]);
+            }
+
             $plannedWorkerRoomAssignments = $this->plannedWorkerRoomAssignments(
                 $normalizedPropertyType,
                 $normalizedPropertyDetails,
@@ -122,6 +129,8 @@ final class UserCleaningOrderService
                     ? $normalizedInput['preferredWorkerId']
                     : null,
                 'assignment_mode' => $resolvedAssignmentMode,
+                'specific_worker_ids' => count($selectedWorkerIds) > 1 ? $selectedWorkerIds : null,
+                'specific_worker_offer_expires_at' => count($selectedWorkerIds) > 1 ? now()->addHours(6) : null,
                 'number_of_workers' => $requestedWorkers,
                 'gender_preference' => $validated['genderPreference'] ?? GenderPreference::Any->value,
                 'cancellation_policy_id' => $validated['cancellationPolicyId'] ?? $this->defaultCancellationPolicyId(),
@@ -171,6 +180,16 @@ final class UserCleaningOrderService
                 ->whereKey($booking->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($booking->specificWorkerIds() !== [] && (
+                (array_key_exists('numberOfWorkers', $validated) && (int) $validated['numberOfWorkers'] !== count($booking->specificWorkerIds()))
+                || (isset($validated['preferredWorkerId']))
+                || (isset($validated['assignmentMode']) && $validated['assignmentMode'] !== 'open_count')
+            )) {
+                throw ValidationException::withMessages([
+                    'preferredWorkerIds' => ['لا يمكن تغيير العمال المختارين في الطلب الحالي.'],
+                ]);
+            }
 
             $hasAcceptedAssignments = $booking->workerAssignments()
                 ->where('status', CleaningBookingWorkerAssignmentStatus::Accepted->value)

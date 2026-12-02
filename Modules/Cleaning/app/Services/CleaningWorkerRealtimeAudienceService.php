@@ -37,6 +37,8 @@ final class CleaningWorkerRealtimeAudienceService
             ->filter(static fn (mixed $workerId): bool => is_numeric($workerId) && (int) $workerId > 0)
             ->map(static fn (mixed $workerId): int => (int) $workerId);
 
+        $workerIds = $workerIds->merge($booking->specificWorkerIds());
+
         $workerIds = $workerIds->merge(
             $booking->workerAssignments()
                 ->pluck('worker_id')

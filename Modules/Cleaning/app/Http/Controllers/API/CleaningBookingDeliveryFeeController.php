@@ -161,6 +161,8 @@ final class CleaningBookingDeliveryFeeController
 
     private function ensureWorkerCanViewBooking(CleaningBooking $booking, Worker $worker): void
     {
+        abort_unless($booking->allowsSpecificWorker((int) $worker->id), 403);
+
         $hasWorkerAssignment = $booking->workerAssignments()
             ->where('worker_id', $worker->id)
             ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())
@@ -173,6 +175,8 @@ final class CleaningBookingDeliveryFeeController
 
     private function ensureWorkerCanActOnBooking(CleaningBooking $booking, Worker $worker): void
     {
+        abort_unless($booking->allowsSpecificWorker((int) $worker->id), 403);
+
         $hasWorkerAssignment = $booking->workerAssignments()
             ->where('worker_id', $worker->id)
             ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())

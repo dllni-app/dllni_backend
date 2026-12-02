@@ -927,6 +927,10 @@ final class CleaningBookingService
     {
         $workerId = (int) $worker->id;
 
+        if (in_array($workerId, $booking->specificWorkerIds(), true)) {
+            return true;
+        }
+
         if ($booking->worker_id !== null && (int) $booking->worker_id === $workerId) {
             return true;
         }

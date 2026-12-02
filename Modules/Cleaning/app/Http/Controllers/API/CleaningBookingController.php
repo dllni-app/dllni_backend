@@ -49,7 +49,15 @@ final class CleaningBookingController
 
     public function index(CleaningBookingFilterRequest $request): AnonymousResourceCollection
     {
-        $bookings = CleaningBooking::getQuery()
+        $worker = $request->user()?->worker;
+        $query = CleaningBooking::getQuery();
+        if ($worker instanceof Worker) {
+            $query->where(function ($offers) use ($worker): void {
+                $offers->whereNull('specific_worker_ids')
+                    ->orWhereJsonContains('specific_worker_ids', (int) $worker->id);
+            });
+        }
+        $bookings = $query
             ->with([
                 'customer',
                 'worker.user',
@@ -209,6 +217,9 @@ final class CleaningBookingController
     /** @throws Throwable */
     public function update(CleaningBookingRequest $request, CleaningBooking $cleaning_booking): CleaningBookingResource
     {
+        $worker = $request->user()?->worker;
+        abort_if($worker instanceof Worker && ! $cleaning_booking->allowsSpecificWorker((int) $worker->id), 403);
+
         $updated = $this->cleaningBookingService->update(
             CleaningBookingData::from($request->validated()),
             $cleaning_booking
@@ -221,6 +232,9 @@ final class CleaningBookingController
 
     public function destroy(CleaningBooking $cleaning_booking): Response
     {
+        $worker = Auth::user()?->worker;
+        abort_if($worker instanceof Worker && ! $cleaning_booking->allowsSpecificWorker((int) $worker->id), 403);
+
         $cleaning_booking->delete();
 
         return response()->noContent();
@@ -384,6 +398,8 @@ final class CleaningBookingController
         if (! $worker) {
             abort(403, 'User must have an associated worker.');
         }
+
+        abort_unless($booking->allowsSpecificWorker((int) $worker->id), 403);
 
         $hasWorkerAssignment = $booking->workerAssignments()
             ->where('worker_id', $worker->id)

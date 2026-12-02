@@ -132,6 +132,16 @@ trait CleaningBookingFilterQuery
                     $pending->where('status', CleaningBookingStatus::Pending)
                         ->whereNull('worker_id')
                         ->whereNull('preferred_worker_id')
+                        ->where(function (Builder $offers) use ($worker): void {
+                            $offers->whereNull('specific_worker_ids')
+                                ->orWhere(function (Builder $selected) use ($worker): void {
+                                    $selected->whereJsonContains('specific_worker_ids', (int) $worker->id)
+                                        ->where(function (Builder $deadline): void {
+                                            $deadline->whereNull('specific_worker_offer_expires_at')
+                                                ->orWhere('specific_worker_offer_expires_at', '>', now());
+                                        });
+                                });
+                        })
                         ->when(
                             $preferredWorkType === WorkerPreferredWorkType::Cleaning,
                             fn (Builder $query): Builder => $query->where('property_type', '!=', UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE)

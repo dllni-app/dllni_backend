@@ -41,7 +41,8 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
         $booking = CleaningBooking::find($this->cleaningBookingId);
         if (! $booking instanceof CleaningBooking
             || $booking->status !== CleaningBookingStatus::Pending
-            || $booking->remainingWorkerCount() === 0) {
+            || $booking->remainingWorkerCount() === 0
+            || $booking->isSpecificWorkerOfferExpired()) {
             return;
         }
 
@@ -125,6 +126,7 @@ final class NotifyEligibleWorkersNewOrderJob implements ShouldQueue
                     && $booking->gender_preference !== GenderPreference::Any,
                 fn ($query) => $query->where('gender', $booking->gender_preference->value),
             )
+            ->when($booking->specificWorkerIds() !== [], fn ($query) => $query->whereIn('id', $booking->specificWorkerIds()))
             ->whereNotIn('id', array_values(array_unique(array_merge($rejectedWorkerIds, $acceptedWorkerIds))))
             ->with(['user', 'deposit'])
             ->chunkById(50, function ($workers) use (

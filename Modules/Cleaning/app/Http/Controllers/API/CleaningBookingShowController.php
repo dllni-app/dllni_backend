@@ -38,6 +38,8 @@ final class CleaningBookingShowController
             return;
         }
 
+        abort_unless($booking->allowsSpecificWorker((int) $worker->id), 403);
+
         $hasAcceptedAssignment = $booking->workerAssignments()
             ->where('worker_id', $worker->id)
             ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())
@@ -51,7 +53,9 @@ final class CleaningBookingShowController
             ? $booking->status
             : CleaningBookingStatus::tryFrom((string) $booking->status);
 
-        if ($status === CleaningBookingStatus::Pending && ! $booking->isTeamFulfilled()) {
+        if ($status === CleaningBookingStatus::Pending && ! $booking->isTeamFulfilled()
+            && ! $booking->isSpecificWorkerOfferExpired()
+            && ($booking->specificWorkerIds() === [] || ! $booking->rejections()->where('worker_id', $worker->id)->exists())) {
             return;
         }
 

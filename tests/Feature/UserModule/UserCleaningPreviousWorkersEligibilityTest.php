@@ -405,3 +405,101 @@ it('rejects a preferred worker that can no longer receive new requests', functio
         'status' => CleaningBookingStatus::Pending,
     ]))->toThrow(ValidationException::class, 'Selected worker cannot receive new cleaning requests.');
 });
+
+
+it('restricts a multi-worker previous-worker order to exactly the selected workers and expires incomplete teams after six hours', function (string $scenario): void {
+    \Illuminate\Support\Facades\Notification::fake();
+    seedPreviousWorkerEligibilitySettings();
+    seedPreviousWorkerOrderPolicies();
+
+    $customer = User::factory()->create();
+    $workers = Worker::factory()->count(3)->create([
+        'trust_score' => 80,
+        'home_address' => 'Worker Home',
+        'home_latitude' => 36.1795,
+        'home_longitude' => 37.1082,
+        'preferred_work_type' => 'both',
+    ]);
+    foreach ($workers as $worker) {
+        seedPreviousWorkerDeposit($worker, 1000000);
+        createCompletedCleaningAssignment($customer, $worker);
+    }
+
+    $selected = $workers->take(2)->pluck('id')->all();
+    Sanctum::actingAs($customer);
+    $response = $this->postJson('/api/v1/user/cleaning/orders', [
+        'propertyType' => 'apartment',
+        'propertyDetails' => [
+            'address' => 'Aleppo',
+            'location_name' => 'Home',
+            'rooms' => 4,
+            'bedrooms' => 2,
+            'bathrooms' => 2,
+            'living_room_size' => 'medium',
+        ],
+        'scheduledDate' => now()->addDay()->toDateString(),
+        'scheduledTime' => '11:00',
+        'addressLatitude' => 36.1795,
+        'addressLongitude' => 37.1082,
+        'genderPreference' => 'any',
+        'assignmentMode' => 'open_count',
+        'preferredWorkerIds' => $selected,
+        'numberOfWorkers' => 2,
+        'termsAccepted' => true,
+    ])->assertCreated();
+
+    $id = (int) $response->json('order.id');
+    $booking = CleaningBooking::findOrFail($id);
+    expect($booking->specificWorkerIds())->toBe($selected);
+    (new \App\Jobs\NotifyEligibleWorkersNewOrderJob($id))->handle();
+    foreach ($workers->take(2) as $worker) {
+        \Illuminate\Support\Facades\Notification::assertSentTo($worker->user, \App\Notifications\Cleaning\NewOrderRequestNotification::class);
+        Sanctum::actingAs($worker->user);
+        $list = $this->getJson('/api/v1/cleaning-bookings?filter[forCurrentWorker]=1&filter[status]=pending')->assertOk();
+        expect(collect($list->json('data'))->pluck('id')->all())->toContain($id);
+        $this->getJson("/api/v1/cleaning-bookings/{$id}")->assertOk();
+    }
+
+    $outsider = $workers[2];
+    \Illuminate\Support\Facades\Notification::assertNotSentTo($outsider->user, \App\Notifications\Cleaning\NewOrderRequestNotification::class);
+    Sanctum::actingAs($outsider->user);
+    $list = $this->getJson('/api/v1/cleaning-bookings?filter[forCurrentWorker]=1&filter[status]=pending')->assertOk();
+    expect(collect($list->json('data'))->pluck('id')->all())->not->toContain($id);
+    $this->getJson("/api/v1/cleaning-bookings/{$id}")->assertForbidden();
+
+    expect(fn () => app(\Modules\Cleaning\Services\CleaningBookingTeamService::class)->acceptWorker($booking, $outsider))
+        ->toThrow(\InvalidArgumentException::class);
+
+    if ($scenario !== 'none') {
+        Sanctum::actingAs($workers[0]->user);
+        $this->postJson("/api/v1/cleaning-bookings/{$id}/accept")->assertOk();
+        expect($booking->fresh()->acceptedWorkerCount())->toBe(1);
+    }
+
+    if ($scenario === 'complete') {
+        Sanctum::actingAs($workers[1]->user);
+        $this->postJson("/api/v1/cleaning-bookings/{$id}/accept")->assertOk();
+        expect($booking->fresh()->status)->toBe(CleaningBookingStatus::WorkerAssigned);
+    } elseif ($scenario === 'rejected') {
+        Sanctum::actingAs($workers[1]->user);
+        $this->postJson("/api/v1/cleaning-bookings/{$id}/reject", ['reason' => 'Unavailable'])->assertOk();
+    }
+    \Illuminate\Support\Facades\Auth::forgetGuards();
+
+    $expiry = app(\Modules\Cleaning\Services\CleaningSpecificWorkerExpiryService::class);
+    $this->travel(359)->minutes();
+    expect($expiry->expire($id))->toBeFalse();
+    $this->travel(1)->minutes();
+    if ($scenario === 'complete') {
+        expect($expiry->expireDue())->toBe(0)
+            ->and($booking->fresh()->status)->toBe(CleaningBookingStatus::WorkerAssigned);
+        return;
+    }
+    expect($expiry->expireDue())->toBe(1)
+        ->and($expiry->expireDue())->toBe(0);
+    expect($booking->fresh()->status)->toBe(CleaningBookingStatus::Cancelled)
+        ->and($booking->fresh()->cancelled_by_role)->toBe('system');
+    \Illuminate\Support\Facades\Notification::assertSentTo($customer, \App\Notifications\Cleaning\BookingLifecycleNotification::class, function ($notification) use ($customer): bool {
+        return str_contains(json_encode($notification->toArray($customer), JSON_UNESCAPED_UNICODE), 'selected_workers_timeout');
+    });
+})->with(['none', 'partial', 'rejected', 'complete']);

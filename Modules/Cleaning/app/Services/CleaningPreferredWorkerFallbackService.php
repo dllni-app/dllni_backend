@@ -43,6 +43,10 @@ final class CleaningPreferredWorkerFallbackService
 
     private function isEligibleForConversion(CleaningBooking $booking): bool
     {
+        if ($booking->specificWorkerIds() !== []) {
+            return false;
+        }
+
         if ($booking->status !== CleaningBookingStatus::Pending) {
             return false;
         }

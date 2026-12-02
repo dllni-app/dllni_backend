@@ -217,6 +217,10 @@ final class CleaningBookingTeamService
         return DB::transaction(function () use ($booking, $worker, $reason, $applyWorkerPenalty): CleaningBooking {
             $booking = $this->lockBooking($booking->id);
 
+            if (! $booking->allowsSpecificWorker((int) $worker->id)) {
+                throw new InvalidArgumentException('Booking is reserved for selected workers.');
+            }
+
             if (! in_array($booking->status, [CleaningBookingStatus::Pending, CleaningBookingStatus::WorkerAssigned], true)) {
                 throw new InvalidArgumentException('Booking cannot be rejected in current status.');
             }
@@ -312,7 +316,7 @@ final class CleaningBookingTeamService
                 $booking->specificWorkerIds(),
             )));
             $booking->forceFill([
-                'specific_worker_ids' => $newWorkerIds,
+                'specific_worker_ids' => $newWorkerIds === [] ? null : $newWorkerIds,
                 'preferred_worker_id' => (int) ($booking->preferred_worker_id ?? 0) === (int) $outgoing->id
                     ? (int) $incoming->id
                     : $booking->preferred_worker_id,
@@ -501,6 +505,7 @@ final class CleaningBookingTeamService
         if ($finalizeBooking && $acceptedAssignments->isNotEmpty()) {
             $booking->forceFill([
                 'status' => CleaningBookingStatus::WorkerAssigned,
+                'specific_worker_offer_expires_at' => null,
                 'worker_id' => $primaryWorkerId,
                 'travel_fee' => round($totalTravelFee, 2),
                 'admin_margin_amount' => round($totalAdminMargin, 2),
@@ -670,6 +675,12 @@ final class CleaningBookingTeamService
 
     private function ensureAcceptableBooking(CleaningBooking $booking, Worker $worker): void
     {
+        if (! $booking->allowsSpecificWorker((int) $worker->id)
+            || ($booking->specificWorkerIds() !== [] && ($booking->isSpecificWorkerOfferExpired()
+                || $booking->rejections()->where('worker_id', $worker->id)->exists()))) {
+            throw new InvalidArgumentException('Booking is reserved for selected workers or the offer has expired.');
+        }
+
         if ($booking->status === CleaningBookingStatus::Cancelled || $booking->status === CleaningBookingStatus::Completed) {
             throw new InvalidArgumentException('Booking cannot be accepted in current status.');
         }

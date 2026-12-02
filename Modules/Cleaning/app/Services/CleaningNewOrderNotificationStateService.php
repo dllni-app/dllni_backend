@@ -8,12 +8,13 @@ use App\Notifications\Cleaning\NewOrderRequestNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Notifications\DatabaseNotification;
 use Modules\Cleaning\Models\CleaningBooking;
+use Modules\Cleaning\Enums\CleaningBookingStatus;
 
 final class CleaningNewOrderNotificationStateService
 {
     public function closeForFulfilledBooking(CleaningBooking $booking): void
     {
-        if (! $booking->isTeamFulfilled()) {
+        if (! $booking->isTeamFulfilled() && $booking->status !== CleaningBookingStatus::Cancelled) {
             return;
         }
 
