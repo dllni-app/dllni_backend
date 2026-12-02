@@ -1,0 +1,420 @@
+{
+  "info": {
+    "name": "Sham Cash Staging",
+    "description": "Create and select a Postman environment. Add the provider-issued staging Agent Key as SHAM_CASH_SANDBOX_AGENT_KEY and Base64 Secret Key as SHAM_CASH_SANDBOX_ENCRYPTION_KEY. Keep both values local. Run createBill followed by getBillInfo, or send getTransactions independently. Each request generates a fresh compact JWE. createBill creates an unpaid test bill and stores its number for lookup. Send refundBill individually with explicit refund variables and use a paid staging test bill.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "createBill",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const response = pm.response.json();",
+              "const submitted = JSON.parse(pm.variables.get('shamcash_plaintext_for_request'));",
+              "",
+              "pm.test('Created bill matches the request and is pending', () => {",
+              "    const bill = response.data;",
+              "    pm.expect(bill).to.be.an('object');",
+              "    pm.expect(bill.billNo === submitted.billNo, 'bill number matches').to.be.true;",
+              "    pm.expect(Number(bill.amount)).to.equal(submitted.amount);",
+              "    pm.expect(bill.currencyId).to.equal(submitted.currencyId);",
+              "    pm.expect(bill.statusId).to.equal(1);",
+              "    pm.expect(bill.tranId).to.be.null;",
+              "    pm.expect(typeof bill.paymentUrl === 'string' && bill.paymentUrl.startsWith('https://'), 'HTTPS payment URL present').to.be.true;",
+              "",
+              "    if (pm.response.code === 200 && response.result === 2500 && response.succeeded === true) {",
+              "        pm.collectionVariables.set('shamcash_bill_no', bill.billNo);",
+              "        pm.variables.set('shamcash_created_bill', JSON.stringify({",
+              "            billNo: bill.billNo,",
+              "            amount: Number(bill.amount),",
+              "            currencyId: bill.currencyId",
+              "        }));",
+              "    }",
+              "});"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{shamcash_request_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://dev.shamlogix.tech/services/api/ElectronicPayment/createBill",
+          "protocol": "https",
+          "host": [
+            "dev",
+            "shamlogix",
+            "tech"
+          ],
+          "path": [
+            "services",
+            "api",
+            "ElectronicPayment",
+            "createBill"
+          ]
+        },
+        "description": "Creates one unpaid staging bill with amount 1 and currencyId 1 using a new bill number each time. The callback and redirect use reserved example addresses. A successful creation saves the bill number to the collection variable shamcash_bill_no."
+      },
+      "response": []
+    },
+    {
+      "name": "getBillInfo",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const response = pm.response.json();",
+              "const submitted = JSON.parse(pm.variables.get('shamcash_plaintext_for_request'));",
+              "",
+              "pm.test('Lookup returns the requested bill', () => {",
+              "    const bill = response.data;",
+              "    pm.expect(bill).to.be.an('object');",
+              "    pm.expect(bill.billNo === submitted.billNo, 'bill number matches').to.be.true;",
+              "    pm.expect([1, 2, 3, 4, 5]).to.include(bill.statusId);",
+              "});",
+              "",
+              "const created = JSON.parse(pm.variables.get('shamcash_created_bill') || 'null');",
+              "if (created?.billNo === submitted.billNo) {",
+              "    pm.test('Lookup matches the amount and currency from createBill', () => {",
+              "        pm.expect(Number(response.data?.amount)).to.equal(created.amount);",
+              "        pm.expect(response.data?.currencyId).to.equal(created.currencyId);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{shamcash_request_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://dev.shamlogix.tech/services/api/ElectronicPayment/getBillInfo",
+          "protocol": "https",
+          "host": [
+            "dev",
+            "shamlogix",
+            "tech"
+          ],
+          "path": [
+            "services",
+            "api",
+            "ElectronicPayment",
+            "getBillInfo"
+          ]
+        },
+        "description": "Reads the last successfully created bill. To look up a different staging bill, enter its number in the shamcash_bill_no collection variable."
+      },
+      "response": []
+    },
+    {
+      "name": "getTransactions",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const response = pm.response.json();",
+              "pm.test('Response contains a transaction list and pagination', () => {",
+              "    pm.expect(response.data).to.be.an('object');",
+              "    pm.expect(response.data.list).to.be.an('array');",
+              "    pm.expect(response.data.hasMore).to.be.a('boolean');",
+              "    pm.expect(response.data).to.have.property('lastReturnedTranId');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{shamcash_request_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://dev.shamlogix.tech/services/api/ElectronicPayment/getTransactions",
+          "protocol": "https",
+          "host": [
+            "dev",
+            "shamlogix",
+            "tech"
+          ],
+          "path": [
+            "services",
+            "api",
+            "ElectronicPayment",
+            "getTransactions"
+          ]
+        },
+        "description": "Reads the first page of up to ten transactions."
+      },
+      "response": []
+    },
+    {
+      "name": "refundBill",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const response = pm.response.json();",
+              "pm.test('Refund response contains a transaction ID', () => {",
+              "    const tranId = response.data?.tranId;",
+              "    const validId = typeof tranId === 'number'",
+              "        ? Number.isInteger(tranId) && tranId > 0",
+              "        : typeof tranId === 'string' && /^[1-9][0-9]*$/.test(tranId);",
+              "    pm.expect(validId).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{shamcash_request_body}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "https://dev.shamlogix.tech/services/api/ElectronicPayment/refundBill",
+          "protocol": "https",
+          "host": [
+            "dev",
+            "shamlogix",
+            "tech"
+          ],
+          "path": [
+            "services",
+            "api",
+            "ElectronicPayment",
+            "refundBill"
+          ]
+        },
+        "description": "Send this request individually after getBillInfo confirms a paid staging test bill. Set SHAM_CASH_SANDBOX_REFUND_BILL_NO to that bill number, SHAM_CASH_SANDBOX_REFUND_AMOUNT to a positive decimal such as 1.00, and SHAM_CASH_SANDBOX_REFUND_IDEMPOTENCY_KEY to a new value of 10 to 100 letters, digits, hyphens or underscores. Reuse that key if retrying the same refund. Run getBillInfo again to check statusId 2 for a full refund or 5 for a partial refund."
+      },
+      "response": []
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const stagingBase = 'https://dev.shamlogix.tech/services/api/ElectronicPayment/';",
+          "const endpoint = pm.request.url.toString();",
+          "const operation = endpoint.slice(stagingBase.length);",
+          "const supported = ['createBill', 'getBillInfo', 'getTransactions', 'refundBill'];",
+          "const agentKey = (pm.environment.get('SHAM_CASH_SANDBOX_AGENT_KEY') || '').trim();",
+          "const secretKey = (pm.environment.get('SHAM_CASH_SANDBOX_ENCRYPTION_KEY') || '').trim();",
+          "",
+          "if (!endpoint.startsWith(stagingBase) || !supported.includes(operation) || pm.request.method !== 'POST') {",
+          "    console.error('Use the original Sham Cash Staging URL from this collection.');",
+          "    pm.execution.skipRequest();",
+          "} else if (!agentKey || !/^[A-Za-z0-9+/]{43}=$/.test(secretKey)) {",
+          "    console.error('Select an environment containing the staging Agent Key and the original Base64 Secret Key.');",
+          "    pm.execution.skipRequest();",
+          "} else if (operation === 'getBillInfo' && !/^[A-Za-z0-9_-]{1,100}$/.test(pm.collectionVariables.get('shamcash_bill_no') || '')) {",
+          "    console.error('Send createBill first or set the shamcash_bill_no collection variable.');",
+          "    pm.execution.skipRequest();",
+          "} else {",
+          "    let payload;",
+          "    let refundAmount;",
+          "    switch (operation) {",
+          "        case 'createBill':",
+          "            payload = {",
+          "                billNo: 'postman-' + pm.variables.replaceIn('{{$guid}}'),",
+          "                amount: 1,",
+          "                currencyId: 1,",
+          "                // Reserved domain for staging smoke tests.",
+          "                callbackUrl: 'https://dllni-postman.invalid/shamcash/callback',",
+          "                redirectUrl: 'https://dllni-postman.invalid/shamcash/return'",
+          "            };",
+          "            break;",
+          "        case 'getBillInfo':",
+          "            payload = { billNo: pm.collectionVariables.get('shamcash_bill_no') };",
+          "            break;",
+          "        case 'refundBill': {",
+          "            const billNo = (pm.environment.get('SHAM_CASH_SANDBOX_REFUND_BILL_NO') || '').trim();",
+          "            refundAmount = (pm.environment.get('SHAM_CASH_SANDBOX_REFUND_AMOUNT') || '').trim();",
+          "            const idempotencyKey = (pm.environment.get('SHAM_CASH_SANDBOX_REFUND_IDEMPOTENCY_KEY') || '').trim();",
+          "            const validAmount = /^(?:0|[1-9][0-9]{0,15})(?:\\.[0-9]{1,2})?$/.test(refundAmount) && /[1-9]/.test(refundAmount);",
+          "",
+          "            if (!/^[A-Za-z0-9_-]{1,100}$/.test(billNo) || !validAmount || !/^[A-Za-z0-9_-]{10,100}$/.test(idempotencyKey)) {",
+          "                console.error('Set the staging refund bill number, positive decimal amount, and a 10-100 character idempotency key in the selected environment.');",
+          "                pm.execution.skipRequest();",
+          "                break;",
+          "            }",
+          "            payload = { billNo, idempotencyKey };",
+          "            break;",
+          "        }",
+          "        case 'getTransactions':",
+          "            payload = { limit: 10 };",
+          "            break;",
+          "    }",
+          "    pm.variables.set('shamcash_plaintext_for_request', JSON.stringify(payload));",
+          "",
+          "    try {",
+          "        const encoder = new TextEncoder();",
+          "        const base64url = bytes => btoa(String.fromCharCode(...bytes))",
+          "            .replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');",
+          "        const keyBytes = Uint8Array.from(atob(secretKey), character => character.charCodeAt(0));",
+          "        const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt']);",
+          "",
+          "        const header = base64url(encoder.encode(JSON.stringify({ alg: 'dir', enc: 'A256GCM', cty: 'json' })));",
+          "        const iv = crypto.getRandomValues(new Uint8Array(12));",
+          "        const iat = Math.floor(Date.now() / 1000);",
+          "        let claims = JSON.stringify({ ...payload, iat, exp: iat + 300 });",
+          "        if (operation === 'refundBill') {",
+          "            // Preserve the validated decimal as a JSON number without converting to a JavaScript Number.",
+          "            claims = claims.slice(0, -1) + ',\"amount\":' + refundAmount + '}';",
+          "        }",
+          "        const plaintext = encoder.encode(claims);",
+          "        const encrypted = new Uint8Array(await crypto.subtle.encrypt(",
+          "            { name: 'AES-GCM', iv, additionalData: encoder.encode(header), tagLength: 128 },",
+          "            key,",
+          "            plaintext",
+          "        ));",
+          "",
+          "        // Web Crypto appends the 16-byte GCM tag. Compact JWE stores it separately.",
+          "        const encData = [",
+          "            header,",
+          "            '',",
+          "            base64url(iv),",
+          "            base64url(encrypted.subarray(0, -16)),",
+          "            base64url(encrypted.subarray(-16))",
+          "        ].join('.');",
+          "        pm.variables.set('shamcash_request_body', JSON.stringify({ agentKey, encData }));",
+          "    } catch {",
+          "        console.error('Unable to generate the Sham Cash JWE. Check the Secret Key and use an up-to-date version of Postman.');",
+          "        pm.execution.skipRequest();",
+          "    }",
+          "}"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('HTTP 200', () => {",
+          "    pm.response.to.have.status(200);",
+          "});",
+          "",
+          "const response = pm.response.json();",
+          "pm.test('Sham Cash returns result 2500', () => {",
+          "    pm.expect(response.result).to.equal(2500);",
+          "});",
+          "pm.test('Sham Cash reports succeeded true', () => {",
+          "    pm.expect(response.succeeded).to.be.true;",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "shamcash_bill_no",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
