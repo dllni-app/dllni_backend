@@ -19,7 +19,9 @@ final class LandingPageLinksTest extends TestCase
             ->assertSee('https://wa.me/963948388930', false)
             ->assertSee('تحميل مباشر', false)
             ->assertSee('تحميل تطبيق العامل', false)
-            ->assertSee('قريباً على', false)
+            ->assertSee('href="https://apps.apple.com/us/app/ع-الندهة/id6763567929"', false)
+            ->assertDontSee('تحميل تطبيق iOS سيكون متاحاً قريباً', false)
+            ->assertDontSee('App Store — قريباً', false)
             ->assertSee('App Store', false)
             ->assertSee('تطبيق أصحاب السوبرماركت سيكون متاحاً قريباً', false)
             ->assertSee('تطبيق أصحاب المطاعم سيكون متاحاً قريباً', false)
@@ -27,5 +29,7 @@ final class LandingPageLinksTest extends TestCase
             ->assertSee('aria-disabled="true"', false)
             ->assertSee('تواصل مع الإدارة عبر واتساب', false)
             ->assertDontSee('href="mailto:', false);
+
+        $this->assertSame(2, substr_count($response->getContent(), 'href="https://apps.apple.com/us/app/ع-الندهة/id6763567929"'));
     }
 }
