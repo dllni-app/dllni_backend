@@ -7,14 +7,13 @@ namespace Modules\Cleaning\Database\Seeders;
 use App\Models\CancellationPolicy;
 use App\Models\User;
 use App\Models\Worker;
-use Illuminate\Database\Seeder;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
 
-final class CleaningBookingSeeder extends Seeder
+final class CleaningBookingSeeder extends CleaningDemoSeeder
 {
-    public function run(): void
+    protected function seedDemoData(): void
     {
         $customer = User::updateOrCreate(
             ['email' => 'cleaning.customer@dllni.sy'],

@@ -8,6 +8,7 @@ use Database\Seeders\Permissions\RestaurantOwnerEmployeePermissionsSeeder;
 use Database\Seeders\Permissions\SupermarketOwnerEmployeePermissionsSeeder;
 use Database\Seeders\Permissions\WorkerCompliancePermissionsSeeder;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Database\Seeders\CleaningBannerSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningBookingSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningCatalogScenarioSeeder;
@@ -62,6 +63,13 @@ final class DatabaseSeeder extends Seeder
      */
     private function demoSeeders(): array
     {
+        $db = DB::connection();
+        $local = app()->environment('local')
+            && in_array((string) $db->getConfig('host'), ['127.0.0.1', 'localhost', '::1'], true);
+        $isolatedTest = app()->environment('testing')
+            && $db->getDriverName() === 'sqlite'
+            && $db->getDatabaseName() === ':memory:';
+
         return [
             RequestedTestUsersSeeder::class,
             CleaningSupervisorSeeder::class,
@@ -81,13 +89,13 @@ final class DatabaseSeeder extends Seeder
             CleaningWorkerArabicDataSeeder::class,
             CleaningWorkerExtensionScenarioSeeder::class,
             EventBookingSeeder::class,
-            CleaningOperationalScenarioSeeder::class,
-            WorkerOrderJourneySeeder::class,
+            ...($local ? [CleaningOperationalScenarioSeeder::class] : []),
+            ...($local || $isolatedTest ? [WorkerOrderJourneySeeder::class] : []),
             SupermarketDatabaseSeeder::class,
             MarketingOfferSeeder::class,
             UserAppScenarioSeeder::class,
             CleaningConnectedDemoSeeder::class,
-            CleaningIndependentOrdersSeeder::class,
+            ...($local && $db->getDriverName() === 'mysql' ? [CleaningIndependentOrdersSeeder::class] : []),
             PlatformCouponDemoSeeder::class,
         ];
     }

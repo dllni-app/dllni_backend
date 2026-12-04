@@ -9,7 +9,7 @@ use App\Models\User;
 use App\Models\Worker;
 use Carbon\CarbonInterface;
 use Database\Seeders\Support\SeederMedia;
-use Illuminate\Database\Seeder;
+use Modules\Cleaning\Database\Seeders\CleaningDemoSeeder;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
@@ -33,9 +33,9 @@ use Modules\Supermarket\Models\SmProduct;
 use Modules\Supermarket\Models\SmStore;
 use Modules\User\Models\UserAddress;
 
-final class UserAppScenarioSeeder extends Seeder
+final class UserAppScenarioSeeder extends CleaningDemoSeeder
 {
-    public function run(): void
+    protected function seedDemoData(): void
     {
         $user = User::query()->where('email', 'user@dllni.sy')->first();
         if (! $user) {

@@ -8,7 +8,6 @@ use App\Models\CancellationPolicy;
 use App\Models\User;
 use App\Models\Worker;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Enums\CleaningAssignmentMode;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
@@ -18,9 +17,9 @@ use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningTimeWarning;
 use Modules\Cleaning\Services\CleaningExtendedTimePricingService;
 
-final class CleaningWorkerExtensionScenarioSeeder extends Seeder
+final class CleaningWorkerExtensionScenarioSeeder extends CleaningDemoSeeder
 {
-    public function run(): void
+    protected function seedDemoData(): void
     {
         if (app()->environment('production')) {
             return;

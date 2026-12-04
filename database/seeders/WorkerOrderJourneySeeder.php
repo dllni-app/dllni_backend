@@ -6,9 +6,9 @@ namespace Database\Seeders;
 
 use App\Models\User;
 use App\Models\Worker;
-use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\Cleaning\Database\Seeders\CleaningDemoSeeder;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
@@ -20,15 +20,20 @@ use Modules\Cleaning\Models\CleaningBooking;
  * rooms, standalone specialist services, event assistance and hourly work.
  * It is demo-only and never runs through production DatabaseSeeder.
  */
-final class WorkerOrderJourneySeeder extends Seeder
+final class WorkerOrderJourneySeeder extends CleaningDemoSeeder
 {
     private const string PREFIX = 'CLN-W1-JOURNEY-';
 
-    public function run(): void
+    protected function seedDemoData(): void
     {
         $db = DB::connection();
-        if (! app()->environment('local')
-            || ! in_array((string) $db->getConfig('host'), ['127.0.0.1', 'localhost', '::1'], true)) {
+        $local = app()->environment('local')
+            && in_array((string) $db->getConfig('host'), ['127.0.0.1', 'localhost', '::1'], true);
+        $isolatedTest = app()->environment('testing')
+            && $db->getDriverName() === 'sqlite'
+            && $db->getDatabaseName() === ':memory:';
+
+        if (! $local && ! $isolatedTest) {
             throw new \RuntimeException('Worker journey seeding requires a local database host.');
         }
         // CleaningWorkerArabicDataSeeder names cleaning.worker@dllni.sy
