@@ -7,9 +7,9 @@ namespace Database\Seeders;
 use App\Models\User;
 use App\Models\Worker;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Cleaning\Database\Seeders\CleaningDemoSeeder;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Services\SupervisedTeamService;
@@ -20,11 +20,11 @@ use RuntimeException;
  * Repeatable, non-production data shared by the customer, worker and supervisor apps.
  * Do not seed isolated bookings for each identity: all three must see the same IDs.
  */
-final class CleaningConnectedDemoSeeder extends Seeder
+final class CleaningConnectedDemoSeeder extends CleaningDemoSeeder
 {
     private const TAG = 'cleaning-connected-demo';
 
-    public function run(): void
+    protected function seedDemoData(): void
     {
         if (config('app.env') === 'production') {
             return;
