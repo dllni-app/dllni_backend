@@ -8,6 +8,7 @@ use App\Enums\UserModuleType;
 use App\Models\User;
 use App\Support\SupermarketOwnerPermissionCatalog;
 use Illuminate\Support\Collection;
+use Spatie\Permission\Guard;
 use Spatie\Permission\Models\Permission;
 
 final class SupermarketSellerAuthExtras
@@ -49,7 +50,7 @@ final class SupermarketSellerAuthExtras
             return [];
         }
 
-        $guardName = config('auth.defaults.guard');
+        $guardName = Guard::getDefaultName($user);
 
         /** @var Collection<int, Permission> $catalog */
         $catalog = Permission::query()
