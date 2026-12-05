@@ -12,6 +12,7 @@ use Modules\Cleaning\Services\SupervisedTeamService;
 use Spatie\Permission\Models\Role;
 
 it('seeds canonical linked bookings as session-free booking-level team workflows', function (): void {
+    config(['shamcash.cleaning_required' => true]);
     $customer = User::factory()->create(['email' => 'user@dllni.sy', 'is_active' => true]);
     $supervisor = User::factory()->create(['email' => 'supervisor@dllni.sy', 'is_active' => true]);
     $supervisor->assignRole(Role::findOrCreate(SupervisedTeamService::ROLE, 'web'));
@@ -33,6 +34,11 @@ it('seeds canonical linked bookings as session-free booking-level team workflows
         }
     });
     app(CleaningConnectedDemoSeeder::class)->run();
+    app(CleaningConnectedDemoSeeder::class)->run();
+
+    expect(config('shamcash.cleaning_required'))->toBeTrue();
+    expect(CleaningBooking::query()->where('seed_reference', 'CLN-SESSION-GUARD-001')->count())->toBe(1);
+    expect(CleaningBooking::query()->whereIn('seed_reference', ['CLN-LINKED-001', 'CLN-LINKED-002', 'CLN-SESSION-GUARD-001'])->whereNotNull('payment_checkout_id')->count())->toBe(0);
 
     expect($bookingInsertBindings)->not->toBeEmpty();
     foreach ($bookingInsertBindings as $bindings) {

@@ -15,7 +15,6 @@ use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerTrustLog;
 use Database\Seeders\Support\SeederMedia;
-use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Schema;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Enums\CleaningTimeWarningResponse;
@@ -23,7 +22,7 @@ use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningTimeWarning;
 
-final class CleaningWorkerArabicDataSeeder extends Seeder
+final class CleaningWorkerArabicDataSeeder extends CleaningDemoSeeder
 {
     private const array ARABIC_CUSTOMERS = [
         ['name' => 'أحمد الأحمد', 'email' => 'ahmed.alahmad@dllni.sy'],
@@ -78,7 +77,7 @@ final class CleaningWorkerArabicDataSeeder extends Seeder
         'للأسف، الوقت الإضافي غير متاح.',
     ];
 
-    public function run(): void
+    protected function seedDemoData(): void
     {
         $worker = Worker::whereHas('user', fn ($q) => $q->where('email', 'cleaning.worker@dllni.sy'))->first();
         $billingPolicy = CleaningBillingPolicy::where('is_default', true)->first();

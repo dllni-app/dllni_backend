@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Cleaning\Observers;
 
+use Modules\Cleaning\Database\Seeders\CleaningDemoSeeder;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningBookingWorkerAssignment;
@@ -14,7 +15,8 @@ final class CleaningCustomerPricingObserver
     public function creating(CleaningBooking $booking): void
     {
         if (config('shamcash.cleaning_required') === true || $booking->payment_checkout_id !== null) {
-            if (! app(\Modules\Cleaning\Services\CleaningPaymentDomain::class)->permitsCreation($booking)) {
+            if (! CleaningDemoSeeder::permitsCreation($booking)
+                && ! app(\Modules\Cleaning\Services\CleaningPaymentDomain::class)->permitsCreation($booking)) {
                 throw new \Symfony\Component\HttpKernel\Exception\ConflictHttpException('PAYMENT_REQUIRED');
             }
         }

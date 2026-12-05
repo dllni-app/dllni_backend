@@ -8,13 +8,12 @@ use App\Enums\GenderPreference;
 use App\Enums\UserModuleType;
 use App\Models\User;
 use App\Models\Worker;
-use Illuminate\Database\Seeder;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 
-final class GeographicCoverageTestSeeder extends Seeder
+final class GeographicCoverageTestSeeder extends CleaningDemoSeeder
 {
-    public function run(): void
+    protected function seedDemoData(): void
     {
         // Aleppo-focused distribution with uneven worker coverage.
         // This intentionally creates high-demand pressure for low-worker zones.

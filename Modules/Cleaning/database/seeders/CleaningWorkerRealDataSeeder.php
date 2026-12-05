@@ -10,11 +10,10 @@ use App\Models\User;
 use App\Models\Worker;
 use App\Models\WorkerAvailability;
 use Database\Seeders\Support\SeederMedia;
-use Illuminate\Database\Seeder;
 use Modules\Cleaning\Models\CleaningBillingPolicy;
 use Modules\Cleaning\Models\CleaningBooking;
 
-final class CleaningWorkerRealDataSeeder extends Seeder
+final class CleaningWorkerRealDataSeeder extends CleaningDemoSeeder
 {
     private const string WorkerEmail = 'cleaning.worker2@dllni.sy';
 
@@ -22,7 +21,7 @@ final class CleaningWorkerRealDataSeeder extends Seeder
 
     private const string Password = 'password';
 
-    public function run(): void
+    protected function seedDemoData(): void
     {
         $user = User::firstOrCreate(
             ['email' => self::WorkerEmail],
