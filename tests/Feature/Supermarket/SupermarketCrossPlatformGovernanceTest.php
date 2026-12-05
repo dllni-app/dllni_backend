@@ -101,7 +101,7 @@ it('does not expose generic supermarket order mutation endpoints to store owners
     $this->deleteJson("/api/v1/sm-orders/{$order->id}")->assertMethodNotAllowed();
 });
 
-it('cancels the linked delivery order when the store rejects a pending supermarket order', function (): void {
+it('does not expose a reject route or mutate final supermarket orders and linked delivery', function (): void {
     $owner = User::factory()->create(['module_type' => UserModuleType::SupermarketSeller->value]);
     $store = SmStoreFactory::new()->create(['owner_user_id' => $owner->id]);
     $order = SmOrder::factory()->pending()->create(['store_id' => $store->id]);
@@ -119,12 +119,11 @@ it('cancels the linked delivery order when the store rejects a pending supermark
     $this->postJson("/api/v1/store-owner/orders/{$order->id}/reject", [
         'reason' => 'Requested items are not available in the store.',
         'rejectionType' => 'out_of_stock',
-    ])->assertOk()
-        ->assertJsonPath('data.status', SmOrderStatus::Cancelled->value);
+    ])->assertNotFound();
 
-    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::Cancelled->value)
-        ->and($order->fresh()->status)->toBe(SmOrderStatus::Cancelled)
-        ->and($order->fresh()->statusLogs()->where('to_status', SmOrderStatus::Cancelled->value)->exists())->toBeTrue();
+    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::WaitingMerchantReady->value)
+        ->and($order->fresh()->status)->toBe(SmOrderStatus::Pending)
+        ->and($order->fresh()->statusLogs()->where('to_status', SmOrderStatus::Cancelled->value)->exists())->toBeFalse();
 });
 
 it('records store courier handover without impersonating the driver pickup transition', function (): void {
