@@ -305,6 +305,26 @@ final class CommercePaymentIntegrationTest extends TestCase
         $this->assertDatabaseCount('customer_payment_checkouts', 0);
     }
 
+    public function test_supermarket_legacy_percent_coupon_quotes_and_redeems_with_cap(): void
+    {
+        [$cart] = $this->supermarketCart();
+        $coupon = \Modules\Supermarket\Models\SmCoupon::query()->create([
+            'store_id' => $cart->store_id, 'code' => 'QAPERCENT',
+            'type' => 'percent', 'percent' => 10, 'max_discount_amount' => 1500,
+            'is_active' => true, 'used_count' => 0, 'usage_limit' => 2,
+        ]);
+        $quote = $this->quote('supermarket', $cart->id, ['couponCode' => $coupon->code]);
+        $payment = $this->start('supermarket', $quote);
+        self::assertSame('16500.00', $payment['amount']);
+        $this->event($payment);
+        $receipt = app(PaidCheckoutFinalizer::class)->finalize($payment['checkoutId']);
+        self::assertNotNull($receipt);
+        $order = SmOrder::findOrFail($receipt['orderId']);
+        self::assertSame('16500.00', $order->total_amount);
+        self::assertSame((int) $coupon->id, (int) $order->coupon_id);
+        self::assertSame(1, (int) $coupon->fresh()->used_count);
+    }
+
     public function test_unknown_coupon_is_rejected_before_a_commerce_quote_or_bill(): void
     {
         foreach (['restaurant', 'supermarket'] as $section) {

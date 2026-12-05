@@ -283,7 +283,7 @@ final class UserCouponAvailabilityService
 
     private function computeSupermarketDiscount(SmCoupon $coupon, float $subtotal): float
     {
-        if ($coupon->type === 'percentage') {
+        if (in_array($coupon->type, ['percent', 'percentage'], true)) {
             $amount = $subtotal * ((float) ($coupon->percent ?? 0) / 100);
             if ($coupon->max_discount_amount !== null) {
                 $amount = min($amount, (float) $coupon->max_discount_amount);
