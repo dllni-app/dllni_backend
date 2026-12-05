@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Resturants\Http\Controllers\API\RestaurantOwner;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Delivery\Services\MerchantOrderDeliveryService;
 use Modules\Resturants\Enums\OrderStatus;
@@ -75,7 +76,24 @@ final class RestaurantOwnerOrderStatusController
                 default => null,
             };
 
-            $order->update($update);
+            $order = DB::transaction(function () use ($order, $currentStatus, $nextStatus, $update, $context): Order {
+                $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+                $context->ensureOwnedOrder($locked);
+                if ($this->statusValue($locked->status) === $nextStatus) {
+                    return $locked;
+                }
+                if ($this->statusValue($locked->status) !== $currentStatus ||
+                    ! in_array($nextStatus, $this->allowedNextStatuses($currentStatus, $locked), true)) {
+                    throw ValidationException::withMessages(['status' => 'Order status changed. Refresh and try again.']);
+                }
+                $locked->update($update);
+                $locked->orderStatusLogs()->create([
+                    'from_status' => $currentStatus,
+                    'to_status' => $nextStatus,
+                ]);
+
+                return $locked;
+            });
 
             match ($nextStatus) {
                 OrderStatus::Preparing->value => $merchantDelivery->statusUpdated($order->fresh()),

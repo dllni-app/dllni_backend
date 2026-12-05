@@ -48,7 +48,7 @@ it('returns top selling products block for the authenticated owner store', funct
     $productA->addMedia(UploadedFile::fake()->image('product-a.jpg', 100, 100))
         ->usingFileName('product-a.jpg')
         ->toMediaCollection(SmProduct::IMAGE_COLLECTION);
-    $productAImageUrl = $productA->getFirstMediaUrl(SmProduct::IMAGE_COLLECTION);
+    $productAImageUrl = $productA->getFirstMedia(SmProduct::IMAGE_COLLECTION)->getFullUrl();
 
     $productB = SmProductFactory::new()->create([
         'store_id' => $store->id,

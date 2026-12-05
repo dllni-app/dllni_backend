@@ -424,7 +424,13 @@ it('supports offers and coupons owner list filters', function () {
 });
 
 it('creates offer through legacy resturant-owner path alias', function () {
+    $product = Product::factory()->create([
+        'restaurant_id' => $this->restaurant->id,
+        'catalog_role' => 'independent',
+        'is_available' => true,
+    ]);
     $response = $this->postJson('/api/v1/resturant-owner/offers', [
+        'productIds' => [$product->id],
         'name' => 'Legacy Path Offer',
         'discountType' => 'percentage',
         'discountValue' => 15,
@@ -433,6 +439,7 @@ it('creates offer through legacy resturant-owner path alias', function () {
 
     $response->assertCreated();
     $response->assertJsonPath('data.name', 'Legacy Path Offer');
+    expect(Offer::query()->findOrFail($response->json('data.id'))->products()->pluck('products.id')->all())->toBe([$product->id]);
     $this->assertDatabaseHas('offers', [
         'restaurant_id' => $this->restaurant->id,
         'name' => 'Legacy Path Offer',

@@ -71,6 +71,11 @@ final class OrderService
                 'kitchen_notes' => $kitchenNotes,
             ])->save();
 
+            $lockedOrder->orderStatusLogs()->create([
+                'from_status' => OrderStatus::Pending->value,
+                'to_status' => OrderStatus::Accepted->value,
+            ]);
+
             return $lockedOrder->fresh();
         });
 
@@ -111,9 +116,15 @@ final class OrderService
                     $locked, $locked->status === OrderStatus::Pending ? 'merchant_rejected_pending' : 'merchant_cancelled',
                 );
             }
+            $previousStatus = $locked->status->value;
             $locked->update([
                 'status' => OrderStatus::Cancelled, 'cancelled_at' => now(),
                 'cancellation_reason_code' => $reasonCode, 'cancellation_reason' => $reason,
+            ]);
+            $locked->orderStatusLogs()->create([
+                'from_status' => $previousStatus,
+                'to_status' => OrderStatus::Cancelled->value,
+                'note' => $reason,
             ]);
             $this->merchantDelivery->cancelled($locked, $reason, auth()->id());
 

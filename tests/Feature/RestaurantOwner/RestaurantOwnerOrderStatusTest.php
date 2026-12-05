@@ -65,3 +65,27 @@ it('forbids changing order status for another restaurant', function () {
 
     $response->assertForbidden();
 });
+
+
+it('records each pickup status transition exactly once in customer timeline order', function () {
+    $order = Order::factory()->create([
+        'restaurant_id' => $this->restaurant->id,
+        'status' => OrderStatus::Pending->value,
+        'order_type' => 'pickup',
+    ]);
+    $order->orderStatusLogs()->create(['from_status' => null, 'to_status' => OrderStatus::Pending->value]);
+    $path = "/api/v1/restaurant-owner/orders/{$order->id}/status";
+    $statuses = [OrderStatus::Accepted, OrderStatus::Preparing, OrderStatus::ReadyForPickup, OrderStatus::Completed];
+    foreach ($statuses as $status) {
+        $this->patchJson($path, ['status' => $status->value])->assertOk();
+        $this->patchJson($path, ['status' => $status->value])->assertOk();
+    }
+    expect($order->orderStatusLogs()->pluck('to_status')->all())->toBe([
+        OrderStatus::Pending->value, OrderStatus::Accepted->value, OrderStatus::Preparing->value,
+        OrderStatus::ReadyForPickup->value, OrderStatus::Completed->value,
+    ]);
+    expect($order->orderStatusLogs()->pluck('from_status')->all())->toBe([
+        null, OrderStatus::Pending->value, OrderStatus::Accepted->value,
+        OrderStatus::Preparing->value, OrderStatus::ReadyForPickup->value,
+    ]);
+});

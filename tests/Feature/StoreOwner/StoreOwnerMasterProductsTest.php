@@ -323,8 +323,8 @@ it('falls back to master product image when store product has no image', functio
     $response = $this->getJson('/api/v1/store-owner/products/'.$product->id);
 
     $response->assertOk();
-    expect((string) $response->json('data.primaryImage'))->toBe($masterProduct->getFirstMediaUrl(\App\Models\MasterProduct::IMAGE_COLLECTION));
-    expect((string) $response->json('data.imageUrl'))->toBe($masterProduct->getFirstMediaUrl(\App\Models\MasterProduct::IMAGE_COLLECTION));
+    expect((string) $response->json('data.primaryImage'))->toBe($masterProduct->getFirstMedia(\App\Models\MasterProduct::IMAGE_COLLECTION)->getFullUrl());
+    expect((string) $response->json('data.imageUrl'))->toBe($masterProduct->getFirstMedia(\App\Models\MasterProduct::IMAGE_COLLECTION)->getFullUrl());
     expect($response->json('data.images'))->toBe([]);
     expect($response->json('data.imageUrls'))->toBe([]);
 });
