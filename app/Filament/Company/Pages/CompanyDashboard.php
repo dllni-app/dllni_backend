@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Company\Pages;
 
 use App\Filament\Company\Widgets\DeliveryKpiStatsWidget;
+use App\Filament\Company\Widgets\DeliveryAttentionWidget;
 use BackedEnum;
 use Filament\Pages\Dashboard;
 use Filament\Support\Icons\Heroicon;
@@ -29,6 +30,7 @@ final class CompanyDashboard extends Dashboard
     {
         return [
             DeliveryKpiStatsWidget::class,
+            DeliveryAttentionWidget::class,
         ];
     }
 }

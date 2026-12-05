@@ -179,6 +179,66 @@ it('filters delivery notifications for company users', function (): void {
         ->toBe('delivery.order.completed');
 });
 
+it('filters notifications before limiting and marks all delivery records only', function (): void {
+    $owner = DeliveryCompany::factory()->create()->owner;
+    $other = \App\Models\User::factory()->create();
+    $make = static function ($user, array $data, $time) {
+        return $user->notifications()->create([
+            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'type' => 'test_notification',
+            'data' => $data,
+            'created_at' => $time,
+            'updated_at' => $time,
+        ]);
+    };
+    for ($i = 0; $i < 501; $i++) {
+        $make($owner, ['canonicalType' => 'delivery.order.completed'], now()->subDay());
+    }
+    for ($i = 0; $i < 55; $i++) {
+        $make($owner, ['module' => 'other'], now());
+    }
+    $nonDelivery = $make($owner, ['canonical_type' => 'other.event', 'canonicalType' => 'delivery.order.completed'], now());
+    $foreign = $make($other, ['module' => 'delivery'], now());
+    $service = app(DeliveryNotificationService::class);
+    expect($service->feedForUser($owner))->toHaveCount(50)
+        ->and($service->unreadCountForUser($owner))->toBe(501);
+    expect(fn () => $service->markAsRead($owner, $nonDelivery->id))->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+    $service->markAllAsRead($owner);
+    expect($service->unreadCountForUser($owner))->toBe(0)
+        ->and($owner->unreadNotifications()->count())->toBe(56)
+        ->and($foreign->fresh()->read_at)->toBeNull();
+});
+
+it('reports zero days and recent disputes on older company orders without counting future orders', function (): void {
+    $company = DeliveryCompany::factory()->create();
+    $oldOrder = DeliveryOrder::factory()->create([
+        'company_id' => $company->id,
+        'created_at' => now()->subDays(30),
+        'status' => DeliveryOrderStatus::Completed->value,
+        'completed_at' => now()->subDays(30),
+    ]);
+    DeliveryOrder::factory()->create([
+        'company_id' => $company->id,
+        'created_at' => now()->addDay()->startOfDay(),
+        'status' => DeliveryOrderStatus::Completed->value,
+        'completed_at' => now()->addDay()->startOfDay(),
+    ]);
+    Dispute::query()->create([
+        'booking_type' => 'delivery_order',
+        'booking_id' => $oldOrder->id,
+        'ticket_number' => 'DEL-DSP-RPT02',
+        'description' => 'Synthetic old order dispute',
+        'category' => 'other',
+        'status' => DisputeStatus::Open->value,
+    ]);
+    $report = app(DeliveryReportService::class)->summary($company, 7);
+    expect($report['completedPerDay'])->toHaveCount(7)
+        ->and(array_sum($report['completedPerDay']))->toBe(0)
+        ->and($report['statusCounts'])->toBeEmpty()
+        ->and($report['disputesCount'])->toBe(1)
+        ->and($report['openDisputesCount'])->toBe(1);
+});
+
 it('sends lifecycle notifications when driver progresses an order', function (): void {
     Notification::fake();
 

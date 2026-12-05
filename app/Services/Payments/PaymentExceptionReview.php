@@ -28,6 +28,7 @@ final readonly class PaymentExceptionReview
         $table = match ($kind) {
             'transaction' => 'customer_payment_provider_transactions',
             'refund' => 'customer_payment_refunds',
+            'delivery_checkout' => 'customer_payment_checkouts',
             default => throw ValidationException::withMessages(['reviewReference' => ['Unknown review case.']]),
         };
 
@@ -36,6 +37,20 @@ final readonly class PaymentExceptionReview
             // the established checkout -> attempt -> refund -> evidence order.
             $case = DB::table($table)->where('id', $id)->first();
             abort_if($case === null, 404);
+            if ($kind === 'delivery_checkout') {
+                abort_unless(in_array($case->section, ['restaurant', 'supermarket'], true)
+                    && $case->exception_code === 'DELIVERY_CANCELLATION_REFUND_REVIEW', 409);
+                // Preserve the financial review flag. Existing refund/provider
+                // evidence may be inspected but no refund liability is inferred.
+                $result = [
+                    'kind' => $kind, 'caseId' => $id, 'before' => $case->state,
+                    'after' => $case->state, 'exceptionCode' => $case->exception_code, 'resolved' => false,
+                    'refundEvidence' => DB::table('customer_payment_refunds')->where('checkout_id', $id)->select('state')->selectRaw('COUNT(*) AS count')->groupBy('state')->pluck('count', 'state')->all(),
+                ];
+                activity('customer_payment_reconciliation')->causedBy($actor)
+                    ->withProperties($result + ['financeReference' => $reference])->log('delivery_refund_exception_reviewed');
+                return $result;
+            }
             $before = $case->state;
             if ($kind === 'transaction') {
                 $this->reconciliation->match($case->provider_account, (int) $case->tran_id);

@@ -89,6 +89,7 @@ final class DeliveryDriverInfolist
                     ])
                     ->columns(3),
                 Section::make(__('delivery_company.drivers.sections.financial'))
+                    ->visible(fn (): bool => auth()->user()?->can('delivery_financial.view') ?? false)
                     ->schema([
                         TextEntry::make('financial_balance')
                             ->label(__('delivery_company.drivers.fields.financial_balance'))

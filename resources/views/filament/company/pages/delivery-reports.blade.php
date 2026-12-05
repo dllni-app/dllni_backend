@@ -20,8 +20,23 @@
         $completedPerDay = $report['completedPerDay'] ?? [];
         $maxCompleted = max(1, (int) collect($completedPerDay)->max());
     @endphp
+    <x-filament::section :heading="__('delivery_company.workspace.performance')">
+        <p class="text-sm text-gray-500">{{ $report['from'] ?? '' }} — {{ $report['through'] ?? '' }}</p>
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 mt-3">
+            @foreach (($report['performance']['counts'] ?? []) as $key => $count)
+                <div><p class="text-sm text-gray-500">{{ __('delivery_company.metrics.'.$key) }}</p><p class="text-xl font-semibold">{{ $count }}</p></div>
+            @endforeach
+            @foreach (['assignmentRate', 'returnRate'] as $key)
+                <div><p class="text-sm text-gray-500">{{ __('delivery_company.metrics.'.$key) }}</p><p class="text-xl font-semibold">{{ isset($report['performance'][$key]) ? $report['performance'][$key].'%' : '—' }}</p></div>
+            @endforeach
+            @foreach (($report['performance']['durations'] ?? []) as $key => $duration)
+                <div><p class="text-sm text-gray-500">{{ __('delivery_company.metrics.'.$key) }}</p><p class="text-xl font-semibold">{{ $duration['averageMinutes'] ?? '—' }} {{ __('delivery_company.units.minutes') }}</p><p class="text-xs text-gray-500">{{ __('delivery_company.metrics.samples') }}: {{ $duration['samples'] }}</p></div>
+            @endforeach
+        </div>
+    </x-filament::section>
 
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        @if ($financial !== [])
         <x-filament::section>
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('delivery_company.reports.cards.due_balance') }}</p>
             <p class="mt-1 text-2xl font-semibold">
@@ -37,6 +52,7 @@
                 {{ $financial['currency'] ?? '' }}
             </p>
         </x-filament::section>
+        @endif
 
         <x-filament::section>
             <p class="text-sm text-gray-500 dark:text-gray-400">{{ __('delivery_company.reports.cards.open_disputes') }}</p>
@@ -82,6 +98,10 @@
                 <div class="flex items-center justify-between">
                     <span>{{ __('delivery_company.reports.fields.suspended_drivers') }}</span>
                     <span class="font-medium">{{ (int) ($driverAvailability['suspended'] ?? 0) }}</span>
+                </div>
+                <div class="flex items-center justify-between">
+                    <span>{{ __('delivery_company.reports.fields.inactive_drivers') }}</span>
+                    <span class="font-medium">{{ (int) ($driverAvailability['inactive'] ?? 0) }}</span>
                 </div>
                 <div class="flex items-center justify-between border-t border-gray-100 pt-2 dark:border-gray-800">
                     <span>{{ __('delivery_company.reports.fields.total_drivers') }}</span>

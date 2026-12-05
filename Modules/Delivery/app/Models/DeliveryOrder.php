@@ -78,6 +78,17 @@ final class DeliveryOrder extends Model
         });
     }
 
+    public function scopeActiveAssignment(Builder $query): Builder
+    {
+        return $query->whereNotNull('driver_id')->whereIn('status', self::activeAssignmentStatuses());
+    }
+
+    /** @return list<string> */
+    public static function activeAssignmentStatuses(): array
+    {
+        return [DeliveryOrderStatus::Accepted->value, DeliveryOrderStatus::InProgress->value, DeliveryOrderStatus::PickedUp->value, DeliveryOrderStatus::ReturningToMerchant->value];
+    }
+
     public function assignmentAttempts(): HasMany
     {
         return $this->hasMany(DeliveryAssignmentAttempt::class, 'order_id');
@@ -86,6 +97,21 @@ final class DeliveryOrder extends Model
     public function events(): HasMany
     {
         return $this->hasMany(DeliveryOrderEvent::class, 'order_id');
+    }
+
+    public function currentAssignmentActionAt(string $action): ?\Carbon\CarbonInterface
+    {
+        if ($this->driver_id === null || $this->accepted_at === null) {
+            return null;
+        }
+        if ($this->relationLoaded('events')) {
+            return $this->events->filter(fn ($event) => $event->actor_type === 'delivery_driver'
+                && (int) $event->actor_id === (int) $this->driver_id
+                && $event->created_at?->gte($this->accepted_at) && data_get($event->payload, 'action') === $action)
+                ->sortBy('id')->first()?->created_at;
+        }
+        return $this->events()->where('actor_type', 'delivery_driver')->where('actor_id', $this->driver_id)
+            ->where('created_at', '>=', $this->accepted_at)->where('payload->action', $action)->oldest('id')->first()?->created_at;
     }
 
     public function supportCases(): HasMany

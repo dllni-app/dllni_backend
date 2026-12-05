@@ -114,19 +114,18 @@ final class DeliveryOrdersTable
             ]))
             ->recordActions([
                 ViewAction::make(),
+                \App\Filament\Company\Support\RecoverDeliveryAssignmentAction::make(fn () => \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()),
                 Action::make('retry_dispatch')
                     ->label('إعادة محاولة الإسناد')
                     ->icon('heroicon-o-arrow-path')
                     ->color('warning')
                     ->visible(fn (DeliveryOrder $record): bool => self::canIntervene()
-                        && in_array($record->status, [
-                            DeliveryOrderStatus::Stopped->value,
-                            DeliveryOrderStatus::Dispatching->value,
-                        ], true))
+                        && app(DeliveryOrderService::class)->canRetryDispatch($record))
                     ->requiresConfirmation()
                     ->action(function (DeliveryOrder $record): void {
+                        abort_unless(self::canIntervene(), 403);
                         try {
-                            app(DeliveryOrderService::class)->retryDispatch($record);
+                            app(DeliveryOrderService::class)->retryDispatch($record, auth()->id());
                             Notification::make()
                                 ->title('تمت إعادة محاولة الإسناد')
                                 ->success()
@@ -156,6 +155,7 @@ final class DeliveryOrdersTable
                             ->maxLength(1000),
                     ])
                     ->action(function (DeliveryOrder $record, array $data): void {
+                        abort_unless(self::canIntervene(), 403);
                         try {
                             app(DeliveryOrderService::class)->cancel(
                                 $record,

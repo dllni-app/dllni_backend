@@ -21,7 +21,7 @@ final class SmOrderResource extends JsonResource
     {
         $deliverySummary = DeliveryPresentation::merchantSummary($this->resource);
         $orderDetails = $this->orderDetailsPayload();
-        $deliveryOrder = $this->relationLoaded('deliveryOrder') ? $this->deliveryOrder : null;
+        $deliveryOrder = $this->relationLoaded('deliveryOrder') ? $this->deliveryOrder : $this->resource->deliveryOrder()->first();
         $fulfillmentType = $deliveryOrder !== null ? 'delivery' : 'pickup';
 
         return [

@@ -58,6 +58,15 @@ final class DeliveryOrderPolicy
         return $this->update($user, $deliveryOrder);
     }
 
+    public function recoverAssignment(User $user, DeliveryOrder $deliveryOrder): bool
+    {
+        // No permission grants to operations staff; existing company owners and
+        // platform administrators with order-update authority only.
+        return $this->update($user, $deliveryOrder)
+            && ($user->hasAnyRole(['admin', 'Super Admin']) || ($user->hasRole('delivery_company_admin')
+                && (int) $deliveryOrder->company?->owner_user_id === (int) $user->id));
+    }
+
     private function belongsToUserCompany(User $user, DeliveryOrder $deliveryOrder): bool
     {
         if ($user->hasAnyRole(['admin', 'Super Admin'])) {

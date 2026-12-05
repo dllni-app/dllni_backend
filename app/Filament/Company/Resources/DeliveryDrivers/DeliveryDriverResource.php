@@ -78,6 +78,14 @@ final class DeliveryDriverResource extends Resource
         return auth()->user()?->can(PermissionGroup::DeliveryDrivers->value.'.view') ?? false;
     }
 
+    public static function authorizedDriver(int $driverId, string $ability): DeliveryDriver
+    {
+        $driver = self::getEloquentQuery()->findOrFail($driverId);
+        abort_unless(auth()->user()?->can($ability, $driver) === true, 403);
+
+        return $driver;
+    }
+
     public static function canView(Model $record): bool
     {
         return auth()->user()?->can('view', $record) ?? false;

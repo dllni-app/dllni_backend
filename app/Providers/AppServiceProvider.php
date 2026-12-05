@@ -247,6 +247,7 @@ final class AppServiceProvider extends ServiceProvider
             'cleaning_booking_session' => CleaningBookingSession::class,
             'event_booking' => \Modules\Cleaning\Models\EventBooking::class,
             'delivery_company' => DeliveryCompany::class,
+            'delivery_company_staff' => \Modules\Delivery\Models\DeliveryCompanyStaff::class,
             'delivery_driver' => DeliveryDriver::class,
             'delivery_order' => DeliveryOrder::class,
             'system_alert' => SystemAlert::class,

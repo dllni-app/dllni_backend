@@ -30,6 +30,11 @@ final class DeliveryUserNotificationService
         );
     }
 
+    public function notifyAssignmentRecovered(DeliveryOrder $order): void
+    {
+        $this->notify($order, 'إعادة البحث عن مندوب', 'يجري البحث عن مندوب بديل قبل استلام طلبك من المتجر.', 'assignment_recovered');
+    }
+
     public function notifyPickedUp(DeliveryOrder $order): void
     {
         $this->notify(

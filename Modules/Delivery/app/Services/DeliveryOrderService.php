@@ -8,7 +8,6 @@ use App\Models\BookingStatusLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
-use Modules\Delivery\Enums\DeliveryDriverAvailabilityStatus;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Delivery\Exceptions\MerchantNotReadyException;
 use Modules\Delivery\Jobs\DispatchDeliveryOrderJob;
@@ -16,6 +15,7 @@ use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Models\DeliveryOrder;
 use Modules\Delivery\Models\DeliveryOrderEvent;
+use Modules\Delivery\Support\DeliveryWorkEligibility;
 use Modules\Resturants\Enums\OrderStatus;
 use Modules\Resturants\Models\Order;
 use Modules\Supermarket\Enums\SmOrderStatus;
@@ -51,7 +51,7 @@ final class DeliveryOrderService
      */
     public function create(DeliveryCompany $company, array $payload, ?int $createdByUserId = null): DeliveryOrder
     {
-        if ($company->is_suspended) {
+        if (! DeliveryWorkEligibility::mayReceiveWork($company)) {
             throw new InvalidArgumentException('الشركة موقوفة ولا يمكنها إنشاء طلبات.');
         }
 
@@ -69,6 +69,9 @@ final class DeliveryOrderService
             : DeliveryOrderStatus::WaitingMerchantReady;
 
         $order = DB::transaction(function () use ($company, $payload, $createdByUserId, $pricing, $initialStatus): DeliveryOrder {
+            if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $company->id) === null) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.retry_unavailable'));
+            }
             $order = DeliveryOrder::query()->create([
                 'company_id' => $company->id,
                 'order_number' => $this->generateOrderNumber(),
@@ -107,26 +110,108 @@ final class DeliveryOrderService
         });
 
         if ($dispatchImmediately) {
-            DispatchDeliveryOrderJob::dispatch($order->id);
+            DispatchDeliveryOrderJob::dispatch($order->id)->afterCommit();
         }
 
         return $order;
     }
 
-    public function retryDispatch(DeliveryOrder $order): DeliveryOrder
+    public function canRetryDispatch(DeliveryOrder $order): bool
     {
-        $order = DB::transaction(function () use ($order): DeliveryOrder {
-            $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
-            $currentStatus = DeliveryOrderStatus::tryFrom((string) $order->status);
+        return $order->driver_id === null && DeliveryWorkEligibility::mayReceiveWork($order->company) && in_array(DeliveryOrderStatus::tryFrom((string) $order->status), [
+            DeliveryOrderStatus::Stopped, DeliveryOrderStatus::WaitingMerchantReady,
+            DeliveryOrderStatus::SearchingForDriver, DeliveryOrderStatus::Dispatching, DeliveryOrderStatus::Offered,
+        ], true) && $this->canDispatchSource($order);
+    }
 
-            if (! in_array($currentStatus, [
-                DeliveryOrderStatus::Stopped,
-                DeliveryOrderStatus::WaitingMerchantReady,
-                DeliveryOrderStatus::SearchingForDriver,
-                DeliveryOrderStatus::Dispatching,
-                DeliveryOrderStatus::Offered,
-            ], true)) {
-                throw new InvalidArgumentException('لا يمكن إعادة محاولة توزيع الطلب من حالته الحالية.');
+    public function canDispatchSource(DeliveryOrder $order): bool
+    {
+        if (! in_array($order->source_type, ['restaurant_order', 'supermarket_order'], true)) {
+            return true;
+        }
+        $source = $order->source;
+        if (! ($source instanceof Order || $source instanceof SmOrder)) {
+            return false;
+        }
+        return ! $this->hasCustodyEvidence($order)
+            && in_array($source->status?->value ?? (string) $source->status, ['accepted', 'preparing', 'ready_for_pickup'], true);
+    }
+
+    private function hasCustodyEvidence(DeliveryOrder $order): bool
+    {
+        return $order->picked_up_at !== null
+            || data_get($order->source, 'picked_up_at') !== null
+            || data_get($order->source, 'store_handover_confirmed_at') !== null;
+    }
+
+    public function canRecoverAssignment(DeliveryOrder $order): bool
+    {
+        return $order->driver_id !== null && $order->accepted_at !== null && $order->picked_up_at === null
+            && in_array($order->status, ['accepted', 'in_progress'], true)
+            && DeliveryWorkEligibility::mayReceiveWork($order->company)
+            && $this->canDispatchSource($order);
+    }
+
+    public function recoverAssignment(DeliveryOrder $order, int $actorUserId, int $expectedDriverId, string $expectedAcceptedAt, string $reason): DeliveryOrder
+    {
+        $reason = trim($reason);
+        if ($reason === '' || mb_strlen($reason) > 500) {
+            throw new InvalidArgumentException(__('validation.required', ['attribute' => 'reason']));
+        }
+        return DB::transaction(function () use ($order, $actorUserId, $expectedDriverId, $expectedAcceptedAt, $reason): DeliveryOrder {
+            $locked = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
+            if (in_array($locked->source_type, ['restaurant_order', 'supermarket_order'], true)) {
+                $locked->setRelation('source', $locked->source()->lockForUpdate()->first());
+            }
+            $actor = \App\Models\User::query()->findOrFail($actorUserId);
+            if (! $actor->is_active || ! $actor->can('recoverAssignment', $locked)) {
+                throw new \Illuminate\Auth\Access\AuthorizationException();
+            }
+            if (! $this->canRecoverAssignment($locked) || (int) $locked->driver_id !== $expectedDriverId
+                || $locked->accepted_at?->toIso8601String() !== $expectedAcceptedAt) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.recovery_unavailable'));
+            }
+            if ($locked->source?->payment_checkout_id !== null && in_array(\App\Services\Payments\OperationalCustomerPayment::delivery($locked)['status'], ['review_required', 'refund_pending', 'refunded', 'partially_refunded'], true)) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.payment_review_required'));
+            }
+            $oldDriver = DeliveryDriver::query()->lockForUpdate()->findOrFail($expectedDriverId);
+            if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $locked->company_id) === null) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.recovery_unavailable'));
+            }
+            $from = DeliveryOrderStatus::from($locked->status);
+            $closedOffers = $locked->assignmentAttempts()->where('status', 'open')->update(['status' => 'cancelled', 'responded_at' => now()]);
+            // Accepted attempt is historical evidence; never delete it. The
+            // recovered driver is excluded from this order's next dispatch.
+            $locked->forceFill([
+                'driver_id' => null, 'accepted_at' => null, 'started_at' => null,
+                'status' => DeliveryOrderStatus::SearchingForDriver->value,
+                'dispatch_wave' => 0, 'dispatch_phase' => 'radius', 'search_radius_km' => null,
+                'stop_reason' => null, 'stopped_at' => null,
+            ])->save();
+            $this->recordStatusChange($locked, $from, DeliveryOrderStatus::SearchingForDriver, $reason, 'user', $actorUserId, [
+                'action' => 'RECOVER_ASSIGNMENT', 'formerDriverId' => $expectedDriverId,
+                'formerAcceptedAt' => $expectedAcceptedAt, 'cancelledOffers' => $closedOffers,
+            ]);
+            app(DriverManagementService::class)->releaseAfterDelivery($expectedDriverId);
+            $this->notifications->notifyAssignmentRecovered($locked, $oldDriver);
+            $this->userNotifications->notifyAssignmentRecovered($locked);
+            DispatchDeliveryOrderJob::dispatch($locked->id)->afterCommit();
+            return $locked->fresh();
+        }, 3);
+    }
+
+    public function retryDispatch(DeliveryOrder $order, ?int $actorUserId = null): DeliveryOrder
+    {
+        $order = DB::transaction(function () use ($order, $actorUserId): DeliveryOrder {
+            $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
+            if (! $this->canRetryDispatch($order) || DeliveryWorkEligibility::lockCompanyForNewWork((int) $order->company_id) === null) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.retry_unavailable'));
+            }
+            if ($order->source?->payment_checkout_id !== null) {
+                $payment = \App\Services\Payments\OperationalCustomerPayment::delivery($order);
+                if (in_array($payment['status'], ['review_required', 'refund_pending', 'refunded', 'partially_refunded'], true)) {
+                    throw new InvalidArgumentException(__('delivery_company.workspace.payment_review_required'));
+                }
             }
 
             // Preserve the complete dispatch history for audit and operational review.
@@ -152,25 +237,33 @@ final class DeliveryOrderService
                 order: $order,
                 from: $from,
                 to: DeliveryOrderStatus::SearchingForDriver,
+                actorType: $actorUserId !== null ? 'user' : null,
+                actorId: $actorUserId,
+                payload: ['action' => 'RETRY_DISPATCH', 'previousStatus' => $from?->value],
                 note: 'تم طلب إعادة البحث عن مندوب',
             );
 
             return $order->fresh();
         });
 
-        DispatchDeliveryOrderJob::dispatch($order->id);
+        DispatchDeliveryOrderJob::dispatch($order->id)->afterCommit();
 
         return $order;
     }
 
     public function startDispatch(DeliveryOrder $order, string $note = 'بدأ البحث عن مندوب'): DeliveryOrder
     {
-        $order = DB::transaction(function () use ($order, $note): DeliveryOrder {
+        $started = false;
+        $order = DB::transaction(function () use ($order, $note, &$started): DeliveryOrder {
             $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
             $currentStatus = DeliveryOrderStatus::tryFrom((string) $order->status);
 
-            if (in_array($currentStatus, [DeliveryOrderStatus::SearchingForDriver, DeliveryOrderStatus::Dispatching, DeliveryOrderStatus::Offered, DeliveryOrderStatus::Accepted, DeliveryOrderStatus::InProgress, DeliveryOrderStatus::PickedUp, DeliveryOrderStatus::ReturningToMerchant, DeliveryOrderStatus::ReturnedToMerchant, DeliveryOrderStatus::Delivered, DeliveryOrderStatus::Completed, DeliveryOrderStatus::Cancelled], true)) {
+            if ($order->driver_id !== null || ! in_array($currentStatus, [DeliveryOrderStatus::New, DeliveryOrderStatus::WaitingMerchantReady, DeliveryOrderStatus::Stopped], true) || ! $this->canDispatchSource($order)) {
                 return $order->fresh();
+            }
+
+            if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $order->company_id) === null) {
+                return $this->markStopped($order, 'Company is restricted from new dispatch.');
             }
 
             $order->assignmentAttempts()
@@ -187,11 +280,14 @@ final class DeliveryOrderService
                     'dispatch_phase' => 'radius',
                 ],
             ]);
+            $started = true;
 
             return $order->fresh();
         });
 
-        DispatchDeliveryOrderJob::dispatch($order->id);
+        if ($started) {
+            DispatchDeliveryOrderJob::dispatch($order->id)->afterCommit();
+        }
 
         return $order;
     }
@@ -306,12 +402,11 @@ final class DeliveryOrderService
     {
         return DB::transaction(function () use ($order, $driverId): DeliveryOrder {
             $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
-            $this->assertAssignedDriver($order, $driverId);
-
-            if ($order->status === DeliveryOrderStatus::ReturnedToMerchant->value) {
+            if ($order->status === DeliveryOrderStatus::ReturnedToMerchant->value && (int) $order->driver_id === $driverId) {
                 return $order->fresh(['company', 'driver.user', 'createdBy']);
             }
 
+            $this->assertAssignedDriver($order, $driverId);
             $this->assertCurrentStatus($order, DeliveryOrderStatus::ReturningToMerchant);
 
             $this->applyStatus($order, DeliveryOrderStatus::ReturnedToMerchant, [
@@ -322,9 +417,7 @@ final class DeliveryOrderService
                 'payload' => ['action' => 'RETURNED_TO_MERCHANT'],
             ]);
 
-            DeliveryDriver::query()
-                ->where('id', $driverId)
-                ->update(['availability_status' => DeliveryDriverAvailabilityStatus::Available->value]);
+            app(DriverManagementService::class)->releaseAfterDelivery($driverId);
 
             $order = $order->fresh(['company', 'driver.user', 'createdBy']);
             $this->notifications->notifyOrderReturnedToMerchant($order);
@@ -348,15 +441,12 @@ final class DeliveryOrderService
                 'actorId' => $driverId,
             ]);
 
-            DeliveryDriver::query()
-                ->where('id', $driverId)
-                ->update(['availability_status' => DeliveryDriverAvailabilityStatus::Available->value]);
-
             $order = $order->fresh(['company', 'driver.user', 'createdBy']);
             $this->notifications->notifyOrderDelivered($order);
             $this->userNotifications->notifyDelivered($order);
 
             $this->complete($order, $driverId);
+            app(DriverManagementService::class)->releaseAfterDelivery($driverId);
 
             return $order->fresh();
         });
@@ -375,9 +465,15 @@ final class DeliveryOrderService
         return DB::transaction(function () use ($order, $driverId): DeliveryOrder {
             $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
 
+            if ($driverId !== null && (int) $order->driver_id !== $driverId) {
+                throw new InvalidArgumentException('Driver does not own this delivery.');
+            }
+
             if ($order->status === DeliveryOrderStatus::Completed->value) {
                 return $order;
             }
+
+            $this->assertCurrentStatus($order, DeliveryOrderStatus::Delivered);
 
             $this->applyStatus($order, DeliveryOrderStatus::Completed, [
                 'timestampColumn' => 'completed_at',
@@ -423,16 +519,16 @@ final class DeliveryOrderService
                 return $order;
             }
 
+            if (in_array($order->source_type, ['restaurant_order', 'supermarket_order'], true)) {
+                $order->setRelation('source', $order->source()->lockForUpdate()->first());
+            }
+            if ($this->hasCustodyEvidence($order)) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.recovery_unavailable'));
+            }
+
             $order->assignmentAttempts()
                 ->where('status', 'open')
-                ->update(['status' => 'cancelled']);
-
-            if ($order->driver_id !== null) {
-                DeliveryDriver::query()
-                    ->where('id', $order->driver_id)
-                    ->where('availability_status', DeliveryDriverAvailabilityStatus::Busy->value)
-                    ->update(['availability_status' => DeliveryDriverAvailabilityStatus::Available->value]);
-            }
+                ->update(['status' => 'cancelled', 'responded_at' => now()]);
 
             $this->applyStatus($order, DeliveryOrderStatus::Cancelled, [
                 'timestampColumn' => 'cancelled_at',
@@ -442,11 +538,15 @@ final class DeliveryOrderService
                 'actorId' => $cancelledByUserId,
             ]);
 
+            if ($order->driver_id !== null) {
+                app(DriverManagementService::class)->releaseAfterDelivery((int) $order->driver_id);
+            }
+
             $order = $order->fresh(['createdBy']);
             $this->userNotifications->notifyCancelled($order, $reason);
 
             return $order;
-        });
+        }, 3);
     }
 
     public function markStopped(DeliveryOrder $order, string $reason): DeliveryOrder
@@ -457,7 +557,7 @@ final class DeliveryOrderService
             $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
             $currentStatus = DeliveryOrderStatus::tryFrom((string) $order->status);
 
-            if (in_array($currentStatus, [
+            if ($order->driver_id !== null || in_array($currentStatus, [
                 DeliveryOrderStatus::ReturningToMerchant,
                 DeliveryOrderStatus::ReturnedToMerchant,
                 DeliveryOrderStatus::Delivered,
@@ -470,7 +570,7 @@ final class DeliveryOrderService
 
             $order->assignmentAttempts()
                 ->where('status', 'open')
-                ->update(['status' => 'cancelled']);
+                ->update(['status' => 'cancelled', 'responded_at' => now()]);
 
             $this->applyStatus($order, DeliveryOrderStatus::Stopped, [
                 'timestampColumn' => 'stopped_at',
@@ -555,12 +655,19 @@ final class DeliveryOrderService
             payload: $context['payload'] ?? null,
         );
 
-        $this->sourceSync->sync($order->fresh('source'), $to, $context['note'] ?? null);
+        $actorId = $context['actorId'] ?? null;
+        $changedByUserId = match ($context['actorType'] ?? null) {
+            'user' => $actorId,
+            'delivery_driver' => $actorId !== null ? DeliveryDriver::query()->whereKey($actorId)->value('user_id') : null,
+            default => null,
+        };
+        $this->sourceSync->sync($order->fresh('source'), $to, $context['note'] ?? null, $changedByUserId !== null ? (int) $changedByUserId : null);
     }
 
     private function assertAssignedDriver(DeliveryOrder $order, int $driverId): void
     {
-        if ((int) $order->driver_id !== $driverId) {
+        $driver = DeliveryDriver::query()->with(['user', 'company'])->lockForUpdate()->find($driverId);
+        if (! $driver || ! DeliveryWorkEligibility::mayOperate($driver, $order)) {
             throw new InvalidArgumentException('هذا الطلب غير مسند إلى السائق الحالي.');
         }
     }

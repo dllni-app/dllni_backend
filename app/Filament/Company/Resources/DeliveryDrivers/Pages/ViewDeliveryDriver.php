@@ -8,9 +8,11 @@ use App\Filament\Company\Resources\DeliveryDrivers\DeliveryDriverResource;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use InvalidArgumentException;
+use Illuminate\Support\Carbon;
 use Modules\Delivery\Enums\DeliverySuspensionReason;
 use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Services\DriverManagementService;
@@ -22,6 +24,23 @@ final class ViewDeliveryDriver extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('edit_profile')
+                ->label(__('delivery_company.drivers.actions.edit_profile'))
+                ->icon('heroicon-o-pencil-square')
+                ->visible(fn (): bool => auth()->user()?->can('update', $this->record) === true)
+                ->fillForm(fn (): array => $this->record->only(['first_name', 'phone', 'vehicle_type', 'plate_number']))
+                ->form([
+                    TextInput::make('first_name')->label(__('delivery_company.drivers.fields.first_name'))->required()->maxLength(255),
+                    TextInput::make('phone')->label(__('delivery_company.drivers.fields.phone'))->tel()->maxLength(50),
+                    TextInput::make('vehicle_type')->label(__('delivery_company.drivers.fields.vehicle_type'))->maxLength(100),
+                    TextInput::make('plate_number')->label(__('delivery_company.drivers.fields.plate_number'))->maxLength(50),
+                ])
+                ->action(function (array $data): void {
+                    $driver = DeliveryDriverResource::authorizedDriver((int) $this->record->getKey(), 'update');
+                    app(DriverManagementService::class)->updateProfile($driver, $data);
+                    $this->refreshFormData(['first_name', 'phone', 'vehicle_type', 'plate_number']);
+                    Notification::make()->title(__('delivery_company.drivers.actions.edit_profile'))->success()->send();
+                }),
             Action::make('suspend')
                 ->label(__('delivery_company.drivers.actions.suspend'))
                 ->icon('heroicon-o-no-symbol')
@@ -37,14 +56,14 @@ final class ViewDeliveryDriver extends ViewRecord
                         ->default(DeliverySuspensionReason::Manual->value)
                         ->required(),
                     DateTimePicker::make('suspended_until')
-                        ->label(__('delivery_company.drivers.actions.suspend_until')),
+                        ->label(__('delivery_company.drivers.actions.suspend_until'))->minDate(now()),
                 ])
                 ->action(function (array $data): void {
                     try {
                         app(DriverManagementService::class)->suspend(
-                            $this->record,
+                            DeliveryDriverResource::authorizedDriver((int) $this->record->getKey(), 'suspend'),
                             (string) $data['reason'],
-                            $data['suspended_until'] ?? null,
+                            filled($data['suspended_until'] ?? null) ? Carbon::parse($data['suspended_until']) : null,
                         );
                         $this->refreshFormData(['is_suspended', 'suspension_reason', 'suspended_until', 'availability_status']);
                         Notification::make()->title(__('delivery_company.drivers.actions.suspend'))->success()->send();
@@ -63,7 +82,7 @@ final class ViewDeliveryDriver extends ViewRecord
                 ->requiresConfirmation()
                 ->action(function (): void {
                     try {
-                        app(DriverManagementService::class)->unsuspend($this->record);
+                        app(DriverManagementService::class)->unsuspend(DeliveryDriverResource::authorizedDriver((int) $this->record->getKey(), 'unsuspend'));
                         $this->refreshFormData(['is_suspended', 'suspension_reason', 'suspended_until', 'availability_status']);
                         Notification::make()->title(__('delivery_company.drivers.actions.unsuspend'))->success()->send();
                     } catch (InvalidArgumentException $exception) {
@@ -80,7 +99,7 @@ final class ViewDeliveryDriver extends ViewRecord
                 ->requiresConfirmation()
                 ->action(function (): void {
                     try {
-                        app(DriverManagementService::class)->activate($this->record);
+                        app(DriverManagementService::class)->activate(DeliveryDriverResource::authorizedDriver((int) $this->record->getKey(), 'update'));
                         $this->refreshFormData(['is_active', 'availability_status']);
                         Notification::make()->title(__('delivery_company.drivers.actions.activate'))->success()->send();
                     } catch (InvalidArgumentException $exception) {
@@ -97,7 +116,7 @@ final class ViewDeliveryDriver extends ViewRecord
                 ->requiresConfirmation()
                 ->action(function (): void {
                     try {
-                        app(DriverManagementService::class)->deactivate($this->record);
+                        app(DriverManagementService::class)->deactivate(DeliveryDriverResource::authorizedDriver((int) $this->record->getKey(), 'update'));
                         $this->refreshFormData(['is_active', 'availability_status']);
                         Notification::make()->title(__('delivery_company.drivers.actions.deactivate'))->success()->send();
                     } catch (InvalidArgumentException $exception) {

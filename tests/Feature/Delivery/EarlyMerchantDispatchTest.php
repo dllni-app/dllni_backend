@@ -109,7 +109,7 @@ it('allows travel before restaurant readiness but rejects pickup until ready', f
         ->assertJsonPath('data.status', DeliveryOrderStatus::PickedUp->value);
 });
 
-it('expands beyond fifteen kilometres and reoffers to earlier drivers', function (): void {
+it('expands beyond fifteen kilometres without reoffering to rejected drivers', function (): void {
     Queue::fake();
     $company = DeliveryCompany::factory()->create();
     $nearDriver = earlyDispatchDriver($company);
@@ -128,7 +128,7 @@ it('expands beyond fifteen kilometres and reoffers to earlier drivers', function
 
     $deliveryOrder->refresh();
     expect((float) $deliveryOrder->search_radius_km)->toBeGreaterThan(15)
-        ->and(DeliveryAssignmentAttempt::query()->where('order_id', $deliveryOrder->id)->where('driver_id', $nearDriver->id)->count())->toBe(2)
+        ->and(DeliveryAssignmentAttempt::query()->where('order_id', $deliveryOrder->id)->where('driver_id', $nearDriver->id)->count())->toBe(1)
         ->and(DeliveryAssignmentAttempt::query()->where('order_id', $deliveryOrder->id)->where('driver_id', $farDriver->id)->exists())->toBeTrue();
 });
 
@@ -159,7 +159,7 @@ it('revises and clears a supermarket preparation estimate', function (): void {
         ->and($deliveryOrder->fresh()->estimated_ready_at)->toBeNull();
 });
 
-it('cancels supermarket dispatch after acceptance and releases the assigned driver', function (): void {
+it('preserves assigned supermarket dispatch when a merchant attempts a removed cancellation route', function (): void {
     Queue::fake();
     $owner = User::factory()->create(['module_type' => UserModuleType::SupermarketSeller->value]);
     $store = SmStore::factory()->create(['owner_user_id' => $owner->id]);
@@ -189,12 +189,12 @@ it('cancels supermarket dispatch after acceptance and releases the assigned driv
 
     $this->postJson("/api/v1/store-owner/orders/{$order->id}/cancel", [
         'reason' => 'Store cannot fulfil the order.',
-    ])->assertOk()
-        ->assertJsonPath('data.status', SmOrderStatus::Cancelled->value);
+    ])->assertNotFound();
 
-    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::Cancelled->value)
-        ->and($driver->fresh()->availability_status)->toBe(DeliveryDriverAvailabilityStatus::Available->value)
-        ->and($attempt->fresh()->status)->toBe('cancelled');
+    expect($order->fresh()->status)->toBe(SmOrderStatus::Accepted)
+        ->and($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::Accepted->value)
+        ->and($driver->fresh()->availability_status)->toBe(DeliveryDriverAvailabilityStatus::Busy->value)
+        ->and($attempt->fresh()->status)->toBe('open');
 });
 
 it('preserves an active search when the supermarket becomes ready', function (): void {

@@ -7,6 +7,8 @@ namespace Modules\Delivery\Services;
 use App\Models\User;
 use App\Notifications\Core\NotificationFeedNormalizer;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Collection;
 use Modules\Delivery\Models\DeliveryAssignmentAttempt;
@@ -26,7 +28,7 @@ final class DeliveryNotificationService
      */
     public function feedForUser(User $user, bool $unreadOnly = false, int $limit = 50): Collection
     {
-        $query = $user->notifications()->orderByDesc('created_at');
+        $query = $this->deliveryNotifications($user)->reorder('created_at', 'desc')->orderByDesc('id');
 
         if ($unreadOnly) {
             $query->whereNull('read_at');
@@ -35,27 +37,63 @@ final class DeliveryNotificationService
         return $query
             ->limit($limit)
             ->get()
-            ->filter(fn (DatabaseNotification $notification): bool => $this->isDeliveryNotification($notification))
             ->map(fn (DatabaseNotification $notification): array => $this->mapNotification($notification))
             ->values();
     }
 
-    public function unreadCountForUser(User $user): int
+    public function paginateForCompany(User $user, DeliveryCompany $company, bool $unreadOnly = false): LengthAwarePaginator
     {
-        return $this->feedForUser($user, unreadOnly: true, limit: 500)->count();
+        return $this->deliveryNotifications($user, $company)->reorder('created_at', 'desc')->orderByDesc('id')
+            ->when($unreadOnly, fn ($query) => $query->whereNull('read_at'))
+            ->paginate(25)->through(fn (DatabaseNotification $notification): array => $this->mapNotification($notification));
     }
 
-    public function markAsRead(User $user, string $notificationId): void
+    public function unreadCountForUser(User $user, ?DeliveryCompany $company = null): int
     {
-        $notification = $user->notifications()->where('id', $notificationId)->firstOrFail();
+        return $this->deliveryNotifications($user, $company)->whereNull('read_at')->count();
+    }
+
+    public function markAsRead(User $user, string $notificationId, ?DeliveryCompany $company = null): void
+    {
+        $notification = $this->deliveryNotifications($user, $company)->where('id', $notificationId)->firstOrFail();
         $notification->markAsRead();
     }
 
-    public function markAllAsRead(User $user): void
+    public function markAllAsRead(User $user, ?DeliveryCompany $company = null): void
     {
-        foreach ($this->feedForUser($user, unreadOnly: true, limit: 500) as $item) {
-            $this->markAsRead($user, (string) $item['id']);
+        $this->deliveryNotifications($user, $company)->whereNull('read_at')->update(['read_at' => now()]);
+    }
+
+    private function deliveryNotifications(User $user, ?DeliveryCompany $company = null): MorphMany
+    {
+        // Match isDeliveryNotification(), including the canonical_type precedence.
+        $notifications = $user->notifications()->where(function ($query): void {
+            $query->whereLike('data->module', 'delivery', caseSensitive: true)
+                ->orWhereLike('data->canonical_type', 'delivery.%', caseSensitive: true)
+                ->orWhere(function ($legacy): void {
+                    $legacy->whereNull('data->canonical_type')
+                        ->whereLike('data->canonicalType', 'delivery.%', caseSensitive: true);
+                });
+        });
+        if ($company !== null) {
+            $orderIds = DeliveryOrder::query()->where('company_id', $company->id)->select('id');
+            $notifications->where(function ($query) use ($company, $orderIds): void {
+                $query->where(function ($explicit) use ($company, $orderIds): void {
+                    $explicit->where('data->companyId', $company->id)->where(fn ($scope) => $scope->whereNull('data->orderId')->orWhereIn('data->orderId', $orderIds));
+                })->orWhere(function ($legacy) use ($orderIds): void {
+                    $legacy->whereNull('data->companyId')->whereIn('data->orderId', $orderIds);
+                });
+            });
+            if (! $user->can('delivery_financial.view')) {
+                $notifications->where(function ($query): void {
+                    $query->whereNull('data->canonical_type')->orWhereNotLike('data->canonical_type', 'delivery.financial.%', caseSensitive: true);
+                })->where(function ($query): void {
+                    $query->whereNull('data->canonicalType')->orWhereNotLike('data->canonicalType', 'delivery.financial.%', caseSensitive: true);
+                });
+            }
         }
+
+        return $notifications;
     }
 
     public function notifyOrderCompleted(DeliveryOrder $order): void
@@ -97,6 +135,7 @@ final class DeliveryNotificationService
                 'deepLinkTarget' => 'delivery_financial',
             ],
         );
+        $this->notifyDriversOfWorkRestriction($company, true);
     }
 
     public function notifyFinancialReactivation(DeliveryCompany $company): void
@@ -110,6 +149,23 @@ final class DeliveryNotificationService
                 'deepLinkTarget' => 'delivery_financial',
             ],
         );
+        $this->notifyDriversOfWorkRestriction($company, false);
+    }
+
+    private function notifyDriversOfWorkRestriction(DeliveryCompany $company, bool $restricted): void
+    {
+        DeliveryDriver::query()->where('company_id', $company->id)->where('is_active', true)->with('user')
+            ->chunkById(100, function ($drivers) use ($company, $restricted): void {
+                foreach ($drivers as $driver) {
+                    if ($driver->user?->is_active) {
+                        $driver->user->notify(new DeliveryCanonicalNotification(
+                            $restricted ? 'delivery.driver.work_restricted' : 'delivery.driver.work_restored',
+                            ['company_name' => $company->name],
+                            ['companyId' => $company->id, 'deepLinkTarget' => 'delivery_profile'],
+                        ));
+                    }
+                }
+            });
     }
 
     public function notifyOfferToDriver(DeliveryAssignmentAttempt $attempt): void
@@ -176,6 +232,16 @@ final class DeliveryNotificationService
     public function notifyMerchantPreparationUpdated(DeliveryOrder $order): void
     {
         $this->notifyAssignedDriver($order, 'delivery.order.merchant_preparation_updated');
+    }
+
+    public function notifyAssignmentRecovered(DeliveryOrder $order, DeliveryDriver $formerDriver): void
+    {
+        $context = ['order_number' => $order->order_number];
+        $data = ['companyId' => $order->company_id, 'orderId' => $order->id, 'orderNumber' => $order->order_number, 'deepLinkTarget' => 'delivery_order_details'];
+        $this->notifyCompanyUsers($order->company, 'delivery.order.assignment_recovered', $context, $data);
+        if ($formerDriver->user?->is_active) {
+            $formerDriver->user->notify(new DeliveryCanonicalNotification('delivery.order.assignment_recovered', $context, $data));
+        }
     }
 
     public function notifyMerchantReady(DeliveryOrder $order): void
@@ -367,10 +433,13 @@ final class DeliveryNotificationService
         array $extraData = [],
     ): void {
         foreach ($this->companyNotifiableUsers($company) as $user) {
+            if (str_starts_with($canonicalType, 'delivery.financial.') && ! $user->can('delivery_financial.view')) {
+                continue;
+            }
             $user->notify(new DeliveryCanonicalNotification(
                 canonicalType: $canonicalType,
                 templateContext: $templateContext,
-                extraData: $extraData,
+                extraData: array_replace($extraData, ['companyId' => $company->id]),
             ));
         }
     }
@@ -441,12 +510,12 @@ final class DeliveryNotificationService
 
         $company->loadMissing(['owner', 'staff.user']);
 
-        if ($company->owner instanceof User) {
+        if ($company->owner instanceof User && $company->owner->is_active) {
             $users->push($company->owner);
         }
 
         foreach ($company->staff as $staffMember) {
-            if ($staffMember->is_active && $staffMember->user instanceof User) {
+            if ($staffMember->is_active && $staffMember->user instanceof User && $staffMember->user->is_active && $staffMember->user->hasRole('delivery_company_staff')) {
                 $users->push($staffMember->user);
             }
         }

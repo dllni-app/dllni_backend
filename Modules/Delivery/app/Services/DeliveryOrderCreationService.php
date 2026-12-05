@@ -133,6 +133,7 @@ final class DeliveryOrderCreationService
                 'drivers as available_drivers_count' => static fn ($query) => $query
                     ->where('is_active', true)
                     ->where('is_suspended', false)
+                    ->whereHas('user', fn ($user) => $user->where('is_active', true))
                     ->where('availability_status', DeliveryDriverAvailabilityStatus::Available->value),
                 'drivers as active_drivers_count' => static fn ($query) => $query
                     ->where('is_active', true)
@@ -141,6 +142,7 @@ final class DeliveryOrderCreationService
             ->get();
 
         $company = $companies
+            ->filter(fn (DeliveryCompany $candidate) => \Modules\Delivery\Support\DeliveryWorkEligibility::mayReceiveWork($candidate))
             ->sort(function (DeliveryCompany $left, DeliveryCompany $right) use ($pickupLatitude, $pickupLongitude): int {
                 $leftTier = $this->companyAvailabilityTier($left);
                 $rightTier = $this->companyAvailabilityTier($right);

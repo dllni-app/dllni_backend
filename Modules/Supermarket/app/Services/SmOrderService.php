@@ -260,6 +260,15 @@ final class SmOrderService
         throw new \DomainException('SUPERMARKET_ORDERS_ARE_FINAL_NO_CANCELLATION');
     }
 
+    public static function canConfirmCourierHandover(SmOrder $order, \Modules\Delivery\Models\DeliveryOrder $delivery): bool
+    {
+        return $order->store_handover_confirmed_at === null
+            && in_array($order->status, [SmOrderStatus::ReadyForPickup, SmOrderStatus::PickedUp], true)
+            && in_array($delivery->status, [DeliveryOrderStatus::Accepted->value, DeliveryOrderStatus::InProgress->value, DeliveryOrderStatus::PickedUp->value], true)
+            && $delivery->driver !== null
+            && \Modules\Delivery\Support\DeliveryWorkEligibility::mayOperate($delivery->driver, $delivery);
+    }
+
     public function handOverToCourier(SmOrder $order, ?int $actorUserId): SmOrder
     {
         return DB::transaction(function () use ($order, $actorUserId): SmOrder {
@@ -295,13 +304,17 @@ final class SmOrderService
                 throw new Exception("Cannot confirm handover while delivery is in {$deliveryStatus} status.");
             }
 
+            if (! self::canConfirmCourierHandover($lockedOrder, $deliveryOrder)) {
+                throw new Exception('The assigned driver is not eligible to receive this order. Contact platform support.');
+            }
+
             $lockedOrder->forceFill([
                 'store_handover_confirmed_at' => now(),
                 'store_handover_confirmed_by_user_id' => $actorUserId,
             ])->save();
 
             return $lockedOrder->refresh();
-        });
+        }, 3);
     }
 
     public function completeCustomerPickup(SmOrder $order, ?int $actorUserId): SmOrder

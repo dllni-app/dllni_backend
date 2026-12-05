@@ -22,6 +22,7 @@ final class ViewDeliveryOrder extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Filament\Company\Support\RecoverDeliveryAssignmentAction::make(fn () => DeliveryOrderResource::getEloquentQuery()),
             Action::make('open_dispute')
                 ->label(__('delivery_company.disputes.actions.open_for_order'))
                 ->icon('heroicon-o-exclamation-triangle')
@@ -36,17 +37,13 @@ final class ViewDeliveryOrder extends ViewRecord
                 ->color('warning')
                 ->visible(fn (): bool => auth()->user()?->can('retryDispatch', $this->record) === true
                     && $this->record instanceof DeliveryOrder
-                    && in_array($this->record->status, [
-                        DeliveryOrderStatus::Stopped->value,
-                        DeliveryOrderStatus::WaitingMerchantReady->value,
-                        DeliveryOrderStatus::SearchingForDriver->value,
-                        DeliveryOrderStatus::Dispatching->value,
-                        DeliveryOrderStatus::Offered->value,
-                    ], true))
+                    && app(DeliveryOrderService::class)->canRetryDispatch($this->record))
                 ->requiresConfirmation()
                 ->action(function (): void {
+                    $this->record = DeliveryOrderResource::getEloquentQuery()->findOrFail($this->record->getKey());
+                    abort_unless(auth()->user()?->can('retryDispatch', $this->record), 403);
                     try {
-                        app(DeliveryOrderService::class)->retryDispatch($this->record);
+                        app(DeliveryOrderService::class)->retryDispatch($this->record, auth()->id());
                         $this->refreshFormData(['status', 'stop_reason', 'stopped_at']);
                         Notification::make()
                             ->title(__('delivery_company.orders.actions.retry_dispatch'))
@@ -81,6 +78,8 @@ final class ViewDeliveryOrder extends ViewRecord
                         ->maxLength(1000),
                 ])
                 ->action(function (array $data): void {
+                    $this->record = DeliveryOrderResource::getEloquentQuery()->findOrFail($this->record->getKey());
+                    abort_unless(auth()->user()?->can('cancel', $this->record), 403);
                     try {
                         app(DeliveryOrderService::class)->cancel(
                             $this->record,

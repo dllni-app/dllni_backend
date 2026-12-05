@@ -89,6 +89,7 @@ final class FinancialLedgerService
                 'orderNumber' => $order->order_number,
                 'currency' => $order->currency,
             ],
+            currency: $order->currency,
         );
     }
 
@@ -164,13 +165,31 @@ final class FinancialLedgerService
         ?string $note = null,
         ?array $metadata = null,
         ?int $createdByUserId = null,
-    ): DeliveryFinancialTransaction {
-        return DB::transaction(function () use ($owner, $transactionType, $direction, $amount, $referenceType, $referenceId, $note, $metadata, $createdByUserId) {
+        ?string $currency = null,
+    ): ?DeliveryFinancialTransaction {
+        $currency ??= (string) config('delivery.pricing.default_currency', 'SYP');
+        return DB::transaction(function () use ($owner, $transactionType, $direction, $amount, $referenceType, $referenceId, $note, $metadata, $createdByUserId, $currency) {
             $account = DeliveryFinancialAccount::query()
                 ->lockForUpdate()
                 ->where('owner_type', $owner::class)
                 ->where('owner_id', $owner->id)
+                ->where('currency', $currency)
                 ->firstOrFail();
+
+            // The account lock serializes posting. Only types that already have
+            // one canonical effect per source are deduplicated; adjustments and
+            // separate authorized settlement intents remain distinct postings.
+            if ($referenceType !== null && $referenceId !== null && in_array($transactionType, [
+                DeliveryFinancialTransactionType::OrderFeeDebit->value,
+                DeliveryFinancialTransactionType::DisputePenaltyDebit->value,
+            ], true)) {
+                $existing = DeliveryFinancialTransaction::query()
+                    ->where('reference_type', $referenceType)->where('reference_id', $referenceId)
+                    ->where('transaction_type', $transactionType)->lockForUpdate()->first(['id']);
+                if ($existing !== null) {
+                    return null;
+                }
+            }
 
             $balanceBefore = $account->current_balance;
             $balanceAfter = $direction === 'debit' ? $balanceBefore + $amount : $balanceBefore - $amount;

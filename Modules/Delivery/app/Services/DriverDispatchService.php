@@ -15,6 +15,7 @@ use Modules\Delivery\Models\DeliveryAssignmentAttempt;
 use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Models\DeliveryDriverLocation;
 use Modules\Delivery\Models\DeliveryOrder;
+use Modules\Delivery\Support\DeliveryWorkEligibility;
 use RuntimeException;
 
 final class DriverDispatchService
@@ -39,7 +40,7 @@ final class DriverDispatchService
 
         DB::transaction(function () use ($orderId, &$attemptIds, &$redispatchOrderId, &$redispatchDelaySeconds): void {
             $order = DeliveryOrder::query()->lockForUpdate()->find($orderId);
-            if (! $order instanceof DeliveryOrder || ! in_array($order->status, [DeliveryOrderStatus::SearchingForDriver->value, DeliveryOrderStatus::Dispatching->value], true)) {
+            if (! $order instanceof DeliveryOrder || $order->driver_id !== null || ! in_array($order->status, [DeliveryOrderStatus::SearchingForDriver->value, DeliveryOrderStatus::Dispatching->value], true) || ! $this->deliveryOrderService->canDispatchSource($order)) {
                 return;
             }
             if ($order->assignmentAttempts()->where('status', DeliveryAssignmentAttemptStatus::Open->value)->exists()) {
@@ -49,7 +50,7 @@ final class DriverDispatchService
             }
 
             $order->loadMissing('company');
-            if ($order->company?->is_suspended) {
+            if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $order->company_id) === null) {
                 $this->deliveryOrderService->markStopped($order, 'Company is suspended.');
 
                 return;
@@ -57,8 +58,11 @@ final class DriverDispatchService
 
             // Never re-offer the same order to a driver who already rejected or timed out.
             $previousDriverIds = $order->assignmentAttempts()
-                ->whereIn('status', [DeliveryAssignmentAttemptStatus::Rejected->value, DeliveryAssignmentAttemptStatus::TimedOut->value])
+                ->whereIn('status', [DeliveryAssignmentAttemptStatus::Rejected->value, DeliveryAssignmentAttemptStatus::TimedOut->value, DeliveryAssignmentAttemptStatus::Accepted->value])
                 ->pluck('driver_id');
+            $previousDriverIds = $previousDriverIds->merge($order->events()
+                ->where('payload->action', 'RECOVER_ASSIGNMENT')
+                ->get()->map(fn ($event): int => (int) data_get($event->payload, 'formerDriverId')))->unique();
             $eligibleRows = $this->eligibleDriverRows($order)
                 ->reject(fn (array $row): bool => $previousDriverIds->contains($row['driver']->id))
                 ->values();
@@ -116,7 +120,7 @@ final class DriverDispatchService
                 if ($row['distanceKm'] !== null) {
                     $largestDistanceKm = max((float) ($largestDistanceKm ?? 0), (float) $row['distanceKm']);
                 }
-                ExpireAssignmentAttemptJob::dispatch($attempt->id)->delay($expiresAt);
+                ExpireAssignmentAttemptJob::dispatch($attempt->id)->delay($expiresAt)->afterCommit();
             }
 
             if ($createdAttemptIds === []) {
@@ -146,7 +150,7 @@ final class DriverDispatchService
         });
 
         if ($redispatchOrderId !== null) {
-            DispatchDeliveryOrderJob::dispatch($redispatchOrderId)->delay($redispatchDelaySeconds ?? 60);
+            DispatchDeliveryOrderJob::dispatch($redispatchOrderId)->delay($redispatchDelaySeconds ?? 60)->afterCommit();
         }
         foreach ($attemptIds as $attemptId) {
             $attempt = DeliveryAssignmentAttempt::query()->with(['order', 'driver.user'])->find($attemptId);
@@ -162,13 +166,18 @@ final class DriverDispatchService
         $orderId = null;
         $timedOutAttemptId = null;
 
-        DB::transaction(function () use ($attemptId, &$shouldRedispatch, &$orderId, &$timedOutAttemptId): void {
-            $attempt = DeliveryAssignmentAttempt::query()->lockForUpdate()->find($attemptId);
-            if (! $attempt instanceof DeliveryAssignmentAttempt || $attempt->status !== DeliveryAssignmentAttemptStatus::Open->value || $attempt->expires_at === null || $attempt->expires_at->isFuture()) {
+        $parentOrderId = DeliveryAssignmentAttempt::query()->whereKey($attemptId)->value('order_id');
+        if ($parentOrderId === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($attemptId, $parentOrderId, &$shouldRedispatch, &$orderId, &$timedOutAttemptId): void {
+            $order = DeliveryOrder::query()->lockForUpdate()->find($parentOrderId);
+            if (! $order || $order->driver_id !== null || $order->status !== DeliveryOrderStatus::Offered->value) {
                 return;
             }
-            $order = DeliveryOrder::query()->lockForUpdate()->find($attempt->order_id);
-            if (! $order instanceof DeliveryOrder) {
+            $attempt = DeliveryAssignmentAttempt::query()->lockForUpdate()->find($attemptId);
+            if (! $attempt instanceof DeliveryAssignmentAttempt || (int) $attempt->order_id !== (int) $order->id || $attempt->status !== DeliveryAssignmentAttemptStatus::Open->value || $attempt->expires_at === null || $attempt->expires_at->isFuture()) {
                 return;
             }
 
@@ -196,7 +205,7 @@ final class DriverDispatchService
             }
         }
         if ($shouldRedispatch && $orderId !== null) {
-            DispatchDeliveryOrderJob::dispatch($orderId);
+            DispatchDeliveryOrderJob::dispatch($orderId)->afterCommit();
         }
     }
 
@@ -213,28 +222,42 @@ final class DriverDispatchService
             if ((int) $attempt->order_id !== (int) $order->id) {
                 throw new RuntimeException('Offer no longer available');
             }
-            if ($attempt->status !== DeliveryAssignmentAttemptStatus::Open->value || $attempt->expires_at?->isPast()) {
+            if ($attempt->status !== DeliveryAssignmentAttemptStatus::Open->value || $attempt->expires_at === null || ! $attempt->expires_at->isFuture()) {
                 throw new RuntimeException('Offer no longer available');
             }
             if ($order->driver_id !== null || $order->status !== DeliveryOrderStatus::Offered->value) {
                 throw new RuntimeException('Order was already assigned');
             }
+            if (! $this->deliveryOrderService->canDispatchSource($order)) {
+                throw new RuntimeException('Merchant order is no longer eligible for dispatch');
+            }
             if ((int) $attempt->driver_id !== (int) $driver->id) {
                 throw new RuntimeException('Unauthorized');
             }
-            if ($this->driverHasActiveOrder($driver, (int) $order->id)) {
+            // All assignment writers serialize against the persisted driver row.
+            $driver = DeliveryDriver::query()->lockForUpdate()->findOrFail($driver->id);
+            if ((int) $driver->company_id !== (int) $order->company_id || ! $driver->is_active || ! $driver->user?->is_active || $driver->is_suspended
+                || $driver->availability_status !== DeliveryDriverAvailabilityStatus::Available->value) {
+                throw new RuntimeException('Driver is no longer eligible for this offer');
+            }
+            // Match the ledger's account -> company lock order; locking reads
+            // see a limit crossing even under MySQL repeatable-read.
+            if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $driver->company_id) === null) {
+                throw new RuntimeException('Delivery company is no longer eligible');
+            }
+            if ($this->driverHasActiveOrder($driver, (int) $order->id, lock: true)) {
                 throw new RuntimeException('Driver already has an active order');
             }
 
             $attempt->forceFill(['status' => DeliveryAssignmentAttemptStatus::Accepted->value, 'responded_at' => now()])->save();
-            DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->where('id', '!=', $attempt->id)->where('status', DeliveryAssignmentAttemptStatus::Open->value)->update(['status' => DeliveryAssignmentAttemptStatus::Cancelled->value]);
+            DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->where('id', '!=', $attempt->id)->where('status', DeliveryAssignmentAttemptStatus::Open->value)->update(['status' => DeliveryAssignmentAttemptStatus::Cancelled->value, 'responded_at' => now()]);
             $order->forceFill(['driver_id' => $driver->id, 'status' => DeliveryOrderStatus::Accepted->value, 'accepted_at' => now()])->save();
             $this->deliveryOrderService->recordStatusChange($order, DeliveryOrderStatus::Offered, DeliveryOrderStatus::Accepted, 'Driver accepted offer', 'delivery_driver', $driver->id, ['attemptId' => $attempt->id]);
             $this->sourceSync->sync($order->fresh('source'), DeliveryOrderStatus::Accepted, 'Driver accepted offer');
             $driver->forceFill(['availability_status' => DeliveryDriverAvailabilityStatus::Busy->value])->save();
 
             return $order->fresh(['company', 'createdBy']);
-        });
+        }, 3);
 
         $this->notifications->notifyOrderAccepted($order);
         $this->userNotifications->notifyAccepted($order);
@@ -245,15 +268,20 @@ final class DriverDispatchService
     public function rejectAttempt(int $attemptId, DeliveryDriver $driver, string $reason): void
     {
         $orderId = null;
-        DB::transaction(function () use ($attemptId, $driver, $reason, &$orderId): void {
+        $parentOrderId = DeliveryAssignmentAttempt::query()->whereKey($attemptId)->value('order_id');
+        if ($parentOrderId === null) {
+            throw new RuntimeException('Offer no longer available');
+        }
+        DB::transaction(function () use ($attemptId, $parentOrderId, $driver, $reason, &$orderId): void {
+            $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($parentOrderId);
             $attempt = DeliveryAssignmentAttempt::query()->lockForUpdate()->findOrFail($attemptId);
             if ((int) $attempt->driver_id !== (int) $driver->id) {
                 throw new RuntimeException('Unauthorized');
             }
-            if ($attempt->status !== DeliveryAssignmentAttemptStatus::Open->value || $attempt->expires_at?->isPast()) {
+            if ((int) $attempt->order_id !== (int) $order->id || $order->driver_id !== null || $order->status !== DeliveryOrderStatus::Offered->value
+                || $attempt->status !== DeliveryAssignmentAttemptStatus::Open->value || $attempt->expires_at === null || ! $attempt->expires_at->isFuture()) {
                 throw new RuntimeException('Offer no longer available');
             }
-            $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($attempt->order_id);
             $attempt->forceFill(['status' => DeliveryAssignmentAttemptStatus::Rejected->value, 'reject_reason' => $reason, 'responded_at' => now()])->save();
             $hasOpenAttempts = $order->assignmentAttempts()->where('id', '!=', $attempt->id)->where('status', DeliveryAssignmentAttemptStatus::Open->value)->exists();
 
@@ -269,18 +297,24 @@ final class DriverDispatchService
         });
 
         if ($orderId !== null) {
-            DispatchDeliveryOrderJob::dispatch($orderId);
+            DispatchDeliveryOrderJob::dispatch($orderId)->afterCommit();
         }
     }
 
     public function currentOpenAttemptForDriver(DeliveryDriver $driver): ?DeliveryAssignmentAttempt
     {
-        return DeliveryAssignmentAttempt::query()->where('driver_id', $driver->id)->where('status', DeliveryAssignmentAttemptStatus::Open->value)->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))->latest('created_at')->first();
+        if (! DeliveryWorkEligibility::mayReceiveWork($driver->company) || ! $driver->is_active || $driver->is_suspended || $driver->availability_status !== DeliveryDriverAvailabilityStatus::Available->value || $this->driverHasActiveOrder($driver, 0)) {
+            return null;
+        }
+
+        return DeliveryAssignmentAttempt::query()->where('driver_id', $driver->id)->where('status', DeliveryAssignmentAttemptStatus::Open->value)->where('expires_at', '>', now())
+            ->whereHas('order', fn ($query) => $query->where('company_id', $driver->company_id)->whereNull('driver_id')->where('status', DeliveryOrderStatus::Offered->value))
+            ->latest('created_at')->latest('id')->first();
     }
 
     public function currentActiveOrderForDriver(DeliveryDriver $driver): ?DeliveryOrder
     {
-        return DeliveryOrder::query()->where('driver_id', $driver->id)->whereIn('status', [DeliveryOrderStatus::Accepted->value, DeliveryOrderStatus::InProgress->value, DeliveryOrderStatus::PickedUp->value, DeliveryOrderStatus::ReturningToMerchant->value])->latest('updated_at')->first();
+        return DeliveryOrder::query()->where('company_id', $driver->company_id)->where('driver_id', $driver->id)->activeAssignment()->latest('updated_at')->first();
     }
 
     private function retryWithoutCandidate(DeliveryOrder $order, string $reason, ?int &$redispatchOrderId, ?int &$redispatchDelaySeconds): void
@@ -303,7 +337,10 @@ final class DriverDispatchService
             return false;
         }
 
-        return $order->events()->whereIn('to_status', [DeliveryOrderStatus::SearchingForDriver->value, DeliveryOrderStatus::Dispatching->value])->where('note', self::NO_ELIGIBLE_DRIVERS_NOTE)->count() >= $maxRetries;
+        $cycle = $order->events()->whereIn('payload->action', ['RETRY_DISPATCH', 'RECOVER_ASSIGNMENT'])->max('id');
+        return $order->events()->whereIn('to_status', [DeliveryOrderStatus::SearchingForDriver->value, DeliveryOrderStatus::Dispatching->value])
+            ->when($cycle !== null, fn ($query) => $query->where('id', '>', $cycle))
+            ->where('note', self::NO_ELIGIBLE_DRIVERS_NOTE)->count() >= $maxRetries;
     }
 
     private function noCandidateRetryDelaySeconds(): int
@@ -320,6 +357,7 @@ final class DriverDispatchService
             ->where('company_id', $order->company_id)
             ->where('is_active', true)
             ->where('is_suspended', false)
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
             ->where('availability_status', DeliveryDriverAvailabilityStatus::Available->value)
             ->get()
             ->reject(fn (DeliveryDriver $driver): bool => $this->driverHasActiveOrder($driver, (int) $order->id))
@@ -431,8 +469,11 @@ final class DriverDispatchService
         return static fn (array $a, array $b): int => ($a['tierRank'] <=> $b['tierRank']) ?: (($a['distanceKm'] ?? PHP_FLOAT_MAX) <=> ($b['distanceKm'] ?? PHP_FLOAT_MAX)) ?: (($b['lastSeenAt']?->getTimestamp() ?? 0) <=> ($a['lastSeenAt']?->getTimestamp() ?? 0)) ?: ($b['trustScore'] <=> $a['trustScore']) ?: ($a['openDisputesCount'] <=> $b['openDisputesCount']);
     }
 
-    private function driverHasActiveOrder(DeliveryDriver $driver, int $excludingOrderId): bool
+    private function driverHasActiveOrder(DeliveryDriver $driver, int $excludingOrderId, bool $lock = false): bool
     {
-        return DeliveryOrder::query()->where('driver_id', $driver->id)->where('id', '!=', $excludingOrderId)->whereIn('status', [DeliveryOrderStatus::Accepted->value, DeliveryOrderStatus::InProgress->value, DeliveryOrderStatus::PickedUp->value, DeliveryOrderStatus::ReturningToMerchant->value])->exists();
+        $query = DeliveryOrder::query()->where('driver_id', $driver->id)->where('id', '!=', $excludingOrderId)->activeAssignment();
+
+        // A locking read avoids an old repeatable-read snapshot after waiting for the driver row.
+        return $lock ? $query->lockForUpdate()->first(['id']) !== null : $query->exists();
     }
 }

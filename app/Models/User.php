@@ -199,6 +199,9 @@ final class User extends Authenticatable implements FilamentUser, HasMedia
     public function canAccessPanel(Panel $panel): bool
     {
         if ($panel->getId() === 'company') {
+            if (! $this->is_active) {
+                return false;
+            }
             if ($this->hasRole('delivery_company_admin')) {
                 return \Modules\Delivery\Models\DeliveryCompany::query()
                     ->where('owner_user_id', $this->id)

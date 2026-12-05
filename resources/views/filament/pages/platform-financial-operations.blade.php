@@ -1,4 +1,23 @@
 <x-filament-hub.page-shell>
+    <x-filament::section :heading="__('delivery_company.workspace.reconciliation')">
+        <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
+        <x-filament::button wire:click="scanDeliveryReconciliation" wire:loading.attr="disabled" size="sm">{{ __('delivery_company.workspace.scan') }}</x-filament::button>
+        @if ($deliveryReconciliation !== null)
+            <div class="mt-3 space-y-2 text-sm">
+                <p>{{ $deliveryReconciliation['asOf'] }} — {{ $deliveryReconciliation['total'] }}</p>
+                @foreach ($deliveryReconciliation['counts'] as $code => $count)
+                    <p>{{ __('delivery_company.reconciliation.'.$code) }}: {{ $count }}</p>
+                @endforeach
+                @foreach ($deliveryReconciliation['samples'] as $sample)
+                    <p>{{ __('delivery_company.reconciliation.'.$sample['code']) }} · {{ $sample['kind'] }} #{{ $sample['id'] }}
+                    @if ($sample['kind'] === 'order' && \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::canViewAny())
+                        <a class="text-primary-600 underline" href="{{ \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::getUrl('view', ['record' => $sample['id']]) }}">{{ __('delivery_company.workspace.active_order') }}</a>
+                    @endif
+                    </p>
+                @endforeach
+            </div>
+        @endif
+    </x-filament::section>
     <x-filament::section heading="الفترة">
         <div class="max-w-xs">
             <x-filament::input.wrapper>
@@ -25,6 +44,17 @@
             </x-filament-hub.kpi-grid>
             @if ($customerPayments['reconciliation'] !== null)
                 @php($reconciliation = $customerPayments['reconciliation'])
+                <x-filament::section :heading="__('delivery_company.reconciliation.refund_review')">
+                    <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }} ({{ $reconciliation['delivery_refund_review_count'] }})</p>
+                    @foreach ($reconciliation['delivery_refund_cases'] as $case)
+                        <div class="flex flex-wrap items-center justify-between gap-2 py-2 border-b">
+                            <span class="text-sm">{{ $case->section }} · {{ $case->id }} · {{ $case->amount }} (currency #{{ $case->currency_id }})</span>
+                            @if (\App\Filament\Pages\PlatformFinancialOperations::canReviewPaymentExceptions())
+                                <x-filament::button size="sm" color="gray" wire:click="reviewPaymentException('delivery_checkout', '{{ $case->id }}')" wire:loading.attr="disabled">مراجعة الحالة</x-filament::button>
+                            @endif
+                        </div>
+                    @endforeach
+                </x-filament::section>
                 <div class="mt-6 space-y-4">
                     <h3 class="text-base font-semibold">مطابقة معاملات شام كاش</h3>
                     <p class="text-sm">المبالغ المطابقة منذ بدء استيراد المعاملات، مفصولة بحسب الحساب والعملة. لا تمثل الرصيد المتاح أو مستحقات مقدمي الخدمة.</p>

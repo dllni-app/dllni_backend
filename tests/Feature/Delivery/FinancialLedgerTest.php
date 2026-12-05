@@ -123,10 +123,34 @@ it('financially suspends a company when due balance reaches the limit', function
     expect($company->is_suspended)->toBeTrue();
     expect($company->suspension_reason)->toBe(DeliverySuspensionReason::Financial->value);
     expect($account->is_suspended)->toBeTrue();
-    expect($driver->is_suspended)->toBeTrue();
+    expect($driver->is_suspended)->toBeFalse();
     expect($driver->availability_status)->toBe('offline');
 
     Notification::assertSentTo($company->owner, DeliveryCanonicalNotification::class);
+});
+
+it('preserves existing custody when a company reaches its financial limit', function (): void {
+    Notification::fake();
+    \Illuminate\Support\Facades\Queue::fake();
+    $company = DeliveryCompany::factory()->create(['financial_limit' => 10]);
+    $active = DeliveryDriver::factory()->busy()->create(['company_id' => $company->id]);
+    $manual = DeliveryDriver::factory()->create(['company_id' => $company->id, 'is_suspended' => true, 'suspension_reason' => 'compliance', 'availability_status' => 'offline']);
+    $idle = DeliveryDriver::factory()->available()->create(['company_id' => $company->id]);
+    $order = DeliveryOrder::factory()->create(['company_id' => $company->id, 'driver_id' => $active->id, 'status' => 'picked_up', 'accepted_at' => now()->subMinutes(20), 'started_at' => now()->subMinutes(15), 'picked_up_at' => now()->subMinutes(5)]);
+    $account = app(FinancialLedgerService::class)->accountForCompany($company);
+    app(FinancialLedgerService::class)->recordTransaction($company, 'order_fee_debit', 'debit', 15);
+    app(FinancialSuspensionService::class)->evaluateCompanyAccount($account->fresh(), $company);
+    expect($active->fresh()->is_suspended)->toBeFalse()->and($active->fresh()->availability_status)->toBe('busy');
+    expect($manual->fresh()->suspension_reason)->toBe('compliance');
+    \Laravel\Sanctum\Sanctum::actingAs($active->user);
+    $this->getJson('/api/v1/delivery/driver/me')->assertOk()->assertJsonPath('data.completionOnly', true);
+    $this->getJson('/api/v1/delivery/driver/orders/current')->assertOk()->assertJsonPath('data.id', $order->id);
+    $this->patchJson('/api/v1/delivery/driver/availability', ['availabilityStatus' => 'available'])->assertStatus(409);
+    $this->postJson("/api/v1/delivery/driver/orders/{$order->id}/deliver")->assertOk();
+    expect($order->fresh()->status)->toBe('completed')->and($active->fresh()->availability_status)->toBe('offline');
+    \Laravel\Sanctum\Sanctum::actingAs($idle->user);
+    $this->getJson('/api/v1/delivery/driver/me')->assertForbidden();
+    expect($manual->fresh()->suspension_reason)->toBe('compliance');
 });
 
 it('reactivates a financially suspended company when balance drops below the limit', function (): void {

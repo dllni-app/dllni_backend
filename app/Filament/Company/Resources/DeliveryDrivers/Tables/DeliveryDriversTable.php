@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Company\Resources\DeliveryDrivers\Tables;
 
+use App\Filament\Company\Resources\DeliveryDrivers\DeliveryDriverResource;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DateTimePicker;
@@ -12,8 +13,10 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use InvalidArgumentException;
 use Modules\Delivery\Enums\DeliverySuspensionReason;
 use Modules\Delivery\Models\DeliveryDriver;
@@ -54,6 +57,13 @@ final class DeliveryDriversTable
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('availability_status')
+                    ->label(__('delivery_company.drivers.fields.availability_status'))
+                    ->options([
+                        'available' => __('delivery_company.drivers.enums.availability.available'),
+                        'busy' => __('delivery_company.drivers.enums.availability.busy'),
+                        'offline' => __('delivery_company.drivers.enums.availability.offline'),
+                    ]),
                 TernaryFilter::make('is_active')->label(__('delivery_company.drivers.fields.is_active')),
                 TernaryFilter::make('is_suspended')->label(__('delivery_company.drivers.fields.is_suspended')),
             ])
@@ -75,14 +85,14 @@ final class DeliveryDriversTable
                             ->required()
                             ->maxLength(500),
                         DateTimePicker::make('suspended_until')
-                            ->label(__('delivery_company.drivers.actions.suspend_until')),
+                            ->label(__('delivery_company.drivers.actions.suspend_until'))->minDate(now()),
                     ])
                     ->action(function (DeliveryDriver $record, array $data): void {
                         try {
                             app(DriverManagementService::class)->suspend(
-                                $record,
+                                DeliveryDriverResource::authorizedDriver((int) $record->getKey(), 'suspend'),
                                 (string) $data['reason'],
-                                isset($data['suspended_until']) ? $data['suspended_until'] : null,
+                                filled($data['suspended_until'] ?? null) ? Carbon::parse($data['suspended_until']) : null,
                             );
                             Notification::make()
                                 ->title(__('delivery_company.drivers.actions.suspend'))
@@ -102,7 +112,7 @@ final class DeliveryDriversTable
                     ->requiresConfirmation()
                     ->action(function (DeliveryDriver $record): void {
                         try {
-                            app(DriverManagementService::class)->unsuspend($record);
+                            app(DriverManagementService::class)->unsuspend(DeliveryDriverResource::authorizedDriver((int) $record->getKey(), 'unsuspend'));
                             Notification::make()
                                 ->title(__('delivery_company.drivers.actions.unsuspend'))
                                 ->success()
@@ -119,7 +129,7 @@ final class DeliveryDriversTable
                     ->requiresConfirmation()
                     ->action(function (DeliveryDriver $record): void {
                         try {
-                            app(DriverManagementService::class)->activate($record);
+                            app(DriverManagementService::class)->activate(DeliveryDriverResource::authorizedDriver((int) $record->getKey(), 'update'));
                             Notification::make()
                                 ->title(__('delivery_company.drivers.actions.activate'))
                                 ->success()
@@ -136,7 +146,7 @@ final class DeliveryDriversTable
                     ->requiresConfirmation()
                     ->action(function (DeliveryDriver $record): void {
                         try {
-                            app(DriverManagementService::class)->deactivate($record);
+                            app(DriverManagementService::class)->deactivate(DeliveryDriverResource::authorizedDriver((int) $record->getKey(), 'update'));
                             Notification::make()
                                 ->title(__('delivery_company.drivers.actions.deactivate'))
                                 ->success()

@@ -122,3 +122,64 @@ it('exposes delivery summary in restaurant and supermarket order resources', fun
         ->and($smPayload['deliverySummary']['enabled'])->toBeTrue()
         ->and($smPayload['deliverySummary']['timeline'])->toBeArray();
 });
+
+it('never returns current driver location for a historical customer delivery', function (): void {
+    $owner = User::factory()->create();
+    $driver = DeliveryDriver::factory()->create();
+    DeliveryDriverLocation::query()->create([
+        'driver_id' => $driver->id,
+        'latitude' => 33.5140,
+        'longitude' => 36.2767,
+        'recorded_at' => now(),
+    ]);
+    foreach ([DeliveryOrderStatus::Completed, DeliveryOrderStatus::Cancelled, DeliveryOrderStatus::ReturnedToMerchant] as $status) {
+        DeliveryOrder::factory()->create([
+            'company_id' => $driver->company_id,
+            'driver_id' => $driver->id,
+            'created_by_user_id' => $owner->id,
+            'status' => $status->value,
+        ]);
+    }
+    DeliveryOrder::factory()->create([
+        'company_id' => $driver->company_id,
+        'driver_id' => $driver->id,
+        'status' => DeliveryOrderStatus::PickedUp->value,
+    ]);
+    Sanctum::actingAs($owner);
+
+    $orders = $this->getJson('/api/v1/delivery/user/orders')->assertOk()->json('data');
+    expect($orders)->toHaveCount(3);
+    foreach ($orders as $order) {
+        expect($order['driver']['latestLocation'])->toBeNull()
+            ->and($order['driver']['lastSeenAt'])->toBeNull()
+            ->and($order['tracking']['driver']['latestLocation'])->toBeNull()
+            ->and(collect($order['tracking']['map']['markers'])->pluck('kind')->all())->not->toContain('driver');
+        $this->getJson('/api/v1/delivery/user/orders/'.$order['id'])
+            ->assertOk()
+            ->assertJsonPath('data.driver.latestLocation', null)
+            ->assertJsonPath('data.tracking.driver.latestLocation', null);
+    }
+});
+
+it('does not calculate an ETA from stale driver coordinates', function (): void {
+    $owner = User::factory()->create();
+    $driver = DeliveryDriver::factory()->create();
+    DeliveryDriverLocation::query()->create([
+        'driver_id' => $driver->id,
+        'latitude' => 33.5140,
+        'longitude' => 36.2767,
+        'recorded_at' => now()->subMinutes(60),
+    ]);
+    $order = DeliveryOrder::factory()->create([
+        'company_id' => $driver->company_id,
+        'driver_id' => $driver->id,
+        'created_by_user_id' => $owner->id,
+        'status' => DeliveryOrderStatus::PickedUp->value,
+    ]);
+    Sanctum::actingAs($owner);
+    $this->getJson('/api/v1/delivery/user/orders/'.$order->id)
+        ->assertOk()
+        ->assertJsonPath('data.tracking.eta.minutes', null)
+        ->assertJsonPath('data.tracking.eta.referenceDistanceKm', null)
+        ->assertJsonPath('data.tracking.eta.isApproximate', false);
+});

@@ -36,19 +36,19 @@ final class DriverDashboardSummaryController
         $completedTodayCount = DeliveryOrder::query()
             ->where('driver_id', $driver->id)
             ->whereIn('status', [DeliveryOrderStatus::Delivered->value, DeliveryOrderStatus::Completed->value])
-            ->whereDate('updated_at', $today)
+            ->whereDate('completed_at', $today)
             ->count();
 
         $rejectedOffersTodayCount = DeliveryAssignmentAttempt::query()
             ->where('driver_id', $driver->id)
             ->where('status', DeliveryAssignmentAttemptStatus::Rejected->value)
-            ->whereDate('updated_at', $today)
+            ->whereDate('responded_at', $today)
             ->count();
 
         $missedOffersTodayCount = DeliveryAssignmentAttempt::query()
             ->where('driver_id', $driver->id)
             ->where('status', DeliveryAssignmentAttemptStatus::TimedOut->value)
-            ->whereDate('updated_at', $today)
+            ->whereDate('responded_at', $today)
             ->count();
 
         return response()->json([

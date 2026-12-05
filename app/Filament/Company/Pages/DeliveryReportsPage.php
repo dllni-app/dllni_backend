@@ -9,6 +9,7 @@ use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
+use Livewire\Attributes\Locked;
 use Modules\Delivery\Services\DeliveryCompanyContextService;
 use Modules\Delivery\Services\DeliveryReportService;
 
@@ -17,6 +18,7 @@ final class DeliveryReportsPage extends Page
     public int $periodDays = 30;
 
     /** @var array<string, mixed> */
+    #[Locked]
     public array $report = [];
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
@@ -50,6 +52,11 @@ final class DeliveryReportsPage extends Page
         $this->loadReport();
     }
 
+    public function hydrate(): void
+    {
+        $this->loadReport();
+    }
+
     public function getTitle(): string|Htmlable
     {
         return __('delivery_company.reports.title');
@@ -72,9 +79,10 @@ final class DeliveryReportsPage extends Page
 
     private function loadReport(): void
     {
+        abort_unless(self::canAccess(), 403);
         $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
         $days = max(7, min((int) $this->periodDays, 90));
 
-        $this->report = app(DeliveryReportService::class)->summary($company, $days);
+        $this->report = app(DeliveryReportService::class)->summary($company, $days, auth()->user()->can(PermissionGroup::DeliveryFinancial->value.'.view'));
     }
 }

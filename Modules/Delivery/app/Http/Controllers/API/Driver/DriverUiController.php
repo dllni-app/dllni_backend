@@ -19,6 +19,7 @@ use Modules\Delivery\Http\Resources\DeliveryDriverResource;
 use Modules\Delivery\Http\Resources\DeliveryFinancialTransactionResource;
 use Modules\Delivery\Http\Resources\DeliveryOrderEventResource;
 use Modules\Delivery\Http\Resources\DriverUiOrderResource;
+use Modules\Delivery\Support\DriverOrderAccess;
 use Modules\Delivery\Models\DeliveryAssignmentAttempt;
 use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Models\DeliveryOrder;
@@ -82,8 +83,6 @@ final class DriverUiController
             return $this->error('FORBIDDEN', 'You are not allowed to access this order.', 403);
         }
 
-        $this->injectOfferExpiry($driver, $order);
-
         return response()->json([
             'data' => DriverUiOrderResource::make($order->load('events')),
         ]);
@@ -98,7 +97,10 @@ final class DriverUiController
 
         return response()->json([
             'data' => DeliveryOrderEventResource::collection(
-                $order->events()->orderBy('id')->get(),
+                DriverOrderAccess::canOperate($driver, $order) ? $order->events()
+                    ->where('created_at', '>=', $order->accepted_at)
+                    ->where(fn ($q) => $q->whereNull('actor_type')->orWhere('actor_type', '!=', 'delivery_driver')->orWhere('actor_id', $driver->id))
+                    ->orderBy('id')->get() : collect(),
             ),
         ]);
     }
@@ -106,15 +108,11 @@ final class DriverUiController
     public function offerState(Request $request, DeliveryOrder $order): JsonResponse
     {
         $driver = $this->driver($request);
-        $attempt = DeliveryAssignmentAttempt::query()
-            ->where('order_id', $order->id)
-            ->where('driver_id', $driver->id)
-            ->latest('id')
-            ->first();
-
-        $isOpen = $attempt?->status === DeliveryAssignmentAttemptStatus::Open->value
-            && $attempt->expires_at !== null
-            && $attempt->expires_at->isFuture();
+        if (! $this->driverCanAccessOrder($driver, $order)) {
+            return $this->error('FORBIDDEN', 'You are not allowed to access this order.', 403);
+        }
+        $attempt = DriverOrderAccess::latestAttempt($driver, $order);
+        $isOpen = DriverOrderAccess::isLiveOffer($driver, $order, $attempt);
 
         return response()->json([
             'data' => [
@@ -136,13 +134,16 @@ final class DriverUiController
 
         return DB::transaction(function () use ($driver, $order): JsonResponse {
             $locked = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
+            if (! DriverOrderAccess::canOperate($driver, $locked)) {
+                return $this->error('FORBIDDEN', 'Order is not assigned to this driver.', 403);
+            }
             if ($locked->status === DeliveryOrderStatus::Accepted->value) {
                 $locked = $this->deliveryOrderService->start($locked, (int) $driver->id);
             } elseif (! in_array($locked->status, [DeliveryOrderStatus::InProgress->value], true)) {
                 return $this->error('CONFLICT', 'Invalid transition for arrived pickup.', 409);
             }
 
-            if (! $this->hasActionEvent($locked->id, 'ARRIVED_PICKUP')) {
+            if ($locked->currentAssignmentActionAt('ARRIVED_PICKUP') === null) {
                 $this->deliveryOrderService->recordStatusChange(
                     order: $locked,
                     from: DeliveryOrderStatus::tryFrom((string) $locked->status),
@@ -169,11 +170,14 @@ final class DriverUiController
 
         return DB::transaction(function () use ($driver, $order): JsonResponse {
             $locked = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
+            if (! DriverOrderAccess::canOperate($driver, $locked)) {
+                return $this->error('FORBIDDEN', 'Order is not assigned to this driver.', 403);
+            }
             if (! in_array($locked->status, [DeliveryOrderStatus::PickedUp->value], true)) {
                 return $this->error('CONFLICT', 'Invalid transition for arrived dropoff.', 409);
             }
 
-            if (! $this->hasActionEvent($locked->id, 'ARRIVED_DROPOFF')) {
+            if ($locked->currentAssignmentActionAt('ARRIVED_DROPOFF') === null) {
                 $this->deliveryOrderService->recordStatusChange(
                     order: $locked,
                     from: DeliveryOrderStatus::PickedUp,
@@ -194,12 +198,13 @@ final class DriverUiController
     public function callEvent(DriverCallEventRequest $request, DeliveryOrder $order): JsonResponse
     {
         $driver = $this->driver($request);
-        if ((int) $order->driver_id !== (int) $driver->id) {
-            return $this->error('FORBIDDEN', 'Order is not assigned to this driver.', 403);
-        }
-
         $validated = $request->validated();
-        $this->deliveryOrderService->recordStatusChange(
+        return DB::transaction(function () use ($order, $driver, $validated): JsonResponse {
+            $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
+            if (! DriverOrderAccess::canOperate($driver, $order)) {
+                return $this->error('FORBIDDEN', 'Order is not assigned to this driver.', 403);
+            }
+            $this->deliveryOrderService->recordStatusChange(
             order: $order,
             from: DeliveryOrderStatus::tryFrom((string) $order->status),
             to: DeliveryOrderStatus::tryFrom((string) $order->status) ?? DeliveryOrderStatus::InProgress,
@@ -214,9 +219,10 @@ final class DriverUiController
                     ? Carbon::parse((string) $validated['timestamp'])->toIso8601String()
                     : now()->toIso8601String(),
             ],
-        );
+            );
 
-        return response()->json(['data' => ['ok' => true]]);
+            return response()->json(['data' => ['ok' => true]]);
+        });
     }
 
     public function walletTransactions(DriverWalletTransactionIndexRequest $request): JsonResponse
@@ -393,36 +399,9 @@ final class DriverUiController
         ];
     }
 
-    private function hasActionEvent(int $orderId, string $action): bool
-    {
-        return DB::table('delivery_order_events')
-            ->where('order_id', $orderId)
-            ->where('payload->action', $action)
-            ->exists();
-    }
-
-    private function injectOfferExpiry(DeliveryDriver $driver, DeliveryOrder $order): void
-    {
-        $attempt = DeliveryAssignmentAttempt::query()
-            ->where('order_id', $order->id)
-            ->where('driver_id', $driver->id)
-            ->where('status', DeliveryAssignmentAttemptStatus::Open->value)
-            ->latest('id')
-            ->first();
-
-        $order->setAttribute('current_offer_expires_at', $attempt?->expires_at);
-    }
-
     private function driverCanAccessOrder(DeliveryDriver $driver, DeliveryOrder $order): bool
     {
-        if ((int) $order->driver_id === (int) $driver->id) {
-            return true;
-        }
-
-        return DeliveryAssignmentAttempt::query()
-            ->where('order_id', $order->id)
-            ->where('driver_id', $driver->id)
-            ->exists();
+        return DriverOrderAccess::isAssigned($driver, $order) || DriverOrderAccess::latestAttempt($driver, $order) !== null;
     }
 
     private function ordersPaginator(DeliveryDriver $driver, ?string $status, int $perPage): LengthAwarePaginator
@@ -437,9 +416,10 @@ final class DriverUiController
             $attempts = DeliveryAssignmentAttempt::query()
                 ->where('driver_id', $driver->id)
                 ->where('status', $attemptStatus)
+                ->whereHas('order', fn ($query) => $query->where('company_id', $driver->company_id))
                 ->when(
                     $status === 'WAITING_ACCEPTANCE',
-                    fn ($query) => $query->where('expires_at', '>', now()),
+                    fn ($query) => $query->where('expires_at', '>', now())->whereHas('order', fn ($order) => $order->whereNull('driver_id')->where('status', DeliveryOrderStatus::Offered->value)),
                 )
                 ->with('order.events')
                 ->latest('id')
@@ -456,6 +436,7 @@ final class DriverUiController
         }
 
         $query = DeliveryOrder::query()
+            ->where('company_id', $driver->company_id)
             ->where('driver_id', $driver->id)
             ->with('events')
             ->latest('updated_at');

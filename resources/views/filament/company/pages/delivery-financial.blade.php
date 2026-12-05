@@ -1,5 +1,22 @@
 <x-filament-panels::page>
     @php($transactions = $this->transactions())
+    <x-filament::section :heading="__('delivery_company.workspace.reconciliation')">
+        <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
+        <x-filament::button wire:click="scanReconciliation" wire:loading.attr="disabled" size="sm" color="gray">
+            {{ __('delivery_company.workspace.scan') }}
+        </x-filament::button>
+        @if ($reconciliation !== null)
+            <div class="mt-3 space-y-1 text-sm">
+                <p>{{ $reconciliation['asOf'] }} — {{ $reconciliation['total'] }}</p>
+                @foreach ($reconciliation['counts'] as $code => $count)
+                    <p>{{ __('delivery_company.reconciliation.'.$code) }}: {{ $count }}</p>
+                @endforeach
+                @foreach ($reconciliation['samples'] as $sample)
+                    <p class="text-xs">{{ __('delivery_company.reconciliation.'.$sample['code']) }} · {{ $sample['kind'] }} #{{ $sample['id'] }}</p>
+                @endforeach
+            </div>
+        @endif
+    </x-filament::section>
 
     @if ($this->account?->is_suspended)
         <x-filament::section>

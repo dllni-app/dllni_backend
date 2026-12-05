@@ -296,6 +296,41 @@ it('denies company panel access to inactive company staff memberships', function
     expect($user->fresh()->canAccessPanel(filament()->getPanel('company')))->toBeFalse();
 });
 
+it('creates a dedicated staff login, rejects claiming an existing account, and audits revocation', function (): void {
+    $company = DeliveryCompany::factory()->create();
+    $owner = createCompanyAdminUser($company);
+    $existing = User::factory()->create(['phone' => '+963900001001']);
+    $this->actingAs($owner);
+    Filament::setCurrentPanel('company');
+    $data = [
+        'account_name' => 'Synthetic company staff',
+        'account_phone' => '+963900001002',
+        'account_email' => 'staff-regression@example.test',
+        'temporary_password' => 'SyntheticPassword123',
+        'role_key' => 'operations',
+        'is_active' => true,
+    ];
+    Livewire::test(\App\Filament\Company\Resources\DeliveryCompanyStaff\Pages\CreateDeliveryCompanyStaff::class)
+        ->fillForm(array_replace($data, ['account_phone' => $existing->phone, 'account_email' => $existing->email]))
+        ->call('create')->assertHasFormErrors(['account_phone', 'account_email']);
+    expect(DeliveryCompanyStaff::query()->where('user_id', $existing->id)->exists())->toBeFalse();
+    Livewire::test(\App\Filament\Company\Resources\DeliveryCompanyStaff\Pages\CreateDeliveryCompanyStaff::class)
+        ->fillForm($data)->call('create')->assertHasNoFormErrors();
+    $staff = DeliveryCompanyStaff::query()->where('company_id', $company->id)->sole();
+    $user = $staff->user;
+    expect($user->hasRole('delivery_company_staff'))->toBeTrue()
+        ->and(\Illuminate\Support\Facades\Hash::check($data['temporary_password'], $user->password))->toBeTrue()
+        ->and($user->canAccessPanel(filament()->getPanel('company')))->toBeTrue();
+    $user->createToken('synthetic-regression');
+    Livewire::test(\App\Filament\Company\Resources\DeliveryCompanyStaff\Pages\EditDeliveryCompanyStaff::class, ['record' => $staff->getRouteKey()])
+        ->fillForm(['role_key' => 'operations', 'is_active' => false])
+        ->call('save')->assertHasNoFormErrors();
+    expect($staff->fresh()->is_active)->toBeFalse()
+        ->and($user->fresh()->hasRole('delivery_company_staff'))->toBeFalse()
+        ->and($user->tokens()->count())->toBe(0);
+    expect(\Spatie\Activitylog\Models\Activity::query()->where('log_name', 'delivery_company')->where('causer_id', $owner->id)->whereIn('description', ['staff_created', 'staff_membership_updated'])->count())->toBe(2);
+});
+
 it('shows driver financial summary on the company driver details page', function (): void {
     $company = DeliveryCompany::factory()->create();
     $admin = createCompanyAdminUser($company);

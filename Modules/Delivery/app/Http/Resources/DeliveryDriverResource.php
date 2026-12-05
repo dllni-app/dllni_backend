@@ -10,6 +10,11 @@ use Modules\Delivery\Models\DeliveryDriver;
 
 final class DeliveryDriverResource extends JsonResource
 {
+    public function __construct($resource, private readonly bool $includeLiveData = true, private readonly bool $verifiedSelf = false)
+    {
+        parent::__construct($resource);
+    }
+
     public function toArray(Request $request): array
     {
         /** @var DeliveryDriver $driver */
@@ -21,16 +26,19 @@ final class DeliveryDriverResource extends JsonResource
             'companyId' => $this->company_id,
             'firstName' => $this->first_name,
             'displayName' => $driver->relationLoaded('user') && $driver->user ? $driver->user->name : $this->first_name,
-            'phone' => $this->phone,
+            'phone' => $this->includeLiveData ? $this->phone : null,
             'vehicleType' => $this->vehicle_type,
             'plateNumber' => $this->plate_number,
-            'availabilityStatus' => $this->availability_status,
-            'isActive' => $this->is_active,
-            'isSuspended' => $this->is_suspended,
-            'trustScore' => $this->trust_score,
-            'openDisputesCount' => $this->open_disputes_count,
-            'lastSeenAt' => $this->last_seen_at?->toIso8601String(),
-            'latestLocation' => $driver->relationLoaded('latestLocation') && $driver->latestLocation ? [
+            'availabilityStatus' => $this->includeLiveData ? $this->availability_status : null,
+            'isActive' => $this->includeLiveData ? $this->is_active : null,
+            'isSuspended' => $this->includeLiveData ? $this->is_suspended : null,
+            'completionOnly' => $this->includeLiveData
+                && ($this->verifiedSelf || (int) $request->user()?->id === (int) $driver->user_id)
+                && \Modules\Delivery\Support\DeliveryWorkEligibility::completionOnly($driver),
+            'trustScore' => $this->includeLiveData ? $this->trust_score : null,
+            'openDisputesCount' => $this->includeLiveData ? $this->open_disputes_count : null,
+            'lastSeenAt' => $this->includeLiveData ? $this->last_seen_at?->toIso8601String() : null,
+            'latestLocation' => $this->includeLiveData && $driver->relationLoaded('latestLocation') && $driver->latestLocation ? [
                 'id' => $driver->latestLocation->id,
                 'driverId' => $driver->latestLocation->driver_id,
                 'latitude' => (float) $driver->latestLocation->latitude,

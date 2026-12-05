@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Delivery\Services;
 
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Delivery\Models\DeliveryOrder;
 
@@ -17,15 +18,20 @@ final class MerchantDeliveryLifecycleService
 
     public function accepted(DeliveryOrder $deliveryOrder, string $merchantStatus, CarbonInterface $acceptedAt, ?int $preparationMinutes): DeliveryOrder
     {
-        $deliveryOrder->forceFill([
-            'merchant_status' => $merchantStatus,
-            'merchant_accepted_at' => $acceptedAt,
-            'estimated_preparation_minutes' => $preparationMinutes,
-            'estimated_ready_at' => $preparationMinutes !== null ? $acceptedAt->copy()->addMinutes($preparationMinutes) : null,
-            'merchant_ready_at' => null,
-        ])->save();
+        return DB::transaction(function () use ($deliveryOrder, $merchantStatus, $acceptedAt, $preparationMinutes): DeliveryOrder {
+            $locked = DeliveryOrder::query()->lockForUpdate()->findOrFail($deliveryOrder->id);
+            if ($locked->merchant_accepted_at !== null || $locked->merchant_ready_at !== null || ! in_array($locked->status, [DeliveryOrderStatus::New->value, DeliveryOrderStatus::WaitingMerchantReady->value, DeliveryOrderStatus::Stopped->value], true)) {
+                return $locked;
+            }
+            $locked->forceFill([
+                'merchant_status' => $merchantStatus,
+                'merchant_accepted_at' => $acceptedAt,
+                'estimated_preparation_minutes' => $preparationMinutes,
+                'estimated_ready_at' => $preparationMinutes !== null ? $acceptedAt->copy()->addMinutes($preparationMinutes) : null,
+            ])->save();
 
-        return $this->deliveryOrders->startDispatch($deliveryOrder, 'Merchant accepted order; driver search started.');
+            return $this->deliveryOrders->startDispatch($locked, 'Merchant accepted order; driver search started.');
+        });
     }
 
     public function preparationUpdated(DeliveryOrder $deliveryOrder, string $merchantStatus, ?int $preparationMinutes): DeliveryOrder
@@ -58,7 +64,7 @@ final class MerchantDeliveryLifecycleService
         }
 
         return match (DeliveryOrderStatus::tryFrom((string) $updated->status)) {
-            DeliveryOrderStatus::Stopped => $this->deliveryOrders->retryDispatch($updated),
+            DeliveryOrderStatus::Stopped => $this->deliveryOrders->canRetryDispatch($updated) ? $this->deliveryOrders->retryDispatch($updated) : $updated,
             DeliveryOrderStatus::WaitingMerchantReady => $this->deliveryOrders->startDispatch($updated, 'Merchant marked order ready; driver search started.'),
             default => $updated,
         };

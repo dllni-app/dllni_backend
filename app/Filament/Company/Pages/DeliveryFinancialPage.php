@@ -12,6 +12,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\WithPagination;
+use Livewire\Attributes\Locked;
 use Modules\Delivery\Enums\DeliveryFinancialDirection;
 use Modules\Delivery\Enums\DeliveryFinancialTransactionType;
 use Modules\Delivery\Models\DeliveryFinancialAccount;
@@ -24,6 +25,7 @@ final class DeliveryFinancialPage extends Page
 {
     use WithPagination;
 
+    #[Locked]
     public ?DeliveryFinancialAccount $account = null;
 
     public string $transactionType = 'all';
@@ -31,6 +33,16 @@ final class DeliveryFinancialPage extends Page
     public int $periodDays = 30;
 
     public int $perPage = 25;
+
+    #[Locked]
+    public ?array $reconciliation = null;
+
+    public function scanReconciliation(): void
+    {
+        abort_unless(self::canAccess(), 403);
+        $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
+        $this->reconciliation = app(\Modules\Delivery\Services\DeliveryReconciliationService::class)->scan($company);
+    }
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
@@ -55,8 +67,24 @@ final class DeliveryFinancialPage extends Page
 
     public function mount(): void
     {
+        $this->refreshAccount();
+    }
+
+    public function hydrate(): void
+    {
+        $previousAccount = $this->account?->id;
+        $this->refreshAccount();
+        if ($previousAccount !== $this->account?->id) {
+            $this->reconciliation = null;
+        }
+    }
+
+    private function refreshAccount(): DeliveryFinancialAccount
+    {
+        abort_unless(self::canAccess(), 403);
         $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
-        $this->account = app(FinancialLedgerService::class)->accountForCompany($company);
+
+        return $this->account = app(FinancialLedgerService::class)->accountForCompany($company);
     }
 
     public function updatedTransactionType(): void
@@ -161,6 +189,7 @@ final class DeliveryFinancialPage extends Page
 
     public function exportCsv(): StreamedResponse
     {
+        $this->refreshAccount();
         $fileName = 'delivery-financial-'.now()->format('Y-m-d-His').'.csv';
 
         return response()->streamDownload(function (): void {
@@ -175,6 +204,8 @@ final class DeliveryFinancialPage extends Page
                 __('delivery_company.financial.fields.transaction_type'),
                 __('delivery_company.financial.fields.direction'),
                 __('delivery_company.financial.fields.amount'),
+                __('delivery_company.workspace.currency'),
+                __('delivery_company.workspace.reference'),
                 __('delivery_company.financial.fields.balance_before'),
                 __('delivery_company.financial.fields.balance_after'),
                 __('delivery_company.financial.fields.note'),
@@ -186,9 +217,11 @@ final class DeliveryFinancialPage extends Page
                     $this->transactionTypeLabel((string) $transaction->transaction_type),
                     $this->directionLabel((string) $transaction->direction),
                     (string) $transaction->amount,
+                    (string) $this->account->currency,
+                    $this->safeCsvText((string) ($transaction->reference_id ?? '')),
                     (string) $transaction->balance_before,
                     (string) $transaction->balance_after,
-                    $transaction->note ?? '',
+                    $this->safeCsvText((string) ($transaction->note ?? '')),
                 ]);
             }
 
@@ -198,18 +231,21 @@ final class DeliveryFinancialPage extends Page
 
     private function filteredTransactionsQuery(): Builder
     {
-        $from = now()->subDays(max(7, min($this->periodDays, 90)) - 1)->startOfDay();
+        $account = $this->refreshAccount();
+        $from = today()->subDays(max(7, min($this->periodDays, 90)) - 1);
 
         return DeliveryFinancialTransaction::query()
-            ->when(
-                $this->account,
-                fn (Builder $query): Builder => $query->where('account_id', $this->account?->id),
-                fn (Builder $query): Builder => $query->whereRaw('1 = 0'),
-            )
+            ->where('account_id', $account->id)
             ->where('created_at', '>=', $from)
+            ->where('created_at', '<', today()->addDay())
             ->when(
                 $this->transactionType !== 'all',
                 fn (Builder $query): Builder => $query->where('transaction_type', $this->transactionType),
             );
+    }
+
+    private function safeCsvText(string $value): string
+    {
+        return preg_match('/^[\\s\\x00-\\x1f]*[=+@-]/u', $value) === 1 || preg_match('/^[\\t\\r\\n]/', $value) === 1 ? "'".$value : $value;
     }
 }

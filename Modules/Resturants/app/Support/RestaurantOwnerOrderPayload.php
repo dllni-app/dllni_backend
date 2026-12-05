@@ -16,7 +16,8 @@ final class RestaurantOwnerOrderPayload
         $status = $order->status?->value ?? $order->status;
         $canEditItems = $this->canEdit($order);
         $address = $this->resolveAddress($order);
-        $deliveryFee = 0.0;
+        $order->loadMissing('deliveryOrder');
+        $deliveryFee = (float) ($order->deliveryOrder?->delivery_fee ?? 0);
         $subtotal = (float) ($order->subtotal ?? 0);
         $discount = (float) ($order->discount_amount ?? 0);
         $tax = (float) ($order->tax_amount ?? 0);
@@ -40,7 +41,7 @@ final class RestaurantOwnerOrderPayload
                 'scheduledFor' => $order->pickup_scheduled_for?->toDateTimeString(),
                 'address' => $address ? $this->addressPayload($address) : null,
                 'deliveryFee' => $deliveryFee,
-                'distanceKm' => null,
+                'distanceKm' => $order->deliveryOrder?->distance_km,
                 'estimatedDeliveryMinutes' => null,
             ],
             'items' => $order->relationLoaded('orderItems') ? $order->orderItems->map(fn ($item) => [

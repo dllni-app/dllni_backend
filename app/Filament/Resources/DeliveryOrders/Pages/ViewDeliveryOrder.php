@@ -11,6 +11,11 @@ final class ViewDeliveryOrder extends ViewRecord
 {
     protected static string $resource = DeliveryOrderResource::class;
 
+    protected function getHeaderActions(): array
+    {
+        return [\App\Filament\Company\Support\RecoverDeliveryAssignmentAction::make(fn () => DeliveryOrderResource::getEloquentQuery())];
+    }
+
     public function getTitle(): string
     {
         return 'تفاصيل طلب التوصيل '.$this->record->order_number;

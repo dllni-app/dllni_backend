@@ -31,6 +31,15 @@ final class PlatformFinancialOperations extends Page
 
     public string $reviewReference = '';
 
+    #[\Livewire\Attributes\Locked]
+    public ?array $deliveryReconciliation = null;
+
+    public function scanDeliveryReconciliation(): void
+    {
+        abort_unless(self::canAccess(), 403);
+        $this->deliveryReconciliation = app(\Modules\Delivery\Services\DeliveryReconciliationService::class)->scan();
+    }
+
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
 
     protected static ?string $navigationLabel = 'ماليات المنصة';
@@ -210,6 +219,9 @@ final class PlatformFinancialOperations extends Page
                 ->get(['id', 'bill_no', 'tran_id', 'amount', 'currency_id', 'state', 'exception_code']),
             'refund_cases' => (clone $refunds)->whereIn('state', ['unknown', 'review_required', 'submitted'])
                 ->latest('updated_at')->limit(20)->get(['id', 'checkout_id', 'amount', 'currency_id', 'state', 'exception_code']),
+            'delivery_refund_review_count' => DB::table('customer_payment_checkouts')->where('exception_code', 'DELIVERY_CANCELLATION_REFUND_REVIEW')->count(),
+            'delivery_refund_cases' => DB::table('customer_payment_checkouts')->where('exception_code', 'DELIVERY_CANCELLATION_REFUND_REVIEW')
+                ->latest('updated_at')->limit(50)->get(['id', 'section', 'amount', 'currency_id', 'state', 'exception_code']),
         ];
     }
 }

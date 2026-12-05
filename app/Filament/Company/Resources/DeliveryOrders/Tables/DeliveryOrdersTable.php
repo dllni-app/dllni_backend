@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Filament\Company\Resources\DeliveryOrders\Tables;
 
 use App\Filament\Company\Resources\DeliveryDisputes\DeliveryDisputeResource;
+use App\Filament\Company\Support\OperationalOrders;
+use Filament\Forms\Components\DatePicker;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
@@ -36,7 +39,7 @@ final class DeliveryOrdersTable
                     ->sortable(),
                 TextColumn::make('customer_name')
                     ->label(__('delivery_company.orders.fields.customer_name'))
-                    ->searchable(),
+                    ->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('source_type')
                     ->label(__('delivery_company.orders.fields.source_type'))
                     ->badge()
@@ -53,12 +56,18 @@ final class DeliveryOrdersTable
                         : '—'),
                 TextColumn::make('driver.first_name')
                     ->label(__('delivery_company.orders.fields.driver'))
-                    ->placeholder('—'),
+                    ->searchable()->placeholder('—'),
+                TextColumn::make('attention_reason')
+                    ->label(__('delivery_company.workspace.attention'))
+                    ->state(fn (DeliveryOrder $record) => OperationalOrders::reason($record))
+                    ->badge()->color('warning')->placeholder('—'),
+                TextColumn::make('updated_at')->label(__('delivery_company.workspace.last_update'))->since()->sortable(),
                 TextColumn::make('distance_km')
                     ->label(__('delivery_company.orders.fields.distance_km'))
-                    ->sortable(),
+                    ->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('delivery_fee')
                     ->label(__('delivery_company.orders.fields.delivery_fee'))
+                    ->visible(fn (): bool => auth()->user()?->can('delivery_financial.view') ?? false)
                     ->money(fn (DeliveryOrder $record): string => $record->currency ?? config('delivery.pricing.default_currency', 'SYP')),
                 TextColumn::make('created_at')
                     ->label(__('delivery_company.orders.fields.created_at'))
@@ -74,11 +83,28 @@ final class DeliveryOrdersTable
                     ->options([
                         'restaurant_order' => __('delivery_company.orders.sources.restaurant'),
                         'supermarket_order' => __('delivery_company.orders.sources.supermarket'),
-                    ]),
+                        'manual' => __('delivery_company.orders.sources.manual'),
+                    ])->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        return match ($value) {
+                            'manual' => $query->where(fn (Builder $manual) => $manual->whereNull('source_type')->orWhereNotIn('source_type', ['restaurant_order', 'supermarket_order'])),
+                            'restaurant_order', 'supermarket_order' => $query->where('source_type', $value),
+                            default => $query,
+                        };
+                    }),
+                SelectFilter::make('driver_id')->label(__('delivery_company.orders.fields.driver'))
+                    ->options(fn (): array => \Modules\Delivery\Models\DeliveryDriver::query()->where('company_id', app(\Modules\Delivery\Services\DeliveryCompanyContextService::class)->companyIdForUser(auth()->user()))->orderBy('first_name')->pluck('first_name', 'id')->all())->searchable(),
+                Filter::make('created_at')->schema([
+                    DatePicker::make('from')->label(__('delivery_company.workspace.from')),
+                    DatePicker::make('until')->label(__('delivery_company.workspace.until')),
+                ])->query(fn (Builder $query, array $data): Builder => $query
+                    ->when($data['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '>=', $date))
+                    ->when($data['until'] ?? null, fn (Builder $q, $date) => $q->whereDate('created_at', '<=', $date))),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('driver'))
             ->recordActions([
                 ViewAction::make(),
+                \App\Filament\Company\Support\RecoverDeliveryAssignmentAction::make(fn () => \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()),
                 Action::make('open_dispute')
                     ->label(__('delivery_company.disputes.actions.open_for_order'))
                     ->icon('heroicon-o-exclamation-triangle')
@@ -91,17 +117,13 @@ final class DeliveryOrdersTable
                     ->icon('heroicon-o-arrow-path')
                     ->color('warning')
                     ->visible(fn (DeliveryOrder $record): bool => auth()->user()?->can('retryDispatch', $record) === true
-                        && in_array($record->status, [
-                            DeliveryOrderStatus::Stopped->value,
-                            DeliveryOrderStatus::WaitingMerchantReady->value,
-                            DeliveryOrderStatus::SearchingForDriver->value,
-                            DeliveryOrderStatus::Dispatching->value,
-                            DeliveryOrderStatus::Offered->value,
-                        ], true))
+                        && app(DeliveryOrderService::class)->canRetryDispatch($record))
                     ->requiresConfirmation()
                     ->action(function (DeliveryOrder $record): void {
+                        $record = \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()->findOrFail($record->id);
+                        abort_unless(auth()->user()?->can('retryDispatch', $record), 403);
                         try {
-                            app(DeliveryOrderService::class)->retryDispatch($record);
+                            app(DeliveryOrderService::class)->retryDispatch($record, auth()->id());
                             Notification::make()
                                 ->title(__('delivery_company.orders.actions.retry_dispatch'))
                                 ->success()
@@ -134,6 +156,8 @@ final class DeliveryOrdersTable
                             ->maxLength(1000),
                     ])
                     ->action(function (DeliveryOrder $record, array $data): void {
+                        $record = \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()->findOrFail($record->id);
+                        abort_unless(auth()->user()?->can('cancel', $record), 403);
                         try {
                             app(DeliveryOrderService::class)->cancel(
                                 $record,

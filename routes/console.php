@@ -230,7 +230,8 @@ Artisan::command('delivery:generate-system-alerts', function (DeliverySystemAler
     return 0;
 })->purpose('Generate proactive system alerts for delivery operations');
 
-Schedule::command('delivery:generate-system-alerts')->everyFiveMinutes();
+Schedule::command('delivery:generate-system-alerts')->everyFiveMinutes()->withoutOverlapping();
+Schedule::job(new \Modules\Delivery\Jobs\MarkStaleDriversOfflineJob())->everyMinute()->withoutOverlapping();
 
 Artisan::command('supermarket:process-smart-list-schedules', function (): int {
     DispatchDueSmartListSchedulesJob::dispatch();

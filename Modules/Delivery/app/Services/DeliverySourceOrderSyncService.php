@@ -15,7 +15,7 @@ use Modules\Supermarket\Models\SmOrderStatusLog;
 
 final class DeliverySourceOrderSyncService
 {
-    public function sync(DeliveryOrder $deliveryOrder, DeliveryOrderStatus $deliveryStatus, ?string $note = null): void
+    public function sync(DeliveryOrder $deliveryOrder, DeliveryOrderStatus $deliveryStatus, ?string $note = null, ?int $changedByUserId = null): void
     {
         $source = $deliveryOrder->relationLoaded('source')
             ? $deliveryOrder->source
@@ -23,12 +23,14 @@ final class DeliverySourceOrderSyncService
 
         if ($source instanceof Order) {
             $this->syncRestaurantOrder($source, $deliveryStatus, $note);
+            $deliveryOrder->forceFill(['merchant_status' => $source->status?->value ?? (string) $source->status])->save();
 
             return;
         }
 
         if ($source instanceof SmOrder) {
-            $this->syncSupermarketOrder($source, $deliveryStatus, $note);
+            $this->syncSupermarketOrder($source, $deliveryStatus, $note, $changedByUserId);
+            $deliveryOrder->forceFill(['merchant_status' => $source->status?->value ?? (string) $source->status])->save();
         }
     }
 
@@ -57,7 +59,7 @@ final class DeliverySourceOrderSyncService
         }
     }
 
-    private function syncSupermarketOrder(SmOrder $order, DeliveryOrderStatus $deliveryStatus, ?string $note): void
+    private function syncSupermarketOrder(SmOrder $order, DeliveryOrderStatus $deliveryStatus, ?string $note, ?int $changedByUserId): void
     {
         $current = $order->status?->value ?? (string) $order->status;
         $changes = $this->supermarketChanges($deliveryStatus, $order, $note);
@@ -78,7 +80,7 @@ final class DeliverySourceOrderSyncService
                 'from_status' => $current,
                 'to_status' => $nextStatus,
                 'notes' => $note ?? 'Delivery lifecycle sync.',
-                'changed_by_user_id' => $order->customer_id,
+                'changed_by_user_id' => $changedByUserId,
             ]);
         }
     }

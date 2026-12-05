@@ -10,16 +10,17 @@ use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Collection;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Livewire\WithPagination;
+use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Services\DeliveryCompanyContextService;
 use Modules\Delivery\Services\DeliveryNotificationService;
 
 final class DeliveryNotificationsPage extends Page
 {
-    public string $filter = 'all';
+    use WithPagination;
 
-    /** @var Collection<int, array<string, mixed>> */
-    public Collection $notifications;
+    public string $filter = 'all';
 
     public int $unreadCount = 0;
 
@@ -51,18 +52,26 @@ final class DeliveryNotificationsPage extends Page
 
     public function updatedFilter(): void
     {
+        $this->filter = $this->filter === 'unread' ? 'unread' : 'all';
+        $this->resetPage();
+        $this->loadNotifications();
+    }
+
+    public function hydrate(): void
+    {
         $this->loadNotifications();
     }
 
     public function markAsRead(string $notificationId): void
     {
-        app(DeliveryNotificationService::class)->markAsRead(auth()->user(), $notificationId);
+        app(DeliveryNotificationService::class)->markAsRead(auth()->user(), $notificationId, $this->company());
         $this->loadNotifications();
     }
 
     public function markAllAsRead(): void
     {
-        app(DeliveryNotificationService::class)->markAllAsRead(auth()->user());
+        app(DeliveryNotificationService::class)->markAllAsRead(auth()->user(), $this->company());
+        $this->resetPage();
         $this->loadNotifications();
     }
 
@@ -72,7 +81,8 @@ final class DeliveryNotificationsPage extends Page
             return null;
         }
 
-        return DeliveryOrderResource::getUrl('view', ['record' => $orderId], panel: 'company');
+        $record = DeliveryOrderResource::getEloquentQuery()->find($orderId);
+        return $record && DeliveryOrderResource::canView($record) ? DeliveryOrderResource::getUrl('view', ['record' => $record], panel: 'company') : null;
     }
 
     public function getTitle(): string|Htmlable
@@ -82,15 +92,17 @@ final class DeliveryNotificationsPage extends Page
 
     private function loadNotifications(): void
     {
-        $service = app(DeliveryNotificationService::class);
-        $user = auth()->user();
+        $this->unreadCount = app(DeliveryNotificationService::class)->unreadCountForUser(auth()->user(), $this->company());
+    }
 
-        app(DeliveryCompanyContextService::class)->resolveFromUser($user);
+    public function notifications(): LengthAwarePaginator
+    {
+        return app(DeliveryNotificationService::class)->paginateForCompany(auth()->user(), $this->company(), $this->filter === 'unread');
+    }
 
-        $this->notifications = $service->feedForUser(
-            user: $user,
-            unreadOnly: $this->filter === 'unread',
-        );
-        $this->unreadCount = $service->unreadCountForUser($user);
+    private function company(): DeliveryCompany
+    {
+        abort_unless(self::canAccess(), 403);
+        return app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
     }
 }

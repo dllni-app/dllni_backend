@@ -1,4 +1,7 @@
 <x-filament-panels::page>
+    @php
+        $notifications = $this->notifications();
+    @endphp
     <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
             <x-filament::button
@@ -77,6 +80,7 @@
                     </div>
                 @endforeach
             </div>
+            {{ $notifications->links() }}
         @endif
     </x-filament::section>
 </x-filament-panels::page>

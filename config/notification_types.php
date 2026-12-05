@@ -678,6 +678,17 @@ return [
                 ],
             ],
         ],
+        'delivery.order.assignment_recovered' => [
+            'legacy_type' => 'delivery_assignment_recovered',
+            'module' => 'delivery',
+            'category' => 'orders',
+            'priority' => 'high',
+            'channels' => ['database', 'push'],
+            'templates' => [
+                'ar' => ['title' => 'إعادة توزيع الطلب', 'body' => 'تم إلغاء الإسناد السابق للطلب :order_number وبدأ البحث عن سائق آخر.'],
+                'en' => ['title' => 'Delivery reassigned for dispatch', 'body' => 'The prior assignment for :order_number was released. Driver search has restarted.'],
+            ],
+        ],
         'delivery.order.merchant_preparation_updated' => [
             'legacy_type' => 'delivery_order_merchant_preparation_updated',
             'module' => 'delivery',
@@ -880,6 +891,28 @@ return [
                     'title' => 'Collection recorded',
                     'body' => 'A collection of :amount was recorded for :company_name.',
                 ],
+            ],
+        ],
+        'delivery.driver.work_restricted' => [
+            'legacy_type' => 'delivery_driver_work_restricted',
+            'module' => 'delivery',
+            'category' => 'system',
+            'priority' => 'high',
+            'channels' => ['database', 'push'],
+            'templates' => [
+                'ar' => ['title' => 'الطلبات الجديدة مقيّدة', 'body' => 'بلغت الشركة الحد المالي. أكمل الطلب الحالي أو أعده للمتجر إن كان لديك طلب نشط.'],
+                'en' => ['title' => 'New deliveries restricted', 'body' => 'The company reached its financial limit. Finish or return any active delivery.'],
+            ],
+        ],
+        'delivery.driver.work_restored' => [
+            'legacy_type' => 'delivery_driver_work_restored',
+            'module' => 'delivery',
+            'category' => 'system',
+            'priority' => 'normal',
+            'channels' => ['database', 'push'],
+            'templates' => [
+                'ar' => ['title' => 'تحديث حالة الشركة', 'body' => 'زالت القيود المالية للشركة. تحقق من توفر حسابك لاستقبال الطلبات.'],
+                'en' => ['title' => 'Company status updated', 'body' => 'The company financial restriction cleared. Check your own eligibility for new deliveries.'],
             ],
         ],
         'delivery.financial.suspended' => [

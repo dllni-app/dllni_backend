@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\Company\Resources\DeliveryOrders\Schemas;
 
 use App\Filament\Support\AdminDeliveryLabels;
+use App\Services\Payments\OperationalCustomerPayment;
+use Modules\Delivery\Models\DeliveryOrder;
+use Modules\Delivery\Support\DeliveryPresentation;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -31,6 +34,7 @@ final class DeliveryOrderInfolist
                             ->label(__('delivery_company.orders.fields.distance_km')),
                         TextEntry::make('delivery_fee')
                             ->label(__('delivery_company.orders.fields.delivery_fee'))
+                            ->visible(fn (): bool => auth()->user()?->can('delivery_financial.view') ?? false)
                             ->money(fn ($record) => $record->currency ?? config('delivery.pricing.default_currency', 'SYP')),
                         TextEntry::make('stop_reason')
                             ->label(__('delivery_company.orders.fields.stop_reason'))
@@ -45,6 +49,22 @@ final class DeliveryOrderInfolist
                             ->dateTime('Y-m-d H:i'),
                     ])
                     ->columns(2),
+                Section::make(__('delivery_company.workspace.customer_payment'))
+                    ->schema([
+                        TextEntry::make('customer_payment_status')
+                            ->label(__('delivery_company.workspace.payment_status'))
+                            ->state(fn (DeliveryOrder $record): string => OperationalCustomerPayment::delivery($record)['status'])
+                            ->badge()->color(fn (string $state): string => match ($state) {
+                                'paid', 'no_charge', 'refunded' => 'success',
+                                'refund_pending', 'review_required', 'partially_refunded', 'unknown' => 'warning',
+                                default => 'gray',
+                            })
+                            ->formatStateUsing(fn (string $state): string => __('delivery_company.workspace.payment.'.$state)),
+                        TextEntry::make('customer_collection_instruction')
+                            ->label(__('delivery_company.workspace.customer_payment'))
+                            ->state(fn (): string => __('delivery_company.workspace.no_collection'))
+                            ->visible(fn (DeliveryOrder $record): bool => in_array($record->source_type, ['restaurant_order', 'supermarket_order'], true)),
+                    ])->columns(2),
                 Section::make(__('delivery_company.orders.sections.source'))
                     ->schema([
                         TextEntry::make('source_type')
@@ -84,7 +104,7 @@ final class DeliveryOrderInfolist
                             ->formatStateUsing(fn (?string $state): string => AdminDeliveryLabels::dispatchPhase($state))
                             ->placeholder('—'),
                     ])
-                    ->columns(3),
+                    ->columns(3)->collapsible()->collapsed(),
                 Section::make(__('delivery_company.orders.sections.customer'))
                     ->schema([
                         TextEntry::make('customer_name')
@@ -129,6 +149,12 @@ final class DeliveryOrderInfolist
                             ->label(__('delivery_company.drivers.fields.last_seen_at'))
                             ->dateTime('Y-m-d H:i:s')
                             ->placeholder('—'),
+                        TextEntry::make('driver_location_freshness')
+                            ->label(__('delivery_company.workspace.last_update'))
+                            ->state(fn (DeliveryOrder $record): string => $record->driver?->latestLocation?->recorded_at === null
+                                ? __('delivery_company.workspace.unknown_location')
+                                : ($record->driver->latestLocation->recorded_at->lt(now()->subMinutes((int) config('delivery.dispatch.stale_location_minutes', 5)))
+                                    ? __('delivery_company.workspace.stale_location') : $record->driver->latestLocation->recorded_at->diffForHumans())),
                         TextEntry::make('driver.latestLocation.latitude')
                             ->label(__('delivery_company.drivers.fields.latitude'))
                             ->placeholder('—'),
@@ -153,7 +179,7 @@ final class DeliveryOrderInfolist
                             ->openUrlInNewTab(),
                     ])
                     ->columns(2)
-                    ->visible(fn ($record): bool => $record->driver_id !== null),
+                    ->visible(fn (DeliveryOrder $record): bool => DeliveryPresentation::hasActiveDriverAssignment($record)),
                 Section::make(__('delivery_company.orders.sections.lifecycle'))
                     ->schema([
                         TextEntry::make('accepted_at')->label(__('delivery_company.orders.fields.accepted_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
@@ -230,7 +256,7 @@ final class DeliveryOrderInfolist
                             ])
                             ->columns(3),
                     ])
-                    ->visible(fn ($record): bool => $record->assignmentAttempts()->exists()),
+                    ->visible(fn ($record): bool => $record->assignmentAttempts()->exists())->collapsible()->collapsed(),
             ]);
     }
 }

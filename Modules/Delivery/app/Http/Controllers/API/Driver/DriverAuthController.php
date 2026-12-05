@@ -13,6 +13,7 @@ use Illuminate\Validation\ValidationException;
 use Modules\Delivery\Http\Requests\Driver\DriverLoginRequest;
 use Modules\Delivery\Http\Resources\DeliveryDriverResource;
 use Modules\Delivery\Models\DeliveryDriver;
+use Modules\Delivery\Support\DeliveryWorkEligibility;
 
 final class DriverAuthController
 {
@@ -43,13 +44,13 @@ final class DriverAuthController
             ], 403);
         }
 
-        if (! $driver->is_active || $driver->is_suspended) {
+        if (DeliveryWorkEligibility::independentlyRestricted($driver)) {
             return response()->json([
                 'message' => 'This delivery driver account is inactive or suspended.',
             ], 403);
         }
 
-        if (! $driver->company?->is_active || $driver->company?->is_suspended) {
+        if (! DeliveryWorkEligibility::mayAuthenticate($driver)) {
             return response()->json([
                 'message' => 'This delivery company is inactive or suspended.',
             ], 403);
@@ -65,7 +66,7 @@ final class DriverAuthController
         return response()->json([
             'data' => [
                 'user' => UserResource::make($user),
-                'driver' => DeliveryDriverResource::make($driver),
+                'driver' => new DeliveryDriverResource($driver, verifiedSelf: true),
             ],
             'token' => $token,
         ]);
@@ -85,6 +86,9 @@ final class DriverAuthController
 
     public function logout(Request $request): JsonResponse
     {
+        if ($request->attributes->get('deliveryCompletionOnly') === true) {
+            return response()->json(['code' => 'DELIVERY_COMPLETION_ONLY', 'message' => __('delivery_company.workspace.completion_only')], 409);
+        }
         $request->user()->currentAccessToken()?->delete();
 
         return response()->json([

@@ -19,6 +19,7 @@ final class MarkStaleDriversOfflineJob implements ShouldQueue
 
         DeliveryDriver::query()
             ->where('availability_status', DeliveryDriverAvailabilityStatus::Available->value)
+            ->whereDoesntHave('orders', fn ($query) => $query->activeAssignment())
             ->where(function ($query) use ($staleMinutes): void {
                 $query->whereNull('last_seen_at')
                     ->orWhere('last_seen_at', '<', now()->subMinutes($staleMinutes));

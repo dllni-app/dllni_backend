@@ -7,61 +7,73 @@ namespace Modules\Delivery\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
+use Modules\Delivery\Models\DeliveryDriver;
+use Modules\Delivery\Support\DriverOrderAccess;
+use Modules\Delivery\Support\MerchantPreparationPayload;
 
 final class DriverUiOrderResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $events = $this->whenLoaded('events');
-        $arrivedPickup = false;
-        $arrivedDropoff = false;
-
-        if ($events !== null) {
-            foreach ($events as $event) {
-                $action = data_get($event, 'payload.action');
-                if ($action === 'ARRIVED_PICKUP') {
-                    $arrivedPickup = true;
-                }
-                if ($action === 'ARRIVED_DROPOFF') {
-                    $arrivedDropoff = true;
-                }
-            }
+        $driver = $request->attributes->get('deliveryDriver');
+        $assigned = $driver instanceof DeliveryDriver && DriverOrderAccess::canOperate($driver, $this->resource);
+        $attempt = $driver instanceof DeliveryDriver ? DriverOrderAccess::latestAttempt($driver, $this->resource) : null;
+        $liveOffer = $driver instanceof DeliveryDriver && DriverOrderAccess::isLiveOffer($driver, $this->resource, $attempt);
+        $routeVisible = $assigned || $liveOffer;
+        $ownAssignment = $driver instanceof DeliveryDriver && DriverOrderAccess::isAssigned($driver, $this->resource);
+        $attemptStatus = $attempt?->status;
+        if ($attemptStatus === 'accepted' && ! $ownAssignment) {
+            $attemptStatus = 'unavailable';
         }
+        if ($attemptStatus === 'open' && ! $liveOffer) {
+            $attemptStatus = $attempt->expires_at?->isFuture() === true ? 'unavailable' : 'timed_out';
+        }
+        $arrivedPickup = $assigned && $this->resource->currentAssignmentActionAt('ARRIVED_PICKUP') !== null;
+        $arrivedDropoff = $assigned && $this->resource->currentAssignmentActionAt('ARRIVED_DROPOFF') !== null;
 
         return [
             'order_id' => $this->order_number,
             'id' => $this->id,
-            'customer_payment' => \App\Services\Payments\OperationalCustomerPayment::delivery($this->resource),
+            'customer_payment' => $assigned ? \App\Services\Payments\OperationalCustomerPayment::delivery($this->resource) : null,
             'status' => $this->status,
-            'status_ui' => $this->statusToUi((string) $this->status),
-            'customer_name' => $this->customer_name,
-            'customer_phone' => $this->customer_phone,
+            'status_ui' => $routeVisible || $ownAssignment
+                ? $this->statusToUi((string) $this->status) : mb_strtoupper((string) ($attemptStatus ?? 'unavailable')),
+            'can_operate' => $assigned,
+            'route_visible' => $routeVisible,
+            'attempt_status' => $attemptStatus,
+            'attempt_responded_at' => $attempt?->responded_at?->toIso8601String(),
+            'customer_name' => $assigned ? $this->customer_name : null,
+            'customer_phone' => $assigned ? $this->customer_phone : null,
             'pickup' => [
-                'address' => $this->pickup_address,
-                'lat' => (float) $this->pickup_latitude,
-                'lng' => (float) $this->pickup_longitude,
+                'address' => $routeVisible ? $this->pickup_address : null,
+                'lat' => $routeVisible ? (float) $this->pickup_latitude : null,
+                'lng' => $routeVisible ? (float) $this->pickup_longitude : null,
             ],
             'dropoff' => [
-                'address' => $this->dropoff_address,
-                'lat' => (float) $this->dropoff_latitude,
-                'lng' => (float) $this->dropoff_longitude,
+                'address' => $routeVisible ? $this->dropoff_address : null,
+                'lat' => $routeVisible ? (float) $this->dropoff_latitude : null,
+                'lng' => $routeVisible ? (float) $this->dropoff_longitude : null,
             ],
             'distance_km' => (float) $this->distance_km,
             'delivery_fee' => (float) $this->delivery_fee,
             'currency' => $this->currency,
-            'offer_expires_at' => optional($this->resource->getAttributes()['current_offer_expires_at'] ?? null)->toIso8601String(),
+            'offer_expires_at' => $liveOffer ? $attempt->expires_at?->toIso8601String() : null,
             'status_timestamps' => [
-                'accepted_at' => optional($this->accepted_at)->toIso8601String(),
-                'started_at' => optional($this->started_at)->toIso8601String(),
-                'picked_up_at' => optional($this->picked_up_at)->toIso8601String(),
-                'delivered_at' => optional($this->delivered_at)->toIso8601String(),
-                'completed_at' => optional($this->completed_at)->toIso8601String(),
-                'delivery_failed_at' => optional($this->delivery_failed_at)->toIso8601String(),
-                'returned_to_merchant_at' => optional($this->returned_to_merchant_at)->toIso8601String(),
+                'accepted_at' => $ownAssignment ? $this->accepted_at?->toIso8601String() : null,
+                'started_at' => $ownAssignment ? $this->started_at?->toIso8601String() : null,
+                'picked_up_at' => $ownAssignment ? $this->picked_up_at?->toIso8601String() : null,
+                'delivered_at' => $ownAssignment ? $this->delivered_at?->toIso8601String() : null,
+                'completed_at' => $ownAssignment ? $this->completed_at?->toIso8601String() : null,
+                'delivery_failed_at' => $ownAssignment ? $this->delivery_failed_at?->toIso8601String() : null,
+                'returned_to_merchant_at' => $ownAssignment ? $this->returned_to_merchant_at?->toIso8601String() : null,
             ],
-            'delivery_failure_code' => $this->delivery_failure_code,
-            'delivery_failure_reason' => $this->delivery_failure_reason,
-            'next_allowed_actions' => $this->nextActions((string) $this->status, $arrivedPickup, $arrivedDropoff),
+            'delivery_failure_code' => $ownAssignment ? $this->delivery_failure_code : null,
+            'delivery_failure_reason' => $assigned ? $this->delivery_failure_reason : null,
+            'merchant_preparation' => $routeVisible && in_array($this->source_type, ['restaurant_order', 'supermarket_order'], true) ? MerchantPreparationPayload::forOrder($this->resource) : null,
+            'next_allowed_actions' => $assigned ? array_values(array_filter(
+                $this->nextActions((string) $this->status, $arrivedPickup, $arrivedDropoff),
+                fn (string $action): bool => $action !== 'PICKUP_CONFIRMED' || ! in_array($this->source_type, ['restaurant_order', 'supermarket_order'], true) || $this->merchant_ready_at !== null,
+            )) : [],
             'arrived_pickup' => $arrivedPickup,
             'arrived_dropoff' => $arrivedDropoff,
         ];
