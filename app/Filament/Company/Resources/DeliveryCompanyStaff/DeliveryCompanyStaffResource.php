@@ -32,7 +32,7 @@ final class DeliveryCompanyStaffResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return __('delivery_company.nav_groups.team');
+        return __('delivery_company.nav_groups.management');
     }
 
     public static function getNavigationLabel(): string

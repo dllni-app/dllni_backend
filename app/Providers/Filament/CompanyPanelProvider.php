@@ -9,6 +9,7 @@ use App\Support\Filament\RestaurantHomePanelBootstrap;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
+use Filament\Navigation\NavigationGroup;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
@@ -52,6 +53,13 @@ final class CompanyPanelProvider extends PanelProvider
             ->discoverResources(in: app_path('Filament/Company/Resources'), for: 'App\\Filament\\Company\\Resources')
             ->discoverPages(in: app_path('Filament/Company/Pages'), for: 'App\\Filament\\Company\\Pages')
             ->discoverWidgets(in: app_path('Filament/Company/Widgets'), for: 'App\\Filament\\Company\\Widgets')
+            ->navigationGroups([
+                NavigationGroup::make(fn (): string => __('delivery_company.nav_groups.dashboard')),
+                NavigationGroup::make(fn (): string => __('delivery_company.nav_groups.operations')),
+                NavigationGroup::make(fn (): string => __('delivery_company.nav_groups.financial')),
+                NavigationGroup::make(fn (): string => __('delivery_company.nav_groups.support')),
+                NavigationGroup::make(fn (): string => __('delivery_company.nav_groups.management')),
+            ])
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

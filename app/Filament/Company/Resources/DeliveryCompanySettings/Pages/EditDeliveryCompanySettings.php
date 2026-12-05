@@ -35,6 +35,6 @@ final class EditDeliveryCompanySettings extends EditRecord
 
     protected function getRedirectUrl(): string
     {
-        return DeliveryCompanySettingsResource::getUrl('index', panel: 'company');
+        return DeliveryCompanySettingsResource::getUrl('edit', ['record' => $this->record], panel: 'company');
     }
 }

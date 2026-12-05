@@ -68,9 +68,12 @@ final class DeliveryOrderResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return self::companyScopedQuery(
-            parent::getEloquentQuery()->with(['company', 'driver', 'source']),
-        );
+        $query = self::companyScopedQuery(parent::getEloquentQuery()->with(['company', 'driver', 'source']));
+        if (! auth()->user()) {
+            return $query;
+        }
+        $companyId = app(\Modules\Delivery\Services\DeliveryCompanyContextService::class)->companyIdForUser(auth()->user());
+        return \App\Filament\Company\Support\OperationalOrders::withAttentionReason($query, $companyId);
     }
 
     public static function canViewAny(): bool

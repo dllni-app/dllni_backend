@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Company\Resources\DeliveryDrivers\Schemas;
 
+use App\Filament\Company\Support\DriverOperationalStatus;
+use App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -21,23 +23,16 @@ final class DeliveryDriverInfolist
 
         return $schema
             ->components([
-                Section::make(__('delivery_company.drivers.sections.profile'))
-                    ->schema([
-                        TextEntry::make('first_name')->label(__('delivery_company.drivers.fields.first_name')),
-                        TextEntry::make('phone')->label(__('delivery_company.drivers.fields.phone'))->placeholder('—'),
-                        TextEntry::make('user.email')->label(__('delivery_company.drivers.fields.user')),
-                        TextEntry::make('vehicle_type')->label(__('delivery_company.drivers.fields.vehicle_type'))->placeholder('—'),
-                        TextEntry::make('plate_number')->label(__('delivery_company.drivers.fields.plate_number'))->placeholder('—'),
-                    ])
-                    ->columns(2),
                 Section::make(__('delivery_company.drivers.sections.status'))
                     ->schema([
-                        TextEntry::make('availability_status')
-                            ->label(__('delivery_company.drivers.fields.availability_status'))
-                            ->badge()
-                            ->formatStateUsing(fn (?string $state): string => $state
-                                ? __('delivery_company.drivers.enums.availability.'.$state)
-                                : '—'),
+                        TextEntry::make('effective_status')
+                            ->label(__('delivery_company.workspace.effective_status'))
+                            ->state(fn (DeliveryDriver $record) => DriverOperationalStatus::state($record))
+                            ->badge()->color(fn (string $state) => DriverOperationalStatus::color($state))
+                            ->formatStateUsing(fn (string $state) => DriverOperationalStatus::label($state)),
+                        TextEntry::make('completion_only')
+                            ->hiddenLabel()->state(fn (DeliveryDriver $record) => DriverOperationalStatus::completionDescription($record))
+                            ->visible(fn (DeliveryDriver $record): bool => DriverOperationalStatus::completionDescription($record) !== null),
                         TextEntry::make('is_active')
                             ->label(__('delivery_company.drivers.fields.is_active'))
                             ->formatStateUsing(fn ($state): string => $yesNo((bool) $state)),
@@ -63,17 +58,14 @@ final class DeliveryDriverInfolist
                     ->schema([
                         TextEntry::make('active_order_number')
                             ->label(__('delivery_company.drivers.fields.active_order'))
-                            ->state(fn ($record) => $record->orders()
-                                ->whereIn('status', ['accepted', 'in_progress', 'picked_up', 'returning_to_merchant'])
-                                ->latest('updated_at')
-                                ->value('order_number'))
+                            ->state(fn (DeliveryDriver $record) => DriverOperationalStatus::activeOrder($record)?->order_number)
+                            ->url(fn (DeliveryDriver $record) => DriverOperationalStatus::orderUrl($record))
+                            ->visible(fn (): bool => DeliveryOrderResource::canViewAny())
                             ->placeholder('—'),
                         TextEntry::make('active_order_status')
                             ->label(__('delivery_company.drivers.fields.active_order_status'))
-                            ->state(fn ($record) => $record->orders()
-                                ->whereIn('status', ['accepted', 'in_progress', 'picked_up', 'returning_to_merchant'])
-                                ->latest('updated_at')
-                                ->value('status'))
+                            ->state(fn (DeliveryDriver $record) => DriverOperationalStatus::activeOrder($record)?->status)
+                            ->visible(fn (): bool => DeliveryOrderResource::canViewAny())
                             ->formatStateUsing(fn (?string $state): string => $state
                                 ? __('delivery_company.orders.enums.status.'.$state)
                                 : '—'),
@@ -88,6 +80,45 @@ final class DeliveryDriverInfolist
                             ->state(fn ($record): int => $record->assignmentAttempts()->where('status', 'timed_out')->count()),
                     ])
                     ->columns(3),
+                Section::make(__('delivery_company.drivers.sections.location'))
+                    ->schema([
+                        TextEntry::make('latest_latitude')
+                            ->label(__('delivery_company.drivers.fields.latitude'))
+                            ->state(fn ($record) => $record->latestLocation?->latitude)
+                            ->placeholder('—'),
+                        TextEntry::make('latest_longitude')
+                            ->label(__('delivery_company.drivers.fields.longitude'))
+                            ->state(fn ($record) => $record->latestLocation?->longitude)
+                            ->placeholder('—'),
+                        TextEntry::make('latest_location_at')
+                            ->label(__('delivery_company.drivers.fields.latest_location_at'))
+                            ->state(fn ($record) => $record->latestLocation?->recorded_at)
+                            ->dateTime('Y-m-d H:i:s')
+                            ->placeholder('—'),
+                        TextEntry::make('map_link')
+                            ->label(__('delivery_company.drivers.fields.map'))
+                            ->state(fn (): string => __('delivery_company.orders.actions.open_map'))
+                            ->visible(fn (DeliveryDriver $record): bool => $record->latestLocation?->latitude !== null && $record->latestLocation?->longitude !== null)
+                            ->url(function ($record): ?string {
+                                $location = $record->latestLocation;
+                                if (! $location) {
+                                    return null;
+                                }
+
+                                return 'https://www.google.com/maps?q='.$location->latitude.','.$location->longitude;
+                            })
+                            ->openUrlInNewTab(),
+                    ])
+                    ->columns(2),
+                Section::make(__('delivery_company.drivers.sections.profile'))
+                    ->schema([
+                        TextEntry::make('first_name')->label(__('delivery_company.drivers.fields.first_name')),
+                        TextEntry::make('phone')->label(__('delivery_company.drivers.fields.phone'))->placeholder('—'),
+                        TextEntry::make('user.email')->label(__('delivery_company.drivers.fields.user')),
+                        TextEntry::make('vehicle_type')->label(__('delivery_company.drivers.fields.vehicle_type'))->placeholder('—'),
+                        TextEntry::make('plate_number')->label(__('delivery_company.drivers.fields.plate_number'))->placeholder('—'),
+                    ])
+                    ->columns(2),
                 Section::make(__('delivery_company.drivers.sections.financial'))
                     ->visible(fn (): bool => auth()->user()?->can('delivery_financial.view') ?? false)
                     ->schema([
@@ -112,42 +143,13 @@ final class DeliveryDriverInfolist
                                 return number_format((float) $transaction->amount, 2).' '.(self::financialAccount($record)?->currency ?? 'SYP').' · '.$transaction->created_at?->format('Y-m-d H:i');
                             }),
                     ])
-                    ->columns(2),
+                    ->columns(2)->collapsible()->collapsed(),
                 Section::make(__('delivery_company.drivers.sections.trust'))
                     ->schema([
                         TextEntry::make('trust_score')->label(__('delivery_company.drivers.fields.trust_score')),
                         TextEntry::make('open_disputes_count')->label(__('delivery_company.drivers.fields.open_disputes_count')),
                     ])
-                    ->columns(2),
-                Section::make(__('delivery_company.drivers.sections.location'))
-                    ->schema([
-                        TextEntry::make('latest_latitude')
-                            ->label(__('delivery_company.drivers.fields.latitude'))
-                            ->state(fn ($record) => $record->locations()->latest('recorded_at')->value('latitude'))
-                            ->placeholder('—'),
-                        TextEntry::make('latest_longitude')
-                            ->label(__('delivery_company.drivers.fields.longitude'))
-                            ->state(fn ($record) => $record->locations()->latest('recorded_at')->value('longitude'))
-                            ->placeholder('—'),
-                        TextEntry::make('latest_location_at')
-                            ->label(__('delivery_company.drivers.fields.latest_location_at'))
-                            ->state(fn ($record) => $record->locations()->latest('recorded_at')->value('recorded_at'))
-                            ->dateTime('Y-m-d H:i:s')
-                            ->placeholder('—'),
-                        TextEntry::make('map_link')
-                            ->label(__('delivery_company.drivers.fields.map'))
-                            ->state(fn (): string => __('delivery_company.orders.actions.open_map'))
-                            ->url(function ($record): ?string {
-                                $location = $record->locations()->latest('recorded_at')->first();
-                                if (! $location) {
-                                    return null;
-                                }
-
-                                return 'https://www.google.com/maps?q='.$location->latitude.','.$location->longitude;
-                            })
-                            ->openUrlInNewTab(),
-                    ])
-                    ->columns(2),
+                    ->columns(2)->collapsible()->collapsed(),
                 Section::make(__('delivery_company.drivers.sections.trust_history'))
                     ->schema([
                         RepeatableEntry::make('trustLogs')
@@ -160,7 +162,7 @@ final class DeliveryDriverInfolist
                             ])
                             ->columns(4),
                     ])
-                    ->visible(fn ($record): bool => $record->trustLogs()->exists()),
+                    ->visible(fn ($record): bool => $record->trustLogs()->exists())->collapsible()->collapsed(),
             ]);
     }
 

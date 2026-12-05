@@ -9,6 +9,7 @@ use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Models\DeliveryFinancialAccount;
 use Modules\Delivery\Models\DeliveryOrder;
+use Illuminate\Database\Eloquent\Builder;
 
 final class DeliveryWorkEligibility
 {
@@ -23,6 +24,32 @@ final class DeliveryWorkEligibility
     public static function mayReceiveWork(?DeliveryCompany $company): bool
     {
         return $company !== null && $company->is_active && ! $company->is_suspended && ! self::financiallyRestricted($company);
+    }
+
+    /** Read-side operational buckets; caller must scope the driver query. */
+    public static function driverStatusQuery(Builder $query, string $state, bool $companyAcceptsWork): Builder
+    {
+        if (! in_array($state, ['available', 'busy', 'offline', 'restricted', 'inactive'], true)) {
+            return $query;
+        }
+        if ($state === 'inactive') {
+            return $query->where(fn (Builder $q) => $q->where('is_active', false)
+                ->orWhereDoesntHave('user', fn (Builder $user) => $user->where('is_active', true)));
+        }
+        $query->where('is_active', true)->whereHas('user', fn (Builder $user) => $user->where('is_active', true));
+        if ($state === 'restricted') {
+            return $companyAcceptsWork ? $query->where('is_suspended', true) : $query;
+        }
+        if (! $companyAcceptsWork) {
+            return $query->whereRaw('1 = 0');
+        }
+        $query->where('is_suspended', false);
+        if ($state === 'busy') {
+            return $query->whereHas('orders', fn (Builder $orders) => $orders->activeAssignment());
+        }
+        $query->whereDoesntHave('orders', fn (Builder $orders) => $orders->activeAssignment());
+        return $state === 'available' ? $query->where('availability_status', 'available')
+            : $query->where(fn (Builder $q) => $q->whereNull('availability_status')->orWhere('availability_status', '!=', 'available'));
     }
 
     /** Call within the assignment or creation transaction; account locks precede company locks. */

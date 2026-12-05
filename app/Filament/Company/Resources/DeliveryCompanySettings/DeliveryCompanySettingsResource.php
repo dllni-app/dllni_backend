@@ -28,12 +28,24 @@ final class DeliveryCompanySettingsResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return __('delivery_company.nav_groups.settings');
+        return __('delivery_company.nav_groups.management');
     }
 
     public static function getNavigationLabel(): string
     {
         return __('delivery_company.company.nav_label');
+    }
+
+    public static function getNavigationUrl(): string
+    {
+        $user = auth()->user();
+        if ($user?->hasRole('delivery_company_admin')) {
+            $company = app(DeliveryCompanyContextService::class)->resolveFromUser($user);
+            if (static::canEdit($company) && (int) $company->owner_user_id === (int) $user->id) {
+                return static::getUrl('edit', ['record' => $company], panel: 'company');
+            }
+        }
+        return static::getUrl('index', panel: 'company');
     }
 
     public static function getModelLabel(): string

@@ -23,13 +23,13 @@ final class DeliveryReportsPage extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.company.pages.delivery-reports';
 
     public static function getNavigationGroup(): ?string
     {
-        return __('delivery_company.nav_groups.reports');
+        return __('delivery_company.nav_groups.financial');
     }
 
     public static function getNavigationLabel(): string

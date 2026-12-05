@@ -33,7 +33,7 @@ final class DeliveryDisputeResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return __('delivery_company.nav_groups.disputes');
+        return __('delivery_company.nav_groups.support');
     }
 
     public static function getNavigationLabel(): string

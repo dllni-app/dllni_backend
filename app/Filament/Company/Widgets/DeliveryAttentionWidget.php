@@ -8,6 +8,7 @@ use App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Company\Support\OperationalOrders;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\Actions\Action;
 use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Delivery\Models\DeliveryOrder;
@@ -34,6 +35,11 @@ final class DeliveryAttentionWidget extends TableWidget
             ])
             ->recordUrl(fn (DeliveryOrder $order): ?string => DeliveryOrderResource::canView($order) ? DeliveryOrderResource::getUrl('view', ['record' => $order], panel: 'company') : null)
             ->emptyStateHeading(__('delivery_company.workspace.no_attention'))
-            ->defaultSort('updated_at', 'asc')->paginated([5, 10, 25])->poll('30s');
+            ->headerActions([
+                Action::make('view_all')->label(__('delivery_company.workspace.view_all'))
+                    ->url(DeliveryOrderResource::getUrl('index', ['tab' => 'attention'], panel: 'company')),
+            ])
+            ->defaultSort(fn (Builder $query): Builder => $query->orderBy('attention_priority')->orderBy('updated_at')->orderBy('id'))
+            ->paginated([5, 10, 25])->poll('30s');
     }
 }

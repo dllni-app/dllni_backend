@@ -4,22 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Company\Resources\DeliveryOrders\Tables;
 
-use App\Filament\Company\Resources\DeliveryDisputes\DeliveryDisputeResource;
 use App\Filament\Company\Support\OperationalOrders;
 use Filament\Forms\Components\DatePicker;
-use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
-use Filament\Forms\Components\Textarea;
-use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use InvalidArgumentException;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Delivery\Models\DeliveryOrder;
-use Modules\Delivery\Services\DeliveryOrderService;
 
 final class DeliveryOrdersTable
 {
@@ -35,6 +29,7 @@ final class DeliveryOrdersTable
             ->columns([
                 TextColumn::make('order_number')
                     ->label(__('delivery_company.orders.fields.order_number'))
+                    ->description(fn (DeliveryOrder $record): ?string => OperationalOrders::merchantReference($record))
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('customer_name')
@@ -42,6 +37,7 @@ final class DeliveryOrdersTable
                     ->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('source_type')
                     ->label(__('delivery_company.orders.fields.source_type'))
+                    ->state(fn (DeliveryOrder $record): string => $record->source_type ?? 'manual')
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
                         'restaurant_order' => __('delivery_company.orders.sources.restaurant'),
@@ -51,9 +47,8 @@ final class DeliveryOrdersTable
                 TextColumn::make('status')
                     ->label(__('delivery_company.orders.fields.status'))
                     ->badge()
-                    ->formatStateUsing(fn (?string $state): string => $state
-                        ? __('delivery_company.orders.enums.status.'.$state)
-                        : '—'),
+                    ->color(fn (?string $state): string => \App\Filament\Company\Support\OperationalOrders::statusColor($state))
+                    ->formatStateUsing(fn (?string $state): string => \App\Filament\Support\AdminDeliveryLabels::orderStatus($state)),
                 TextColumn::make('driver.first_name')
                     ->label(__('delivery_company.orders.fields.driver'))
                     ->searchable()->placeholder('—'),
@@ -72,7 +67,7 @@ final class DeliveryOrdersTable
                 TextColumn::make('created_at')
                     ->label(__('delivery_company.orders.fields.created_at'))
                     ->dateTime('Y-m-d H:i')
-                    ->sortable(),
+                    ->toggleable(isToggledHiddenByDefault: true)->sortable(),
             ])
             ->filters([
                 SelectFilter::make('status')
@@ -104,78 +99,8 @@ final class DeliveryOrdersTable
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('driver'))
             ->recordActions([
                 ViewAction::make(),
-                \App\Filament\Company\Support\RecoverDeliveryAssignmentAction::make(fn () => \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()),
-                Action::make('open_dispute')
-                    ->label(__('delivery_company.disputes.actions.open_for_order'))
-                    ->icon('heroicon-o-exclamation-triangle')
-                    ->visible(fn (): bool => auth()->user()?->can('delivery_disputes.create') ?? false)
-                    ->url(fn (DeliveryOrder $record): string => DeliveryDisputeResource::getUrl('create', [
-                        'order' => $record->getKey(),
-                    ], panel: 'company')),
-                Action::make('retry_dispatch')
-                    ->label(__('delivery_company.orders.actions.retry_dispatch'))
-                    ->icon('heroicon-o-arrow-path')
-                    ->color('warning')
-                    ->visible(fn (DeliveryOrder $record): bool => auth()->user()?->can('retryDispatch', $record) === true
-                        && app(DeliveryOrderService::class)->canRetryDispatch($record))
-                    ->requiresConfirmation()
-                    ->action(function (DeliveryOrder $record): void {
-                        $record = \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()->findOrFail($record->id);
-                        abort_unless(auth()->user()?->can('retryDispatch', $record), 403);
-                        try {
-                            app(DeliveryOrderService::class)->retryDispatch($record, auth()->id());
-                            Notification::make()
-                                ->title(__('delivery_company.orders.actions.retry_dispatch'))
-                                ->success()
-                                ->send();
-                        } catch (InvalidArgumentException $exception) {
-                            Notification::make()
-                                ->title(\App\Filament\Support\AdminExceptionMessage::forUser($exception))
-                                ->danger()
-                                ->send();
-                        }
-                    }),
-                Action::make('cancel')
-                    ->label(__('delivery_company.orders.actions.cancel'))
-                    ->icon('heroicon-o-x-circle')
-                    ->color('danger')
-                    ->visible(fn (DeliveryOrder $record): bool => auth()->user()?->can('cancel', $record) === true
-                        && ! in_array($record->status, [
-                            DeliveryOrderStatus::PickedUp->value,
-                            DeliveryOrderStatus::ReturningToMerchant->value,
-                            DeliveryOrderStatus::ReturnedToMerchant->value,
-                            DeliveryOrderStatus::Delivered->value,
-                            DeliveryOrderStatus::Completed->value,
-                            DeliveryOrderStatus::Cancelled->value,
-                        ], true))
-                    ->requiresConfirmation()
-                    ->form([
-                        Textarea::make('cancel_reason')
-                            ->label(__('delivery_company.orders.actions.cancel_reason'))
-                            ->required()
-                            ->maxLength(1000),
-                    ])
-                    ->action(function (DeliveryOrder $record, array $data): void {
-                        $record = \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::getEloquentQuery()->findOrFail($record->id);
-                        abort_unless(auth()->user()?->can('cancel', $record), 403);
-                        try {
-                            app(DeliveryOrderService::class)->cancel(
-                                $record,
-                                (string) $data['cancel_reason'],
-                                auth()->id(),
-                            );
-                            Notification::make()
-                                ->title(__('delivery_company.orders.actions.cancel'))
-                                ->success()
-                                ->send();
-                        } catch (InvalidArgumentException $exception) {
-                            Notification::make()
-                                ->title(\App\Filament\Support\AdminExceptionMessage::forUser($exception))
-                                ->danger()
-                                ->send();
-                        }
-                    }),
+                \Filament\Actions\ActionGroup::make(\App\Filament\Company\Support\DeliveryOrderActions::make()),
             ])
-            ->defaultSort('created_at', 'desc');
+            ->defaultSort(fn (Builder $query): Builder => $query->orderByDesc('created_at')->orderByDesc('id'));
     }
 }

@@ -26,13 +26,13 @@ final class DeliveryNotificationsPage extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBell;
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 2;
 
     protected string $view = 'filament.company.pages.delivery-notifications';
 
     public static function getNavigationGroup(): ?string
     {
-        return __('delivery_company.nav_groups.notifications');
+        return __('delivery_company.nav_groups.support');
     }
 
     public static function getNavigationLabel(): string

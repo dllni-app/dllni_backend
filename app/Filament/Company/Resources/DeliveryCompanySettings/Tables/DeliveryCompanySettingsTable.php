@@ -22,6 +22,7 @@ final class DeliveryCompanySettingsTable
                 IconColumn::make('is_suspended')->label(__('delivery_company.company.fields.is_suspended'))->boolean(),
                 TextColumn::make('financial_limit')
                     ->label(__('delivery_company.company.fields.financial_limit'))
+                    ->visible(fn (): bool => auth()->user()?->can('delivery_financial.view') ?? false)
                     ->money('SYP'),
             ])
             ->recordActions([

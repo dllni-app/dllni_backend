@@ -69,18 +69,12 @@ final class DeliveryReportService
         $completedPerDay = $dailyCounts;
 
         $driversQuery = DeliveryDriver::query()->where('company_id', $companyId);
-        $operationalDrivers = (clone $driversQuery)->where('is_active', true)->where('is_suspended', false);
-        $activeDrivers = (clone $driversQuery)->whereHas('orders', fn ($q) => $q->activeAssignment());
         $eligible = DeliveryWorkEligibility::mayReceiveWork($company);
-
-        $driverAvailability = [
-            'available' => $eligible ? (clone $operationalDrivers)->whereDoesntHave('orders', fn ($q) => $q->activeAssignment())->where('availability_status', 'available')->count() : 0,
-            'busy' => (clone $activeDrivers)->count(),
-            'offline' => $eligible ? (clone $operationalDrivers)->whereDoesntHave('orders', fn ($q) => $q->activeAssignment())->where('availability_status', '!=', 'available')->count() : 0,
-            'suspended' => (clone $driversQuery)->whereDoesntHave('orders', fn ($q) => $q->activeAssignment())->where('is_active', true)->where(fn ($q) => $eligible ? $q->where('is_suspended', true) : $q)->count(),
-            'inactive' => (clone $driversQuery)->whereDoesntHave('orders', fn ($q) => $q->activeAssignment())->where('is_active', false)->count(),
-            'total' => (clone $driversQuery)->count(),
-        ];
+        $driverAvailability = [];
+        foreach (['available', 'busy', 'offline', 'restricted', 'inactive'] as $state) {
+            $driverAvailability[$state === 'restricted' ? 'suspended' : $state] = DeliveryWorkEligibility::driverStatusQuery(clone $driversQuery, $state, $eligible)->count();
+        }
+        $driverAvailability['total'] = (clone $driversQuery)->count();
 
         $financial = [];
         if ($includeFinancial) {

@@ -12,6 +12,8 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Models\DeliveryOrder;
+use Modules\Delivery\Models\DeliveryCompany;
+use Modules\Delivery\Support\DeliveryWorkEligibility;
 use Modules\Delivery\Services\DeliveryCompanyContextService;
 
 final class DeliveryKpiStatsWidget extends StatsOverviewWidget
@@ -19,6 +21,32 @@ final class DeliveryKpiStatsWidget extends StatsOverviewWidget
     protected ?string $pollingInterval = '30s';
 
     protected static bool $isLazy = true;
+    protected int|array|null $columns = ['md' => 2, 'xl' => 4];
+    protected string $view = 'filament.company.widgets.delivery-overview';
+    protected ?DeliveryCompany $resolvedCompany = null;
+    protected ?bool $acceptsWork = null;
+
+    private function company(): DeliveryCompany
+    {
+        abort_unless(self::canView(), 403);
+        return $this->resolvedCompany ??= app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
+    }
+
+    public function companyAcceptsWork(): bool
+    {
+        return $this->acceptsWork ??= DeliveryWorkEligibility::mayReceiveWork($this->company());
+    }
+
+    public function companyStatusDescription(): ?string
+    {
+        $company = $this->company();
+        if (! $this->companyAcceptsWork() && $company->is_active
+            && (! $company->is_suspended || $company->suspension_reason === 'financial')
+            && DeliveryWorkEligibility::financiallyRestricted($company)) {
+            return __('delivery_company.workspace.recovery_status');
+        }
+        return null;
+    }
 
     public static function canView(): bool
     {
@@ -28,41 +56,34 @@ final class DeliveryKpiStatsWidget extends StatsOverviewWidget
     protected function getStats(): array
     {
         abort_unless(self::canView(), 403);
-        $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
+        $company = $this->company();
         $companyId = $company->id;
         $baseQuery = DeliveryOrder::query()->where('company_id', $companyId);
 
-        $eligible = \Modules\Delivery\Support\DeliveryWorkEligibility::mayReceiveWork($company);
-        $availableDrivers = $eligible ? DeliveryDriver::query()
-            ->where('company_id', $companyId)
-            ->where('is_active', true)
-            ->where('is_suspended', false)
-            ->whereHas('user', fn ($query) => $query->where('is_active', true))
-            ->where('availability_status', 'available')
-            ->whereDoesntHave('orders', fn ($query) => $query->activeAssignment())
-            ->count() : 0;
+        $eligible = $this->companyAcceptsWork();
+        $availableDrivers = \App\Filament\Company\Support\DriverOperationalStatus::filter(
+            DeliveryDriver::query()->where('company_id', $companyId), 'available', $eligible
+        )->count();
         $attention = OperationalOrders::query(clone $baseQuery, 'attention')->count();
 
         return [
-            Stat::make(__('delivery_company.workspace.company_status'), __('delivery_company.workspace.'.($eligible ? 'company_operational' : 'company_restricted')))
-                ->description(! $eligible && \Modules\Delivery\Support\DeliveryWorkEligibility::financiallyRestricted($company) ? __('delivery_company.workspace.recovery_status') : __('delivery_company.workspace.last_update').': '.now()->format('H:i:s'))
-                ->color($eligible ? 'success' : 'danger'),
             Stat::make(__('delivery_company.orders.stats.active'), OperationalOrders::query(clone $baseQuery, 'active')->count())
                 ->icon('heroicon-o-truck')
                 ->color('info')
-                ->url(DeliveryOrderResource::getUrl('index', ['activeTab' => 'active'], panel: 'company')),
+                ->url(DeliveryOrderResource::getUrl('index', ['tab' => 'active'], panel: 'company')),
             Stat::make(__('delivery_company.workspace.attention'), $attention)
                 ->icon('heroicon-o-exclamation-triangle')
                 ->color($attention > 0 ? 'warning' : 'success')
-                ->url(DeliveryOrderResource::getUrl('index', ['activeTab' => 'attention'], panel: 'company')),
+                ->url(DeliveryOrderResource::getUrl('index', ['tab' => 'attention'], panel: 'company')),
             Stat::make(__('delivery_company.workspace.available_drivers'), $availableDrivers)
-                ->icon('heroicon-o-user-group')->color('success'),
+                ->icon('heroicon-o-user-group')->color('success')
+                ->url(DeliveryDriverResource::canViewAny() ? DeliveryDriverResource::getUrl('index', ['filters' => ['effective_status' => ['value' => 'available']]], panel: 'company') : null),
             Stat::make(
                 __('delivery_company.orders.stats.completed_today'),
                 OperationalOrders::query(clone $baseQuery, 'completed_today')->count(),
             )
                 ->icon('heroicon-o-check-circle')
-                ->color('success')->url(DeliveryOrderResource::getUrl('index', ['activeTab' => 'completed_today'], panel: 'company')),
+                ->color('success')->url(DeliveryOrderResource::getUrl('index', ['tab' => 'completed_today'], panel: 'company')),
         ];
     }
 }

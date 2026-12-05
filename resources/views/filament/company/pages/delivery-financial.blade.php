@@ -1,22 +1,10 @@
 <x-filament-panels::page>
-    @php($transactions = $this->transactions())
-    <x-filament::section :heading="__('delivery_company.workspace.reconciliation')">
-        <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
-        <x-filament::button wire:click="scanReconciliation" wire:loading.attr="disabled" size="sm" color="gray">
-            {{ __('delivery_company.workspace.scan') }}
-        </x-filament::button>
-        @if ($reconciliation !== null)
-            <div class="mt-3 space-y-1 text-sm">
-                <p>{{ $reconciliation['asOf'] }} — {{ $reconciliation['total'] }}</p>
-                @foreach ($reconciliation['counts'] as $code => $count)
-                    <p>{{ __('delivery_company.reconciliation.'.$code) }}: {{ $count }}</p>
-                @endforeach
-                @foreach ($reconciliation['samples'] as $sample)
-                    <p class="text-xs">{{ __('delivery_company.reconciliation.'.$sample['code']) }} · {{ $sample['kind'] }} #{{ $sample['id'] }}</p>
-                @endforeach
-            </div>
-        @endif
-    </x-filament::section>
+    @php
+        $transactions = $this->transactions();
+        $limit = (float) $this->account?->financial_limit;
+        $balance = (float) $this->account?->current_balance;
+        $utilization = $limit > 0 ? min(100, max(0, 100 * $balance / $limit)) : null;
+    @endphp
 
     @if ($this->account?->is_suspended)
         <x-filament::section>
@@ -53,8 +41,7 @@
             <div>
                 <dt class="text-sm text-gray-500 dark:text-gray-400">{{ __('delivery_company.financial.fields.financial_limit') }}</dt>
                 <dd class="text-lg font-semibold">
-                    {{ number_format((float) $this->account?->financial_limit, 2) }}
-                    {{ $this->account?->currency }}
+                    {{ $limit > 0 ? number_format($limit, 2).' '.$this->account?->currency : __('delivery_company.workspace.unlimited') }}
                 </dd>
             </div>
             <div>
@@ -64,10 +51,21 @@
                 </dd>
             </div>
             <div>
-                <dt class="text-sm text-gray-500 dark:text-gray-400">{{ __('delivery_company.financial.fields.currency') }}</dt>
-                <dd class="text-lg font-semibold">{{ $this->account?->currency }}</dd>
+                <dt class="text-sm text-gray-500 dark:text-gray-400">{{ __('delivery_company.workspace.remaining_capacity') }}</dt>
+                <dd class="text-lg font-semibold">{{ $limit > 0 ? number_format(max(0, $limit - $balance), 2).' '.$this->account?->currency : __('delivery_company.workspace.unlimited') }}</dd>
             </div>
         </dl>
+        @if ($utilization !== null)
+            <div class="mt-4 space-y-2">
+                <div class="flex justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+                    <span>{{ __('delivery_company.workspace.limit_utilization') }}</span>
+                    <span>{{ round(100 * $balance / $limit, 1) }}%</span>
+                </div>
+                <div class="h-2 rounded-full bg-gray-100 dark:bg-gray-800" role="progressbar" aria-label="{{ __('delivery_company.workspace.limit_utilization') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ round($utilization) }}">
+                    <div class="h-2 rounded-full {{ $this->isAtOrOverLimit() ? 'bg-danger-500' : ($this->isNearLimit() ? 'bg-warning-500' : 'bg-primary-500') }}" style="width: {{ $utilization }}%"></div>
+                </div>
+            </div>
+        @endif
     </x-filament::section>
 
     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -143,6 +141,23 @@
                     {{ $transactions->onEachSide(1)->links() }}
                 </div>
             @endif
+        @endif
+    </x-filament::section>
+    <x-filament::section :heading="__('delivery_company.workspace.reconciliation')" collapsible collapsed>
+        <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
+        <x-filament::button wire:click="scanReconciliation" wire:loading.attr="disabled" size="sm" color="gray">
+            {{ __('delivery_company.workspace.scan') }}
+        </x-filament::button>
+        @if ($reconciliation !== null)
+            <div class="mt-3 space-y-1 text-sm">
+                <p>{{ $reconciliation['asOf'] }} — {{ $reconciliation['total'] }}</p>
+                @foreach ($reconciliation['counts'] as $code => $count)
+                    <p>{{ __('delivery_company.reconciliation.'.$code) }}: {{ $count }}</p>
+                @endforeach
+                @foreach ($reconciliation['samples'] as $sample)
+                    <p class="text-xs">{{ __('delivery_company.reconciliation.'.$sample['code']) }} · {{ $sample['kind'] }} #{{ $sample['id'] }}</p>
+                @endforeach
+            </div>
         @endif
     </x-filament::section>
 </x-filament-panels::page>

@@ -33,7 +33,7 @@ final class DeliveryDriverResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return __('delivery_company.nav_groups.drivers');
+        return __('delivery_company.nav_groups.operations');
     }
 
     public static function getNavigationLabel(): string
@@ -68,9 +68,11 @@ final class DeliveryDriverResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return self::companyScopedQuery(
-            parent::getEloquentQuery()->with(['user', 'locations' => fn ($query) => $query->latest('recorded_at')->limit(1)]),
-        );
+        if (! auth()->user()) {
+            return parent::getEloquentQuery()->whereRaw('1 = 0');
+        }
+        $company = app(\Modules\Delivery\Services\DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
+        return \App\Filament\Company\Support\DriverOperationalStatus::project(parent::getEloquentQuery()->where('company_id', $company->id), $company);
     }
 
     public static function canViewAny(): bool

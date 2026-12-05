@@ -80,3 +80,35 @@ All PHP regression runs below used APP_ENV=testing, DB_CONNECTION=sqlite, DB_DAT
 ### Remaining release gates
 
 Verify the final source set with the complete planned E01-E44 matrix, actual MySQL concurrency and rollback/deadlock cases, worker/scheduler, authenticated Playwright/real dashboard views, four Flutter builds and device journeys, provider/refund evidence and independent authorization review. No release-readiness claim based solely on the SQLite and static-analysis results. Keep production unchanged.
+
+## Focused company dashboard consolidation — 2026-12-05
+
+Scope: UI-01 through UI-05 only. Existing Filament components, company-scoped delivery services, permission grants, dispatch/custody policies, financial posting rules and database schema are retained. No mobile application changes, new dependency, new business workflow or production deployment.
+
+| Package | Disposition |
+| --- | --- |
+| UI-01 | Company banner, four KPI cards, priority attention queue and ordered navigation groups implemented. Dashboard and attention links verified against actual browser rows. |
+| UI-02 | Four primary order tabs, legacy deep links, shared list/detail actions, operational details and secondary diagnostics implemented. Manual-source label and missing-location map affordance fixed. Picked-up order action menu verified to omit cancel/recovery. |
+| UI-03 | Effective driver status and filtered availability, active-order navigation, shared administrative actions and report counts implemented. Available-driver KPI and active-order navigation verified in the browser. |
+| UI-04 | Balance/limit/capacity before transactions; reconciliation collapsed; primary report metrics and secondary statistics; direct authorized company settings. Report period change and reconciliation section expansion verified. Browser completion of the reconciliation scan remains unverified. |
+| UI-05 | Scoped attention projection eliminates additional reason queries per displayed order. Combined regression suite passed; authenticated Arabic RTL desktop and narrow-width checks performed. Foundry runtime unavailable; existing Alnadha Filament theme reused. |
+
+### Reconnected verification and repairs
+
+- Local backend: 127.0.0.1:8012; isolated synthetic SQLite fixture at storage/framework/testing/company-dashboard-ui-20261205.sqlite. No production database or real account used.
+- Initial browser inspection identified ignored KPI query-string parameters. Installed Filament ListRecords uses URL aliases tab and filters, not activeTab and tableFilters. Updated all company KPI/attention URLs; validated legacy bookmark compatibility without overriding canonical query parameters. Added real HTTP regression coverage, including foreign-tenant exclusion.
+- Browser KPI row counts: active 3 (UI-DEMO-002/003/004), attention 3 (UI-DEMO-001/002/003), available 1 (Available Courier), completed today 2 (UI-DEMO-005/007). Legacy attention and driver links returned the same expected rows.
+- Explicit navigation group ordering verified: Dashboard, Operations, Financial, Support, Company management.
+- Authenticated desktop 1440px overview and detail screenshots inspected; Arabic RTL confirmed. At 390px, overview, orders, order detail, drivers, driver detail, finance, reports, settings and notifications returned HTTP 200, with document scroll width not exceeding viewport width. Table content can scroll inside its container. Browser screenshots include company-overview-rtl-desktop-final.png and company-order-detail-rtl-narrow.png.
+- Driver list active-order link opened the matching order detail. Picked-up order menu exposed dispute action only. Report period changed from 2026-11-06–2026-12-05 to 2026-11-29–2026-12-05. Finance reconciliation section expanded; scan-result interaction could not be confirmed (browser response timeout; further diagnostic attempt blocked by tool safety checks). Existing read-only reconciliation service regression remains green; do not claim full browser scan acceptance.
+- Final isolated combined Pest run: CompanyDashboardWorkspaceTest, CompanyPanelAccessTest, PhaseSixWorkflowTest and RecoveryReconciliationTest: 32 passed / 220 assertions. Environment APP_ENV=testing, DB_CONNECTION=sqlite, DB_DATABASE=:memory:, CACHE_STORE=array, QUEUE_CONNECTION=sync.
+- Preserve the unrelated untracked backend file. No Git commit, push, production schema migration or deployment authorized/performed for this focused phase.
+
+Closure: focused source implementation and principal browser journeys verified; reconciliation scan browser confirmation and previously outstanding broader delivery release gates remain open. No new business decisions or permission changes.
+
+### Financial reconciliation recheck — 2026-12-05
+
+- Authenticated company financial page on the isolated port 8012 fixture: expanded the reconciliation section and clicked its existing scan button. The completed browser result showed two missing completed-order fee postings (synthetic order IDs 5 and 7), as expected from the fixture; account balance remained 0.00 SYP. The earlier browser scan timeout is no longer an outstanding UI acceptance blocker.
+- Added a dedicated Livewire regression to CompanyDashboardWorkspaceTest covering the initial null result, zero findings, a scoped missing-fee finding, exclusion of a foreign company's finding, rendered result label, and unchanged account attributes, transaction count and order statuses.
+- CompanyDashboardWorkspaceTest plus RecoveryReconciliationTest: 10 passed / 131 assertions on isolated in-memory SQLite (APP_ENV=testing, CACHE_STORE=array, QUEUE_CONNECTION=sync).
+- No production financial data, application behavior, ledger entries, permissions, refund policies or database schema changed during this recheck. The wider production-volume, MySQL concurrency, provider evidence and release acceptance gates remain open.

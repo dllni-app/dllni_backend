@@ -19,23 +19,29 @@ final class DeliveryOrderInfolist
     {
         return $schema
             ->components([
-                Section::make(__('delivery_company.orders.sections.pricing'))
+                Section::make(__('delivery_company.workspace.order_summary'))
                     ->schema([
+                        TextEntry::make('source_type')->label(__('delivery_company.orders.fields.source_type'))->state(fn (DeliveryOrder $record): string => $record->source_type ?? 'manual')->formatStateUsing(fn (?string $state): string => match ($state) { 'restaurant_order' => __('delivery_company.orders.sources.restaurant'), 'supermarket_order' => __('delivery_company.orders.sources.supermarket'), default => __('delivery_company.orders.sources.manual') }),
                         TextEntry::make('order_number')
                             ->label(__('delivery_company.orders.fields.order_number')),
+                        TextEntry::make('merchant_reference')
+                            ->label(__('delivery_company.workspace.merchant_reference'))
+                            ->state(fn (DeliveryOrder $record) => \App\Filament\Company\Support\OperationalOrders::merchantReference($record))
+                            ->visible(fn (DeliveryOrder $record): bool => filled(\App\Filament\Company\Support\OperationalOrders::merchantReference($record))),
                         TextEntry::make('status')
                             ->label(__('delivery_company.orders.fields.status'))
-                            ->badge()
+                            ->badge()->color(fn (?string $state): string => \App\Filament\Company\Support\OperationalOrders::statusColor($state))
                             ->formatStateUsing(fn (?string $state): string => AdminDeliveryLabels::orderStatus($state)),
-                        TextEntry::make('driver.first_name')
-                            ->label(__('delivery_company.orders.fields.driver'))
-                            ->placeholder('—'),
-                        TextEntry::make('distance_km')
-                            ->label(__('delivery_company.orders.fields.distance_km')),
+                        TextEntry::make('driver.first_name')->label(__('delivery_company.orders.fields.driver'))->placeholder('—'),
                         TextEntry::make('delivery_fee')
                             ->label(__('delivery_company.orders.fields.delivery_fee'))
                             ->visible(fn (): bool => auth()->user()?->can('delivery_financial.view') ?? false)
                             ->money(fn ($record) => $record->currency ?? config('delivery.pricing.default_currency', 'SYP')),
+                        TextEntry::make('attention_reason')
+                            ->label(__('delivery_company.workspace.attention'))
+                            ->state(fn (DeliveryOrder $record) => \App\Filament\Company\Support\OperationalOrders::reason($record))
+                            ->visible(fn (DeliveryOrder $record): bool => \App\Filament\Company\Support\OperationalOrders::reason($record) !== null)
+                            ->badge()->color('warning'),
                         TextEntry::make('stop_reason')
                             ->label(__('delivery_company.orders.fields.stop_reason'))
                             ->placeholder('—')
@@ -67,16 +73,6 @@ final class DeliveryOrderInfolist
                     ])->columns(2),
                 Section::make(__('delivery_company.orders.sections.source'))
                     ->schema([
-                        TextEntry::make('source_type')
-                            ->label(__('delivery_company.orders.fields.source_type'))
-                            ->formatStateUsing(fn (?string $state): string => match ($state) {
-                                'restaurant_order' => __('delivery_company.orders.sources.restaurant'),
-                                'supermarket_order' => __('delivery_company.orders.sources.supermarket'),
-                                default => __('delivery_company.orders.sources.manual'),
-                            }),
-                        TextEntry::make('source_id')
-                            ->label(__('delivery_company.orders.fields.source_id'))
-                            ->placeholder('—'),
                         TextEntry::make('merchant_status')
                             ->label(__('delivery_company.orders.fields.merchant_status'))
                             ->formatStateUsing(fn (?string $state, $record): string => AdminDeliveryLabels::merchantStatus($state, $record->source_type))
@@ -94,19 +90,11 @@ final class DeliveryOrderInfolist
                             ->dateTime('Y-m-d H:i')
                             ->placeholder('—'),
                     ])
-                    ->columns(2),
-                Section::make(__('delivery_company.orders.sections.dispatch'))
+                    ->columns(2)->visible(fn (DeliveryOrder $record): bool => in_array($record->source_type, ['restaurant_order', 'supermarket_order'], true)),
+                Section::make(__('delivery_company.workspace.delivery_route'))
                     ->schema([
-                        TextEntry::make('dispatch_wave')->label(__('delivery_company.orders.fields.dispatch_wave')),
-                        TextEntry::make('search_radius_km')->label(__('delivery_company.orders.fields.search_radius_km'))->suffix(' '.__('delivery_company.units.kilometers'))->placeholder('—'),
-                        TextEntry::make('dispatch_phase')
-                            ->label(__('delivery_company.orders.fields.dispatch_phase'))
-                            ->formatStateUsing(fn (?string $state): string => AdminDeliveryLabels::dispatchPhase($state))
-                            ->placeholder('—'),
-                    ])
-                    ->columns(3)->collapsible()->collapsed(),
-                Section::make(__('delivery_company.orders.sections.customer'))
-                    ->schema([
+                        TextEntry::make('pickup_address')->label(__('delivery_company.orders.fields.pickup_address'))->placeholder('—'),
+                        TextEntry::make('dropoff_address')->label(__('delivery_company.orders.fields.dropoff_address'))->placeholder('—'),
                         TextEntry::make('customer_name')
                             ->label(__('delivery_company.orders.fields.customer_name')),
                         TextEntry::make('customer_phone')
@@ -118,33 +106,8 @@ final class DeliveryOrderInfolist
                             ->columnSpanFull(),
                     ])
                     ->columns(2),
-                Section::make(__('delivery_company.orders.sections.pickup'))
-                    ->schema([
-                        TextEntry::make('pickup_address')
-                            ->label(__('delivery_company.orders.fields.pickup_address'))
-                            ->columnSpanFull(),
-                        TextEntry::make('pickup_latitude')
-                            ->label(__('delivery_company.orders.fields.pickup_latitude')),
-                        TextEntry::make('pickup_longitude')
-                            ->label(__('delivery_company.orders.fields.pickup_longitude')),
-                    ])
-                    ->columns(2),
-                Section::make(__('delivery_company.orders.sections.dropoff'))
-                    ->schema([
-                        TextEntry::make('dropoff_address')
-                            ->label(__('delivery_company.orders.fields.dropoff_address'))
-                            ->columnSpanFull(),
-                        TextEntry::make('dropoff_latitude')
-                            ->label(__('delivery_company.orders.fields.dropoff_latitude')),
-                        TextEntry::make('dropoff_longitude')
-                            ->label(__('delivery_company.orders.fields.dropoff_longitude')),
-                    ])
-                    ->columns(2),
                 Section::make(__('delivery_company.orders.sections.driver_tracking'))
                     ->schema([
-                        TextEntry::make('driver.first_name')
-                            ->label(__('delivery_company.orders.fields.driver'))
-                            ->placeholder('—'),
                         TextEntry::make('driver.last_seen_at')
                             ->label(__('delivery_company.drivers.fields.last_seen_at'))
                             ->dateTime('Y-m-d H:i:s')
@@ -155,18 +118,13 @@ final class DeliveryOrderInfolist
                                 ? __('delivery_company.workspace.unknown_location')
                                 : ($record->driver->latestLocation->recorded_at->lt(now()->subMinutes((int) config('delivery.dispatch.stale_location_minutes', 5)))
                                     ? __('delivery_company.workspace.stale_location') : $record->driver->latestLocation->recorded_at->diffForHumans())),
-                        TextEntry::make('driver.latestLocation.latitude')
-                            ->label(__('delivery_company.drivers.fields.latitude'))
-                            ->placeholder('—'),
-                        TextEntry::make('driver.latestLocation.longitude')
-                            ->label(__('delivery_company.drivers.fields.longitude'))
-                            ->placeholder('—'),
                         TextEntry::make('driver.latestLocation.recorded_at')
                             ->label(__('delivery_company.orders.fields.location_recorded_at'))
                             ->dateTime('Y-m-d H:i:s')
                             ->placeholder('—'),
                         TextEntry::make('driver_map')
                             ->label(__('delivery_company.orders.fields.driver_map'))
+                            ->visible(fn (DeliveryOrder $record): bool => $record->driver?->latestLocation?->latitude !== null && $record->driver?->latestLocation?->longitude !== null)
                             ->state(fn ($record): string => __('delivery_company.orders.actions.open_map'))
                             ->url(function ($record): ?string {
                                 $location = $record->driver?->latestLocation;
@@ -180,16 +138,6 @@ final class DeliveryOrderInfolist
                     ])
                     ->columns(2)
                     ->visible(fn (DeliveryOrder $record): bool => DeliveryPresentation::hasActiveDriverAssignment($record)),
-                Section::make(__('delivery_company.orders.sections.lifecycle'))
-                    ->schema([
-                        TextEntry::make('accepted_at')->label(__('delivery_company.orders.fields.accepted_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
-                        TextEntry::make('started_at')->label(__('delivery_company.orders.fields.started_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
-                        TextEntry::make('picked_up_at')->label(__('delivery_company.orders.fields.picked_up_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
-                        TextEntry::make('delivered_at')->label(__('delivery_company.orders.fields.delivered_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
-                        TextEntry::make('completed_at')->label(__('delivery_company.orders.fields.completed_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
-                        TextEntry::make('cancelled_at')->label(__('delivery_company.orders.fields.cancelled_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
-                    ])
-                    ->columns(3),
                 Section::make(__('delivery_company.orders.sections.return'))
                     ->schema([
                         TextEntry::make('delivery_failure_code')
@@ -232,7 +180,33 @@ final class DeliveryOrderInfolist
                             ])
                             ->columns(3),
                     ])
-                    ->visible(fn ($record): bool => $record->events()->exists()),
+                    ->visible(fn ($record): bool => $record->events()->exists())->collapsible(),
+                Section::make(__('delivery_company.orders.sections.lifecycle'))
+                    ->schema([
+                        TextEntry::make('accepted_at')->label(__('delivery_company.orders.fields.accepted_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
+                        TextEntry::make('started_at')->label(__('delivery_company.orders.fields.started_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
+                        TextEntry::make('picked_up_at')->label(__('delivery_company.orders.fields.picked_up_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
+                        TextEntry::make('delivered_at')->label(__('delivery_company.orders.fields.delivered_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
+                        TextEntry::make('completed_at')->label(__('delivery_company.orders.fields.completed_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
+                        TextEntry::make('cancelled_at')->label(__('delivery_company.orders.fields.cancelled_at'))->dateTime('Y-m-d H:i')->placeholder('—'),
+                    ])
+                    ->columns(3)->collapsible()->collapsed(),
+                Section::make(__('delivery_company.workspace.diagnostics'))
+                    ->schema([
+                        TextEntry::make('source_id')->label(__('delivery_company.orders.fields.source_id'))->placeholder('—'),
+                        TextEntry::make('distance_km')->label(__('delivery_company.orders.fields.distance_km'))->suffix(' '.__('delivery_company.units.kilometers')),
+                        TextEntry::make('pickup_latitude')->label(__('delivery_company.orders.fields.pickup_latitude')),
+                        TextEntry::make('pickup_longitude')->label(__('delivery_company.orders.fields.pickup_longitude')),
+                        TextEntry::make('dropoff_latitude')->label(__('delivery_company.orders.fields.dropoff_latitude')),
+                        TextEntry::make('dropoff_longitude')->label(__('delivery_company.orders.fields.dropoff_longitude')),
+                        TextEntry::make('dispatch_wave')->label(__('delivery_company.orders.fields.dispatch_wave')),
+                        TextEntry::make('search_radius_km')->label(__('delivery_company.orders.fields.search_radius_km'))->suffix(' '.__('delivery_company.units.kilometers'))->placeholder('—'),
+                        TextEntry::make('dispatch_phase')
+                            ->label(__('delivery_company.orders.fields.dispatch_phase'))
+                            ->formatStateUsing(fn (?string $state): string => AdminDeliveryLabels::dispatchPhase($state))
+                            ->placeholder('—'),
+                    ])
+                    ->columns(3)->collapsible()->collapsed(),
                 Section::make(__('delivery_company.orders.sections.attempts'))
                     ->schema([
                         RepeatableEntry::make('assignmentAttempts')

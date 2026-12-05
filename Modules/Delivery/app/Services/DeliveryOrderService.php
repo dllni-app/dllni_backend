@@ -144,6 +144,14 @@ final class DeliveryOrderService
             || data_get($order->source, 'store_handover_confirmed_at') !== null;
     }
 
+    /** Read-side eligibility; cancel() still checks locked custody and state. */
+    public function canCancel(DeliveryOrder $order): bool
+    {
+        return DeliveryOrderStatus::tryFrom((string) $order->status) !== null
+            && ! in_array($order->status, ['picked_up', 'returning_to_merchant', 'returned_to_merchant', 'delivered', 'completed', 'cancelled'], true)
+            && ! $this->hasCustodyEvidence($order);
+    }
+
     public function canRecoverAssignment(DeliveryOrder $order): bool
     {
         return $order->driver_id !== null && $order->accepted_at !== null && $order->picked_up_at === null
