@@ -8,7 +8,7 @@ export default defineConfig({
     build: {
         outDir: '../../public/build-resturants',
         emptyOutDir: true,
-        manifest: true,
+        manifest: 'manifest.json',
     },
     plugins: [
         laravel({
