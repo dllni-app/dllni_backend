@@ -1,6 +1,8 @@
 /.phpunit.cache
 /node_modules
+/Modules/Resturants/node_modules
 /public/build
+/public/build-resturants
 /public/hot
 /public/storage
 /storage/*.key
