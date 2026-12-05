@@ -305,6 +305,21 @@ final class CommercePaymentIntegrationTest extends TestCase
         $this->assertDatabaseCount('customer_payment_checkouts', 0);
     }
 
+    public function test_unknown_coupon_is_rejected_before_a_commerce_quote_or_bill(): void
+    {
+        foreach (['restaurant', 'supermarket'] as $section) {
+            [$cart] = $section === 'restaurant' ? $this->restaurantCart() : $this->supermarketCart();
+            $this->postJson('/api/v1/user/commerce/checkout/quotes', [
+                'section' => $section, 'cartId' => $cart->id,
+                'fulfillmentType' => 'pickup', 'receiveMode' => 'immediate',
+                'couponCode' => 'QA-NOT-A-COUPON',
+            ])->assertUnprocessable()->assertJsonValidationErrors('couponCode');
+            $this->assertDatabaseCount('commerce_checkout_quotes', 0);
+            $this->assertDatabaseCount('customer_payment_checkouts', 0);
+        }
+        Http::assertNothingSent();
+    }
+
     public function test_coupon_is_held_until_expiry_or_single_paid_redemption(): void
     {
         $coupon = $this->coupon('PAYHOLD', 1000);

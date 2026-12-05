@@ -111,6 +111,15 @@ final class CommerceCheckoutQuoteService
 
     private function issueLocked(int $userId, string $section, int $cartId, array $selection, array $amounts, ?string $expectedPricingFingerprint): array
     {
+        // A supplied coupon that yields no discount cannot be reserved at payment.
+        // Reject it during review rather than silently issuing an unusable quote.
+        if (mb_trim((string) ($selection['couponCode'] ?? '')) !== ''
+            && (int) round((float) ($amounts['discount'] ?? 0) * 100) <= 0) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'couponCode' => ['رمز القسيمة غير صالح أو لا يحقق شروط هذا الطلب.'],
+            ]);
+        }
+
         $id = (string) Str::uuid();
         $expiresAt = now()->addMinutes(5);
         [$fingerprint, $pricing, $cart] = $this->fingerprintContext($userId, $section, $cartId);
