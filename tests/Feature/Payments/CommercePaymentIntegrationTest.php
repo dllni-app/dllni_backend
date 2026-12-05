@@ -236,7 +236,7 @@ final class CommercePaymentIntegrationTest extends TestCase
         [$cart, $product] = $this->supermarketCart();
         $payment = $this->start('supermarket', $this->quote('supermarket', $cart->id));
         $product->update(['price' => 10000]);
-        $this->event($payment);
+        $this->event($payment, inline: false);
         try {
             app(PaidCheckoutFinalizer::class)->finalize($payment['checkoutId']);
             self::fail('Changed paid quote must not create an order.');
@@ -338,7 +338,7 @@ final class CommercePaymentIntegrationTest extends TestCase
         [$cart] = $this->restaurantCart();
         $payment = $this->start('restaurant', $this->quote('restaurant', $cart->id, ['couponCode' => $coupon->code]));
         self::assertSame('0.00', $payment['amount']);
-        self::assertSame('no_charge_pending_finalization', $payment['state']);
+        self::assertSame('completed', $payment['state']);
         $receipt = app(PaidCheckoutFinalizer::class)->finalize($payment['checkoutId']);
         self::assertNotNull($receipt);
         self::assertSame('0.00', Order::findOrFail($receipt['orderId'])->total_amount);
@@ -445,7 +445,8 @@ final class CommercePaymentIntegrationTest extends TestCase
         $path = '/api/v1/user/restaurants/group-orders/'.$group;
         $this->postJson($path.'/items', ['productId' => $product->id, 'quantity' => 1])->assertCreated();
         $this->travel(16)->minutes();
-        app(\Modules\User\Services\RestaurantGroupOrderService::class)->processExpiredActiveOrders();
+        $this->artisan('restaurants:process-group-orders')->assertSuccessful();
+        \Illuminate\Support\Facades\Queue::assertNotPushed(\Modules\User\Jobs\ProcessExpiredRestaurantGroupOrdersJob::class);
         $this->assertDatabaseHas('restaurant_group_orders', ['id' => $group, 'status' => 'placing']);
         $this->assertDatabaseCount('orders', 0);
         $review = $this->postJson($path.'/checkout/quotes', [
@@ -603,7 +604,7 @@ final class CommercePaymentIntegrationTest extends TestCase
     {
         [$cart, $product] = $this->supermarketCart();
         $payment = $this->start('supermarket', $this->quote('supermarket', $cart->id));
-        $this->event($payment);
+        $this->event($payment, inline: false);
         $product->update(['price' => 9100]);
         for ($i = 0; $i < 8; $i++) {
             (new \App\Jobs\FinalizePaidCheckoutJob($payment['checkoutId']))->handle(app(PaidCheckoutFinalizer::class));
@@ -1051,15 +1052,18 @@ final class CommercePaymentIntegrationTest extends TestCase
         ])->assertStatus(202)->json('data');
     }
 
-    private function event(array $checkout, int $status = 4, ?int $tranId = 991234): void
+    private function event(array $checkout, int $status = 4, ?int $tranId = 991234, bool $inline = true): void
     {
         $attempt = DB::table('customer_payment_attempts')->where('checkout_id', $checkout['checkoutId'])->first();
         $token = app(ShamCashJweService::class)->encrypt([
             'billNo' => $attempt->bill_no, 'statusId' => $status, 'tranId' => $tranId,
         ], self::KEY, now()->timestamp);
-        $this->postJson('/api/webhooks/shamcash', ['encData' => $token])->assertOk();
-        foreach (DB::table('customer_payment_events')->where('state', 'pending')->pluck('id') as $id) {
-            app(CustomerPaymentService::class)->processEvent((int) $id);
+        if ($inline) {
+            $this->postJson('/api/webhooks/shamcash', ['encData' => $token])->assertOk();
+        } else {
+            $event = \App\Services\Payments\ShamCashProviderEvent::decode(app(ShamCashJweService::class), $token, self::KEY, now()->timestamp);
+            $id = app(CustomerPaymentService::class)->acceptEvent($event, \App\Services\Payments\ShamCashAccount::sandbox());
+            app(CustomerPaymentService::class)->processEvent($id);
         }
     }
 

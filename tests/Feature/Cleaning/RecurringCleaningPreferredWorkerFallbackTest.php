@@ -64,9 +64,10 @@ function makePreferredWorkerFallbackScenario(): array
         'trust_score' => 90,
     ]);
 
-    // Create in a non-pending state so the observer does not enqueue the real
-    // delayed fallback while arranging this focused service-level scenario.
-    $booking = CleaningBooking::factory()->create([
+    // Seed a historical booking fixture, not a new customer checkout. The
+    // production payment-admission observer must remain enabled; this test
+    // exercises fallback on an already persisted legacy booking only.
+    $booking = CleaningBooking::withoutEvents(fn (): CleaningBooking => CleaningBooking::factory()->create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::WorkerAssigned->value,
         'preferred_worker_id' => null,
@@ -74,7 +75,7 @@ function makePreferredWorkerFallbackScenario(): array
         'number_of_workers' => 1,
         'scheduled_date' => now()->addDays(2)->toDateString(),
         'scheduled_time' => '10:00',
-    ]);
+    ]));
 
     $booking->forceFill([
         'status' => CleaningBookingStatus::Pending->value,

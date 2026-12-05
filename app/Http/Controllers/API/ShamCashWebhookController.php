@@ -31,7 +31,7 @@ final class ShamCashWebhookController
         } catch (InvalidArgumentException|JsonException) {
             return response()->json(['code' => 'INVALID_PAYMENT_NOTIFICATION'], 400);
         }
-        $payments->acceptEvent($event, $account);
+        $payments->receiveEvent($event, $account);
 
         return response()->json(['received' => true], 200, ['Cache-Control' => 'no-store']);
     }

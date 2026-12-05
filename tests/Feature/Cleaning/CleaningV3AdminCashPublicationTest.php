@@ -982,15 +982,18 @@ function cleaningPaymentSandboxFixture(): string
     return $key;
 }
 
-function cleaningPaymentVerifiedEvent(array $payment, string $key, int $status, ?int $tranId): void
+function cleaningPaymentVerifiedEvent(array $payment, string $key, int $status, ?int $tranId, bool $inline = true): void
 {
     $attempt = DB::table('customer_payment_attempts')->where('checkout_id', $payment['checkoutId'])->first();
     $token = app(App\Services\Payments\ShamCashJweService::class)->encrypt([
         'billNo' => $attempt->bill_no, 'statusId' => $status, 'tranId' => $tranId,
     ], $key, now()->timestamp);
-    test()->postJson('/api/webhooks/shamcash', ['encData' => $token])->assertOk();
-    foreach (DB::table('customer_payment_events')->where('state', 'pending')->pluck('id') as $id) {
-        app(App\Services\Payments\CustomerPaymentService::class)->processEvent((int) $id);
+    if ($inline) {
+        test()->postJson('/api/webhooks/shamcash', ['encData' => $token])->assertOk();
+    } else {
+        $event = App\Services\Payments\ShamCashProviderEvent::decode(app(App\Services\Payments\ShamCashJweService::class), $token, $key, now()->timestamp);
+        $service = app(App\Services\Payments\CustomerPaymentService::class);
+        $service->processEvent($service->acceptEvent($event, App\Services\Payments\ShamCashAccount::sandbox()));
     }
 }
 
@@ -1093,7 +1096,7 @@ test('Sham Cash cleaning verifies a real recurring quote before creating indepen
     ] as $mutation) {
         expect(fn () => DB::transaction($mutation))->toThrow(Illuminate\Database\QueryException::class);
     }
-    cleaningPaymentVerifiedEvent($payment, $key, $expire ? 3 : 4, $expire ? null : 440044);
+    cleaningPaymentVerifiedEvent($payment, $key, $expire ? 3 : 4, $expire ? null : 440044, inline: ! $unfulfilled);
     if ($expire) {
         expect(DB::table('cleaning_bookings')->count())->toBe(0)
             ->and(DB::table('cleaning_equipment_reservations')->where('payment_quote_id', $quote['quoteId'])->count())->toBe(0)

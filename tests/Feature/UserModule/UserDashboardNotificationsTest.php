@@ -16,6 +16,7 @@ beforeEach(function (): void {
 
 it('notifies dashboard admins when a user registers from the app endpoint', function (): void {
     Queue::fake();
+    \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('accepted', 200)]);
 
     $admin = User::factory()->create();
     $admin->assignRole('admin');

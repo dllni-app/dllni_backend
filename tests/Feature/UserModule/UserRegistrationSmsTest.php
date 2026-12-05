@@ -18,7 +18,8 @@ it('builds registration otp sms in arabic for english locale too', function (): 
     ]);
 });
 
-it('sends registration sms from the queued job', function (): void {
+it('sends registration sms from the legacy queued job', function (): void {
+    config(['services.mtn_sms.base_url' => 'https://sms.example.test/ConcatenatedSender.aspx', 'services.mtn_sms.from' => "\u{0639}\u{0020}\u{0627}\u{0644}\u{0646}\u{062F}\u{0647}\u{0629}"]);
     $user = User::factory()->create([
         'phone' => '+963944000111',
     ]);
@@ -60,4 +61,28 @@ it('sends registration sms from the queued job', function (): void {
             && ($query['Lang'] ?? null) === (string) $smsPayload['lang']
             && ($query['Msg'] ?? null) === strtoupper(bin2hex(mb_convert_encoding($smsPayload['message'], 'UTF-16BE', 'UTF-8')));
     });
+});
+
+it('does not resend delivered or expired legacy OTP messages', function (): void {
+    $user = User::factory()->create();
+    Http::fake(['*' => Http::response('accepted', 200)]);
+    $base = [
+        'provider' => 'mtn',
+        'gsm' => '963944000111',
+        'message' => '123456',
+        'lang' => 1,
+        'attempts_count' => 0,
+    ];
+    $sent = $user->smsMessages()->create([...$base, 'status' => 'sent', 'sent_at' => now()]);
+    $expired = $user->smsMessages()->create([...$base, 'status' => 'pending']);
+    $expired->forceFill(['created_at' => now()->subMinutes(6)])->save();
+    $action = app(SendMtnConcatenatedSmsAction::class);
+
+    (new SendRegistrationSmsJob($sent->id))->handle($action);
+    (new SendRegistrationSmsJob($expired->id))->handle($action);
+
+    Http::assertNothingSent();
+    expect($sent->fresh()->status)->toBe('sent')
+        ->and($expired->fresh()->status)->toBe('failed')
+        ->and($expired->fresh()->provider_response)->toBe('OTP_EXPIRED');
 });

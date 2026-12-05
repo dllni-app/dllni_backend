@@ -6,6 +6,7 @@ namespace Modules\Delivery\Services;
 
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Modules\Delivery\Enums\DeliveryAssignmentAttemptStatus;
 use Modules\Delivery\Enums\DeliveryDriverAvailabilityStatus;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
@@ -17,12 +18,15 @@ use Modules\Delivery\Models\DeliveryDriverLocation;
 use Modules\Delivery\Models\DeliveryOrder;
 use Modules\Delivery\Support\DeliveryWorkEligibility;
 use RuntimeException;
+use Throwable;
 
 final class DriverDispatchService
 {
     private const NO_ELIGIBLE_DRIVERS_NOTE = 'No eligible drivers are currently available.';
 
     private const DRIVER_POOL_EXHAUSTED_NOTE = 'All eligible drivers rejected or timed out.';
+
+    private const EMPTY_WAVE_NOTE = 'No drivers in current radius; expanding search.';
 
     public function __construct(
         private readonly DriverLocationService $locationService,
@@ -32,13 +36,13 @@ final class DriverDispatchService
         private readonly DeliveryUserNotificationService $userNotifications,
     ) {}
 
-    public function dispatchByOrderId(int $orderId): void
+    public function dispatchByOrderId(int $orderId, bool $queueFollowUp = true): void
     {
         $attemptIds = [];
         $redispatchOrderId = null;
         $redispatchDelaySeconds = null;
 
-        DB::transaction(function () use ($orderId, &$attemptIds, &$redispatchOrderId, &$redispatchDelaySeconds): void {
+        DB::transaction(function () use ($orderId, $queueFollowUp, &$attemptIds, &$redispatchOrderId, &$redispatchDelaySeconds): void {
             $order = DeliveryOrder::query()->lockForUpdate()->find($orderId);
             if (! $order instanceof DeliveryOrder || $order->driver_id !== null || ! in_array($order->status, [DeliveryOrderStatus::SearchingForDriver->value, DeliveryOrderStatus::Dispatching->value], true) || ! $this->deliveryOrderService->canDispatchSource($order)) {
                 return;
@@ -53,6 +57,11 @@ final class DriverDispatchService
             if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $order->company_id) === null) {
                 $this->deliveryOrderService->markStopped($order, 'Company is suspended.');
 
+                return;
+            }
+
+            // The scheduled recovery and queued fast path share the same persisted deadline.
+            if (! $this->retryIsDue($order)) {
                 return;
             }
 
@@ -120,7 +129,9 @@ final class DriverDispatchService
                 if ($row['distanceKm'] !== null) {
                     $largestDistanceKm = max((float) ($largestDistanceKm ?? 0), (float) $row['distanceKm']);
                 }
-                ExpireAssignmentAttemptJob::dispatch($attempt->id)->delay($expiresAt)->afterCommit();
+                if ($queueFollowUp) {
+                    ExpireAssignmentAttemptJob::dispatch($attempt->id)->delay($expiresAt)->afterCommit();
+                }
             }
 
             if ($createdAttemptIds === []) {
@@ -149,7 +160,7 @@ final class DriverDispatchService
             $attemptIds = $createdAttemptIds;
         });
 
-        if ($redispatchOrderId !== null) {
+        if ($queueFollowUp && $redispatchOrderId !== null) {
             DispatchDeliveryOrderJob::dispatch($redispatchOrderId)->delay($redispatchDelaySeconds ?? 60)->afterCommit();
         }
         foreach ($attemptIds as $attemptId) {
@@ -160,7 +171,7 @@ final class DriverDispatchService
         }
     }
 
-    public function expireAttempt(int $attemptId): void
+    public function expireAttempt(int $attemptId, bool $queueFollowUp = true): void
     {
         $shouldRedispatch = false;
         $orderId = null;
@@ -204,9 +215,51 @@ final class DriverDispatchService
                 $this->notifications->notifyOfferTimedOut($attempt);
             }
         }
-        if ($shouldRedispatch && $orderId !== null) {
+        if ($queueFollowUp && $shouldRedispatch && $orderId !== null) {
             DispatchDeliveryOrderJob::dispatch($orderId)->afterCommit();
         }
+    }
+
+    /**
+     * Recovery path for lost or delayed jobs. Persisted offer expiry and retry
+     * deadlines govern both paths; no queued follow-up is required by this scan.
+     *
+     * @return array{expiredChecked:int, searchesChecked:int, failed:int}
+     */
+    public function recoverDueDispatches(): array
+    {
+        $result = ['expiredChecked' => 0, 'searchesChecked' => 0, 'failed' => 0];
+
+        DeliveryAssignmentAttempt::query()->where('status', DeliveryAssignmentAttemptStatus::Open->value)
+            ->where('expires_at', '<=', now())
+            ->whereHas('order', fn ($q) => $q->where('status', DeliveryOrderStatus::Offered->value)->whereNull('driver_id'))
+            ->select('id')->chunkById(100, function ($attempts) use (&$result): void {
+                foreach ($attempts as $attempt) {
+                    $result['expiredChecked']++;
+                    try {
+                        $this->expireAttempt((int) $attempt->id, queueFollowUp: false);
+                    } catch (Throwable) {
+                        $result['failed']++;
+                        Log::warning('Delivery offer expiry remains recoverable.', ['attempt_id' => $attempt->id]);
+                    }
+                }
+            });
+
+        DeliveryOrder::query()->whereNull('driver_id')
+            ->whereIn('status', [DeliveryOrderStatus::SearchingForDriver->value, DeliveryOrderStatus::Dispatching->value])
+            ->select('id')->chunkById(100, function ($orders) use (&$result): void {
+                foreach ($orders as $order) {
+                    $result['searchesChecked']++;
+                    try {
+                        $this->dispatchByOrderId((int) $order->id, queueFollowUp: false);
+                    } catch (Throwable) {
+                        $result['failed']++;
+                        Log::warning('Delivery search remains recoverable.', ['order_id' => $order->id]);
+                    }
+                }
+            });
+
+        return $result;
     }
 
     public function acceptAttempt(int $attemptId, DeliveryDriver $driver): DeliveryOrder
@@ -324,10 +377,32 @@ final class DriverDispatchService
 
             return;
         }
-        $this->deliveryOrderService->recordStatusChange($order, DeliveryOrderStatus::tryFrom((string) $order->status), DeliveryOrderStatus::SearchingForDriver, $reason);
+        $this->deliveryOrderService->recordStatusChange($order, DeliveryOrderStatus::tryFrom((string) $order->status), DeliveryOrderStatus::SearchingForDriver, $reason,
+            payload: ['retryNotBefore' => now()->timestamp + $this->noCandidateRetryDelaySeconds()]);
         $order->forceFill(['status' => DeliveryOrderStatus::SearchingForDriver->value])->save();
         $redispatchOrderId = (int) $order->id;
         $redispatchDelaySeconds = $this->noCandidateRetryDelaySeconds();
+    }
+
+    /** Called only with the order row locked. Older events retain their original timing. */
+    private function retryIsDue(DeliveryOrder $order): bool
+    {
+        $last = $order->events()->latest('id')->first(['id', 'note', 'payload', 'created_at']);
+        if ($last === null) {
+            return true;
+        }
+        $notBefore = data_get($last->payload, 'retryNotBefore');
+        if (is_int($notBefore)) {
+            return now()->timestamp >= $notBefore;
+        }
+
+        $delay = match ($last->note) {
+            self::NO_ELIGIBLE_DRIVERS_NOTE => $this->noCandidateRetryDelaySeconds(),
+            self::EMPTY_WAVE_NOTE => $this->offerTimeoutSeconds(),
+            default => 0,
+        };
+
+        return $delay === 0 || $last->created_at === null || now()->timestamp >= $last->created_at->timestamp + $delay;
     }
 
     private function shouldStopAfterNoCandidateRetries(DeliveryOrder $order): bool
@@ -441,10 +516,11 @@ final class DriverDispatchService
             $order,
             DeliveryOrderStatus::tryFrom((string) $order->status),
             DeliveryOrderStatus::SearchingForDriver,
-            'No drivers in current radius; expanding search.',
+            self::EMPTY_WAVE_NOTE,
             payload: [
                 'dispatchWave' => $wavePlan['wave'],
                 'searchRadiusKm' => $wavePlan['radius'],
+                'retryNotBefore' => now()->timestamp + $this->offerTimeoutSeconds(),
             ],
         );
         $order->forceFill(['status' => DeliveryOrderStatus::SearchingForDriver->value])->save();

@@ -5,12 +5,39 @@ declare(strict_types=1);
 namespace App\Services\Payments;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use LogicException;
+use Throwable;
 
 final readonly class PaidCheckoutFinalizer
 {
     public function __construct(private PaymentCheckoutDomains $domains) {}
+
+    /** Synchronous finalization with the existing durable retry policy. */
+    public function finalizeWithRetry(string $checkoutId): void
+    {
+        try {
+            $this->finalize($checkoutId);
+        } catch (Throwable) {
+            DB::transaction(function () use ($checkoutId): void {
+                $row = DB::table('customer_payment_checkouts')->where('id', $checkoutId)->lockForUpdate()->first();
+                if ($row === null || ! in_array($row->state, ['paid_pending_finalization', 'no_charge_pending_finalization'], true)
+                    || ($row->finalization_retry_at !== null && now()->lt($row->finalization_retry_at))) {
+                    return;
+                }
+                $count = (int) $row->finalization_attempts + 1;
+                DB::table('customer_payment_checkouts')->where('id', $checkoutId)->update([
+                    'finalization_attempts' => $count,
+                    'finalization_retry_at' => now()->addMinutes(min(60, 2 ** min($count, 6))),
+                    'state' => $count >= 8 ? 'requires_reconciliation' : $row->state,
+                    'exception_code' => $count >= 8 ? 'FINALIZATION_RETRY_EXHAUSTED' : null,
+                    'updated_at' => now(),
+                ]);
+            }, 3);
+            Log::warning('Customer payment finalization requires recovery.', ['checkout_id' => $checkoutId]);
+        }
+    }
 
     /** Atomic existing domain receipt + allocations. No provider HTTP. */
     public function finalize(string $checkoutId): ?array

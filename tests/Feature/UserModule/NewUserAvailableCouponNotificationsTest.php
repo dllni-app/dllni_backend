@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Queue;
 
 it('queues available coupon notifications after a new account is verified', function (): void {
     Queue::fake();
+    \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('accepted', 200)]);
 
     $phone = '+963944009901';
 

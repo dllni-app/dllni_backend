@@ -316,6 +316,7 @@ it('stops dispatch after the no-candidate retry budget is exhausted', function (
 
     expect($order->fresh()->status)->toBe(DeliveryOrderStatus::SearchingForDriver->value);
 
+    $this->travel(config('delivery.dispatch.no_candidate_retry_seconds') + 1)->seconds();
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
 
     expect($order->fresh()->status)->toBe(DeliveryOrderStatus::Stopped->value);

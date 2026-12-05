@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Payments;
 
-use App\Jobs\FinalizePaidCheckoutJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
-/** Durable database scan recovers any lost queue dispatch. */
+/** Durable database scan recovers interrupted payment processing without a queue worker. */
 final readonly class CustomerPaymentRecovery
 {
     public function __construct(private CustomerPaymentService $payments) {}
@@ -76,9 +75,9 @@ final readonly class CustomerPaymentRecovery
             ->orderBy('updated_at')->limit(100)->pluck('id');
         foreach ($checkouts as $id) {
             try {
-                FinalizePaidCheckoutJob::dispatch($id)->afterCommit();
+                app(PaidCheckoutFinalizer::class)->finalizeWithRetry($id);
             } catch (Throwable) {
-                Log::warning('Customer payment finalizer dispatch will be recovered.', ['checkout_id' => $id]);
+                Log::warning('Customer payment finalization will be recovered.', ['checkout_id' => $id]);
             }
         }
         $unfulfilled = DB::table('customer_payment_checkouts')

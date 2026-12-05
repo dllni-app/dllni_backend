@@ -12,7 +12,7 @@ use Modules\Cleaning\Services\CleaningNeighborhoodResolver;
 use Modules\Delivery\Jobs\RecoverDriverTrustScoreJob;
 use Modules\Supermarket\Jobs\DispatchDueSmartListSchedulesJob;
 use Modules\Supermarket\Services\OpenFoodFactsMasterProductImportService;
-use Modules\User\Jobs\ProcessExpiredRestaurantGroupOrdersJob;
+use Modules\User\Services\RestaurantGroupOrderService;
 use Modules\User\Models\UserAddress;
 
 // Sample purging and matching reconciliation are scheduled centrally by
@@ -231,7 +231,23 @@ Artisan::command('delivery:generate-system-alerts', function (DeliverySystemAler
 })->purpose('Generate proactive system alerts for delivery operations');
 
 Schedule::command('delivery:generate-system-alerts')->everyFiveMinutes()->withoutOverlapping();
-Schedule::job(new \Modules\Delivery\Jobs\MarkStaleDriversOfflineJob())->everyMinute()->withoutOverlapping();
+Artisan::command('delivery:mark-stale-drivers-offline', function (): int {
+    // Operational state, not a notification: execute in this scheduled invocation.
+    app(\Modules\Delivery\Jobs\MarkStaleDriversOfflineJob::class)->handle();
+
+    return 0;
+})->purpose('Mark stale available delivery drivers offline');
+
+Schedule::command('delivery:mark-stale-drivers-offline')->everyMinute()->withoutOverlapping();
+
+Artisan::command('delivery:recover-dispatch', function (\Modules\Delivery\Services\DriverDispatchService $service): int {
+    $result = $service->recoverDueDispatches();
+    $this->info('Delivery dispatch recovery: '.json_encode($result));
+
+    return $result['failed'] > 0 ? 1 : 0;
+})->purpose('Recover due driver searches and expired offers from persisted state');
+
+Schedule::command('delivery:recover-dispatch')->everyMinute()->withoutOverlapping();
 
 Artisan::command('supermarket:process-smart-list-schedules', function (): int {
     DispatchDueSmartListSchedulesJob::dispatch();
@@ -243,15 +259,14 @@ Artisan::command('supermarket:process-smart-list-schedules', function (): int {
 
 Schedule::command('supermarket:process-smart-list-schedules')->everyFiveMinutes();
 
-Artisan::command('restaurants:process-group-orders', function (): int {
-    ProcessExpiredRestaurantGroupOrdersJob::dispatch();
-
-    $this->info('Expired restaurant group orders processing job dispatched.');
+Artisan::command('restaurants:process-group-orders', function (RestaurantGroupOrderService $service): int {
+    $count = $service->processExpiredActiveOrders();
+    $this->info("Expired restaurant group orders processed: {$count}");
 
     return 0;
-})->purpose('Dispatch processing for expired restaurant group orders');
+})->purpose('Process expired restaurant group orders');
 
-Schedule::command('restaurants:process-group-orders')->everyMinute();
+Schedule::command('restaurants:process-group-orders')->everyMinute()->withoutOverlapping();
 
 Artisan::command('delivery:recover-driver-trust', function (): int {
     RecoverDriverTrustScoreJob::dispatch();

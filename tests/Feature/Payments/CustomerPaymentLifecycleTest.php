@@ -107,15 +107,15 @@ final class CustomerPaymentLifecycleTest extends TestCase
 
     public function test_callback_is_durable_deduplicated_and_finalization_replays_receipt(): void
     {
+        \Illuminate\Support\Facades\Queue::fake();
         $this->fakeBill();
         $a = $this->start();
         $this->webhook($a);
         $this->webhook($a);
+        \Illuminate\Support\Facades\Queue::assertNotPushed(FinalizePaidCheckoutJob::class);
         $this->assertDatabaseCount('customer_payment_events', 1);
-        $this->assertDatabaseCount('commerce_checkout_receipts', 0);
-        self::assertSame('awaiting_payment', $this->service()->status($this->customer->id, $a['checkoutId'])['state']);
-        $this->processEvents();
-        self::assertSame('paid_pending_finalization', $this->service()->status($this->customer->id, $a['checkoutId'])['state']);
+        $this->assertDatabaseCount('commerce_checkout_receipts', 1);
+        self::assertSame('completed', $this->service()->status($this->customer->id, $a['checkoutId'])['state']);
         $receipt = app(PaidCheckoutFinalizer::class)->finalize($a['checkoutId']);
         self::assertNotNull($receipt);
         self::assertSame($receipt, app(PaidCheckoutFinalizer::class)->finalize($a['checkoutId']));
@@ -123,6 +123,23 @@ final class CustomerPaymentLifecycleTest extends TestCase
         $this->assertDatabaseCount('customer_payment_allocations', 1);
         self::assertSame('9007199254740993', $this->attempt($a)->provider_tran_id);
         self::assertSame('completed', $this->service()->status($this->customer->id, $a['checkoutId'])['state']);
+    }
+
+    public function test_owner_status_recovers_persisted_callback_without_scheduler_or_queue(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        $this->fakeBill();
+        $a = $this->start();
+        $this->webhook($a, inline: false);
+        Sanctum::actingAs(User::factory()->create());
+        $this->getJson('/api/v1/user/payments/'.$a['checkoutId'])->assertNotFound();
+        $this->assertDatabaseCount('commerce_checkout_receipts', 0);
+        Sanctum::actingAs($this->customer);
+        $this->getJson('/api/v1/user/payments/'.$a['checkoutId'])->assertOk()
+            ->assertJsonPath('data.state', 'completed');
+        $this->assertDatabaseCount('commerce_checkout_receipts', 1);
+        \Illuminate\Support\Facades\Queue::assertNotPushed(FinalizePaidCheckoutJob::class);
+        Http::assertSentCount(1);
     }
 
     public function test_paid_event_arriving_before_create_response_waits_for_mapping(): void
@@ -142,8 +159,8 @@ final class CustomerPaymentLifecycleTest extends TestCase
             ]]);
         }]);
         $a = $this->start();
-        $this->processEvents();
-        self::assertSame('paid_pending_finalization', $this->service()->status($this->customer->id, $a['checkoutId'])['state']);
+        self::assertSame('completed', $a['state']);
+        $this->assertDatabaseCount('commerce_checkout_receipts', 1);
     }
 
     public function test_mismatched_create_amount_quarantines_pending_event_until_authoritative_recovery(): void
@@ -300,8 +317,8 @@ final class CustomerPaymentLifecycleTest extends TestCase
     {
         $this->fakeBill();
         $a = $this->start();
-        $this->webhook($a);
-        $this->webhook($a, 3, null);
+        $this->webhook($a, inline: false);
+        $this->webhook($a, 3, null, inline: false);
         $this->processEvents();
         self::assertSame('paid', $this->attempt($a)->state);
         self::assertSame('requires_reconciliation', $this->service()->status($this->customer->id, $a['checkoutId'])['state']);
@@ -313,8 +330,8 @@ final class CustomerPaymentLifecycleTest extends TestCase
     {
         $this->fakeBill();
         $a = $this->start();
-        $this->webhook($a, 3, null);
-        $this->webhook($a);
+        $this->webhook($a, 3, null, inline: false);
+        $this->webhook($a, inline: false);
         $this->processEvents();
 
         self::assertSame('9007199254740993', $this->attempt($a)->provider_tran_id);
@@ -327,10 +344,8 @@ final class CustomerPaymentLifecycleTest extends TestCase
     {
         $this->fakeBill();
         $a = $this->start();
-        $this->webhook($a);
-        $this->processEvents();
         $this->domain->badAllocation = true;
-        (new FinalizePaidCheckoutJob($a['checkoutId']))->handle(app(PaidCheckoutFinalizer::class));
+        $this->webhook($a);
         $this->assertDatabaseCount('commerce_checkout_receipts', 0);
         $this->assertDatabaseCount('customer_payment_allocations', 0);
         $this->assertDatabaseHas('customer_payment_checkouts', ['id' => $a['checkoutId'], 'state' => 'paid_pending_finalization', 'finalization_attempts' => 1]);
@@ -346,7 +361,7 @@ final class CustomerPaymentLifecycleTest extends TestCase
         Http::fake();
         $this->domain->amount = '0.00';
         $a = $this->start();
-        self::assertSame('no_charge_pending_finalization', $a['state']);
+        self::assertSame('completed', $a['state']);
         self::assertNull($a['attemptId']);
         self::assertNotNull(app(PaidCheckoutFinalizer::class)->finalize($a['checkoutId']));
         $this->assertDatabaseCount('customer_payment_attempts', 0);
@@ -583,7 +598,7 @@ final class CustomerPaymentLifecycleTest extends TestCase
         $this->domain->amount = '0.00';
         $a = $this->start();
         $this->getJson('/api/v1/user/payments/'.$a['checkoutId'])->assertOk()->assertJsonPath('data.checkoutId', $a['checkoutId']);
-        $this->getJson('/api/v1/user/payments/pending')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/user/payments/pending')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/v1/user/payments/quotes/restaurant/'.$this->quote)
             ->assertOk()->assertJsonPath('data.payment.checkoutId', $a['checkoutId']);
         config(['shamcash.commerce_required' => true, 'shamcash.checkout_enabled' => false]);
@@ -725,13 +740,19 @@ final class CustomerPaymentLifecycleTest extends TestCase
         return DB::table('customer_payment_attempts')->where('checkout_id', $checkout['checkoutId'])->first();
     }
 
-    private function webhook(array $checkout, int $status = 4, ?int $tran = 9007199254740993): void
+    private function webhook(array $checkout, int $status = 4, ?int $tran = 9007199254740993, bool $inline = true): void
     {
         $token = app(ShamCashJweService::class)->encrypt([
             'billNo' => $this->attempt($checkout)->bill_no,
             'statusId' => $status, 'tranId' => $tran,
         ], self::KEY, now()->timestamp);
-        $this->postJson('/api/webhooks/shamcash', ['encData' => $token])->assertOk();
+        if ($inline) {
+            $this->postJson('/api/webhooks/shamcash', ['encData' => $token])->assertOk();
+        } else {
+            // Stage a durable inbox event to exercise recovery and conflicting evidence.
+            $event = \App\Services\Payments\ShamCashProviderEvent::decode(app(ShamCashJweService::class), $token, self::KEY, now()->timestamp);
+            $this->service()->acceptEvent($event, \App\Services\Payments\ShamCashAccount::sandbox());
+        }
     }
 
     private function processEvents(): void

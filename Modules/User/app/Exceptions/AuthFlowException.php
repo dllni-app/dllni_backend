@@ -71,6 +71,15 @@ final class AuthFlowException extends Exception
         );
     }
 
+    public static function otpDeliveryUnavailable(): self
+    {
+        return new self(
+            errorCode: 'OTP_DELIVERY_UNAVAILABLE',
+            message: "\u{62A}\u{639}\u{630}\u{631}\u{20}\u{625}\u{631}\u{633}\u{627}\u{644}\u{20}\u{631}\u{645}\u{632}\u{20}\u{627}\u{644}\u{62A}\u{62D}\u{642}\u{642}\u{20}\u{627}\u{644}\u{622}\u{646}\u{2E}\u{20}\u{64A}\u{631}\u{62C}\u{649}\u{20}\u{627}\u{644}\u{645}\u{62D}\u{627}\u{648}\u{644}\u{629}\u{20}\u{645}\u{62C}\u{62F}\u{62F}\u{627}\u{64B}\u{2E}",
+            status: Response::HTTP_SERVICE_UNAVAILABLE,
+        );
+    }
+
     public static function otpInvalid(): self
     {
         $message = "\u{0631}\u{0645}\u{0632}\u{0020}\u{0627}\u{0644}\u{062A}\u{062D}\u{0642}\u{0642}\u{0020}\u{063A}\u{064A}\u{0631}\u{0020}\u{0635}\u{062D}\u{064A}\u{062D}\u{002E}\u{0020}\u{064A}\u{0631}\u{062C}\u{0649}\u{0020}\u{0627}\u{0644}\u{0645}\u{062D}\u{0627}\u{0648}\u{0644}\u{0629}\u{0020}\u{0645}\u{0631}\u{0629}\u{0020}\u{0623}\u{062E}\u{0631}\u{0649}\u{002E}";

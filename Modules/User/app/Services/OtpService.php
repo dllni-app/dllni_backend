@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\User\Services;
 
-use App\Jobs\Sms\SendRegistrationSmsJob;
+use App\Actions\Sms\SendMtnConcatenatedSmsAction;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -14,17 +14,19 @@ use Modules\User\Enums\OtpPurpose;
 use Modules\User\Exceptions\AuthFlowException;
 use Modules\User\Models\UserOtp;
 use Modules\User\Services\Sms\SmsMessageBuilder;
+use RuntimeException;
 
 final class OtpService
 {
     public function __construct(
         private readonly SmsMessageBuilder $smsMessageBuilder,
+        private readonly SendMtnConcatenatedSmsAction $smsDelivery,
     ) {}
 
     public function send(string $phone, OtpPurpose $purpose): CarbonImmutable
     {
         $issued = $this->issue($phone, $purpose);
-        $this->queueSms($phone, $issued->code);
+        $this->sendSms($phone, $issued->code);
 
         return $issued->expiresAt;
     }
@@ -88,7 +90,7 @@ final class OtpService
         $otp->update(['consumed_at' => CarbonImmutable::now()]);
     }
 
-    private function queueSms(string $phone, string $code): void
+    private function sendSms(string $phone, string $code): void
     {
         $user = User::query()->where('phone', $phone)->first();
 
@@ -110,7 +112,13 @@ final class OtpService
             'attempts_count' => 0,
         ]);
 
-        SendRegistrationSmsJob::dispatch($smsMessage->id);
+        try {
+            if (! $this->smsDelivery->sendStoredOtp($smsMessage->id)) {
+                throw AuthFlowException::otpDeliveryUnavailable();
+            }
+        } catch (RuntimeException) {
+            throw AuthFlowException::otpDeliveryUnavailable();
+        }
     }
 
     private function normalizeGsm(string $phone): string

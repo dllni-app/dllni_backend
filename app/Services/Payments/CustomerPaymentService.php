@@ -6,6 +6,7 @@ namespace App\Services\Payments;
 
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
@@ -126,7 +127,24 @@ final readonly class CustomerPaymentService
             }
         }
 
+        // No-charge checkouts and duplicate initiation responses also converge
+        // without waiting for a worker.
+        $this->resumeCheckout($checkoutId);
+
         return $this->status($userId, $checkoutId);
+    }
+
+    /** Owner-only recovery from persisted evidence; no provider polling. */
+    public function refreshedStatus(int $userId, string $checkoutId): array
+    {
+        $status = $this->status($userId, $checkoutId);
+        if (in_array($status['state'], ['awaiting_payment', 'payment_unknown', 'paid_pending_finalization', 'no_charge_pending_finalization'], true)) {
+            $this->resumeCheckout($checkoutId);
+
+            return $this->status($userId, $checkoutId);
+        }
+
+        return $status;
     }
 
     /** Own DB only; never poll provider from a customer's status request. */
@@ -233,11 +251,48 @@ final readonly class CustomerPaymentService
         return $checkoutId === null ? null : $this->status($userId, $checkoutId);
     }
 
-    public function acceptEvent(ShamCashProviderEvent $event, string $account): void
+    /** Persist first, then resolve the authenticated bill inline. No queue or provider HTTP. */
+    public function receiveEvent(ShamCashProviderEvent $event, string $account): void
+    {
+        $id = $this->acceptEvent($event, $account);
+        $checkoutId = DB::table('customer_payment_attempts')->where('bill_no', $event->billNo)
+            ->where('provider_account', $account)->value('checkout_id');
+        if ($checkoutId === null) {
+            $this->processEvent($id);
+
+            return;
+        }
+        $this->resumeCheckout($checkoutId);
+    }
+
+    /** Process persisted evidence for this bill before attempting domain finalization. */
+    private function resumeCheckout(string $checkoutId): void
+    {
+        $attempt = DB::table('customer_payment_attempts')->where('checkout_id', $checkoutId)->first();
+        if ($attempt !== null && $attempt->mapping_verified) {
+            $events = DB::table('customer_payment_events')->where('provider_account', $attempt->provider_account)
+                ->where('bill_no', $attempt->bill_no)->where('state', 'pending')->orderBy('id')->pluck('id');
+            foreach ($events as $id) {
+                try {
+                    $this->processEvent((int) $id);
+                } catch (Throwable) {
+                    // Preserve the inbox entry for retry; a pending event blocks finalization.
+                    Log::warning('Customer payment inbox event retained for recovery.', ['event_id' => $id]);
+
+                    return;
+                }
+            }
+        }
+        if (DB::table('customer_payment_checkouts')->where('id', $checkoutId)
+            ->whereIn('state', ['paid_pending_finalization', 'no_charge_pending_finalization'])->exists()) {
+            app(PaidCheckoutFinalizer::class)->finalizeWithRetry($checkoutId);
+        }
+    }
+
+    public function acceptEvent(ShamCashProviderEvent $event, string $account): int
     {
         $identity = hash('sha256', $account.':'.$event->billNo.':'.$event->status->value.':'.($event->transactionId ?? 'expired'));
-        // Inbox is the durable work queue. ACK only after persistence, no
-        // remote call or finalization on the callback request.
+        // Persist the authenticated inbox event before processing; duplicate notifications reuse it.
         DB::table('customer_payment_events')->insertOrIgnore([
             'event_key' => $identity,
             'provider_account' => $account,
@@ -248,9 +303,12 @@ final readonly class CustomerPaymentService
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-        if (! DB::table('customer_payment_events')->where('event_key', $identity)->exists()) {
+        $id = DB::table('customer_payment_events')->where('event_key', $identity)->value('id');
+        if ($id === null) {
             throw new RuntimeException('PAYMENT_EVENT_NOT_PERSISTED');
         }
+
+        return (int) $id;
     }
 
     public function processEvent(int $eventId): void
@@ -374,6 +432,8 @@ final readonly class CustomerPaymentService
             ]);
             $this->checkoutState($checkout->id, 'awaiting_payment');
         }, 3);
+        // A paid callback may have arrived before createBill returned its verified mapping.
+        $this->resumeCheckout($checkoutId);
     }
 
     private function executeFallback(object $checkout, object $attempt): void

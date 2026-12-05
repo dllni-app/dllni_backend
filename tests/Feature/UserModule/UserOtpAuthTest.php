@@ -8,11 +8,14 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Modules\User\Enums\OtpPurpose;
 use Modules\User\Models\UserOtp;
 
+
 it('registers and verifies account via otp', function (): void {
+    Http::fake(['*' => Http::response('accepted', 200)]);
     // Arrange
     $phone = '+963944000111';
     $spacedPhone = '+963 944 000 111';
@@ -39,13 +42,13 @@ it('registers and verifies account via otp', function (): void {
         'id' => $smsMessage->id,
         'provider' => 'mtn',
         'gsm' => '963944000111',
-        'status' => 'pending',
+        'status' => 'sent',
         'lang' => 0,
     ]);
 
-    Queue::assertPushed(SendRegistrationSmsJob::class, function (SendRegistrationSmsJob $job) use ($smsMessage): bool {
-        return $job->smsMessageId === $smsMessage->id;
-    });
+    Queue::assertNotPushed(SendRegistrationSmsJob::class);
+    expect($smsMessage->fresh()->status)->toBe('sent');
+    Http::assertSentCount(1);
 
     // Arrange (get otp from cache in testing)
     $otp = Cache::get(sprintf('user_otp_plain:%s:%s', 'register', $phone));
@@ -64,6 +67,29 @@ it('registers and verifies account via otp', function (): void {
     ]);
 
     expect(User::query()->where('phone', $phone)->value('phone_verified_at'))->not->toBeNull();
+});
+
+it('does not claim OTP delivery success when the provider fails and allows resend', function (): void {
+    Queue::fake();
+    $unavailable = true;
+    Http::fake(['*' => function () use (&$unavailable) {
+        return Http::response($unavailable ? 'unavailable' : 'accepted', $unavailable ? 503 : 200);
+    }]);
+    $phone = '+963944000119';
+    $payload = ['name' => 'Retry User', 'phone' => $phone, 'password' => 'password123'];
+
+    $this->postJson('/api/v1/user/register', $payload)
+        ->assertStatus(503)->assertJsonPath('code', 'OTP_DELIVERY_UNAVAILABLE');
+    $user = User::query()->where('phone', $phone)->sole();
+    expect($user->phone_verified_at)->toBeNull();
+    $this->assertDatabaseHas('sms_messages', ['smsable_id' => $user->id, 'status' => 'failed']);
+    Queue::assertNotPushed(SendRegistrationSmsJob::class);
+
+    $unavailable = false;
+    $this->postJson('/api/v1/user/register', $payload)
+        ->assertConflict()->assertJsonPath('data.otp_sent', true);
+    $this->assertDatabaseHas('sms_messages', ['smsable_id' => $user->id, 'status' => 'sent']);
+    expect(User::query()->where('phone', $phone)->count())->toBe(1);
 });
 
 it('returns login next action when registering an already verified phone', function (): void {
@@ -89,6 +115,7 @@ it('returns login next action when registering an already verified phone', funct
 });
 
 it('resends verification flow when registering an existing unverified phone', function (): void {
+    Http::fake(['*' => Http::response('accepted', 200)]);
     $phone = '+963944000113';
     Queue::fake();
 
@@ -121,16 +148,17 @@ it('resends verification flow when registering an existing unverified phone', fu
         'id' => $smsMessage->id,
         'provider' => 'mtn',
         'gsm' => '963944000113',
-        'status' => 'pending',
+        'status' => 'sent',
         'lang' => 0,
     ]);
 
-    Queue::assertPushed(SendRegistrationSmsJob::class, function (SendRegistrationSmsJob $job) use ($smsMessage): bool {
-        return $job->smsMessageId === $smsMessage->id;
-    });
+    Queue::assertNotPushed(SendRegistrationSmsJob::class);
+    expect($smsMessage->fresh()->status)->toBe('sent');
+    Http::assertSentCount(1);
 });
 
 it('resets password using otp flow', function (): void {
+    Http::fake(['*' => Http::response('accepted', 200)]);
     // Arrange
     $phone = '+963944000333';
     Queue::fake();
@@ -159,9 +187,9 @@ it('resets password using otp flow', function (): void {
         ->where('smsable_id', $user->id)
         ->firstOrFail();
 
-    Queue::assertPushed(SendRegistrationSmsJob::class, function (SendRegistrationSmsJob $job) use ($smsMessage): bool {
-        return $job->smsMessageId === $smsMessage->id;
-    });
+    Queue::assertNotPushed(SendRegistrationSmsJob::class);
+    expect($smsMessage->fresh()->status)->toBe('sent');
+    Http::assertSentCount(1);
 
     // Arrange (get otp)
     $otp = Cache::get(sprintf('user_otp_plain:%s:%s', 'reset_password', $phone));
@@ -197,6 +225,7 @@ it('rejects login with invalid credentials using Arabic API code', function (): 
 });
 
 it('rejects login when the phone is not verified', function (): void {
+    Http::fake(['*' => Http::response('accepted', 200)]);
     $phone = '+963944000441';
     Queue::fake();
 
@@ -223,9 +252,9 @@ it('rejects login when the phone is not verified', function (): void {
         ->where('smsable_id', $user->id)
         ->firstOrFail();
 
-    Queue::assertPushed(SendRegistrationSmsJob::class, function (SendRegistrationSmsJob $job) use ($smsMessage): bool {
-        return $job->smsMessageId === $smsMessage->id;
-    });
+    Queue::assertNotPushed(SendRegistrationSmsJob::class);
+    expect($smsMessage->fresh()->status)->toBe('sent');
+    Http::assertSentCount(1);
 
     expect($response->json('token'))->toBeNull();
 });

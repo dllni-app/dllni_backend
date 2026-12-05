@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Actions\Sms;
 
 use App\Data\Sms\MtnSmsPayloadData;
+use App\Models\SmsMessage;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 final class SendMtnConcatenatedSmsAction
 {
@@ -25,6 +27,50 @@ final class SendMtnConcatenatedSmsAction
             'gsm_count' => count($payload->gsm),
             'lang' => $payload->lang,
         ];
+    }
+
+    /** Send the persisted OTP immediately; the legacy queued job uses this same action. */
+    public function sendStoredOtp(int $smsMessageId): bool
+    {
+        $smsMessage = SmsMessage::query()->findOrFail($smsMessageId);
+        if ($smsMessage->status === 'sent') {
+            return true;
+        }
+        if ($smsMessage->created_at->lte(now()->subMinutes(5))) {
+            $smsMessage->update(['status' => 'failed', 'failed_at' => now(), 'provider_response' => 'OTP_EXPIRED']);
+
+            return false;
+        }
+
+        $smsMessage->increment('attempts_count');
+        try {
+            $result = $this->execute(new MtnSmsPayloadData(
+                gsm: [$smsMessage->gsm],
+                message: $smsMessage->message,
+                lang: (int) $smsMessage->lang,
+                smsMessageId: $smsMessage->id,
+            ));
+            $smsMessage->update([
+                'status' => $result['success'] ? 'sent' : 'failed',
+                'provider_status_code' => $result['status_code'],
+                'provider_response' => $result['body'],
+                'sent_at' => $result['success'] ? now() : null,
+                'failed_at' => $result['success'] ? null : now(),
+            ]);
+            if (! $result['success']) {
+                throw new RuntimeException('OTP_DELIVERY_UNAVAILABLE');
+            }
+        } catch (Throwable) {
+            // HTTP exception messages can contain MTN credentials and the OTP.
+            $smsMessage->update([
+                'status' => 'failed',
+                'failed_at' => now(),
+                'provider_response' => 'OTP_DELIVERY_UNAVAILABLE',
+            ]);
+            throw new RuntimeException('OTP_DELIVERY_UNAVAILABLE');
+        }
+
+        return true;
     }
 
     private function sendRequest(MtnSmsPayloadData $payload): Response

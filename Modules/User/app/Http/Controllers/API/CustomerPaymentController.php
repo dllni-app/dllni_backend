@@ -51,7 +51,7 @@ final readonly class CustomerPaymentController
 
     public function show(Request $request, string $id): JsonResponse
     {
-        return $this->respond(fn (): array => $this->payments->status((int) $request->user()->getKey(), $id));
+        return $this->respond(fn (): array => $this->payments->refreshedStatus((int) $request->user()->getKey(), $id));
     }
 
     private function respond(callable $operation, int $status = 200, bool $cleaning = false): JsonResponse
