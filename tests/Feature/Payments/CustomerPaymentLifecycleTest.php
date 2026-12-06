@@ -356,6 +356,66 @@ final class CustomerPaymentLifecycleTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_scheduled_recovery_completes_paid_checkout_once_after_finalization_delay(): void
+    {
+        $this->fakeBill();
+        $a = $this->start();
+        $this->domain->badAllocation = true;
+        $this->webhook($a);
+        $pending = $this->service()->status($this->customer->id, $a['checkoutId']);
+        self::assertSame('paid_pending_finalization', $pending['state']);
+        self::assertNull($pending['paymentUrl']);
+        self::assertNull($pending['receipt']);
+        $this->assertDatabaseCount('commerce_checkout_receipts', 0);
+        $this->assertDatabaseCount('customer_payment_allocations', 0);
+
+        $this->domain->badAllocation = false;
+        $this->travel(3)->minutes();
+        app(CustomerPaymentRecovery::class)->run();
+        $done = $this->service()->status($this->customer->id, $a['checkoutId']);
+        self::assertSame('completed', $done['state']);
+        self::assertNotNull($done['receipt']);
+        self::assertNull($done['paymentUrl']);
+
+        app(CustomerPaymentRecovery::class)->run();
+        self::assertSame($done, $this->service()->status($this->customer->id, $a['checkoutId']));
+        $this->assertDatabaseCount('commerce_checkout_receipts', 1);
+        $this->assertDatabaseCount('customer_payment_allocations', 1);
+        $this->assertDatabaseCount('customer_payment_attempts', 1);
+        Http::assertSentCount(1);
+    }
+
+    public function test_wrong_bill_or_currency_cannot_authorize_checkout(): void
+    {
+        foreach (['bill', 'currency'] as $mismatch) {
+            Http::fake(['https://sandbox.example.test/*' => function (Request $request) use ($mismatch) {
+                $payload = app(ShamCashJweService::class)->decrypt($request['encData'], self::KEY, now()->timestamp);
+
+                return Http::response(['result' => 2500, 'succeeded' => true, 'data' => [
+                    'billNo' => $mismatch === 'bill' ? 'unrelated-test-bill' : $payload['billNo'],
+                    'statusId' => 1, 'tranId' => null, 'amount' => '12.30',
+                    'currencyId' => $mismatch === 'currency' ? 1 : 2,
+                    'refunds' => [], 'paymentUrl' => 'https://checkout.example.test/pay',
+                ]]);
+            }]);
+            // Separate synthetic cart owner for each independent mismatch.
+            $this->customer = User::factory()->create();
+            Sanctum::actingAs($this->customer);
+            $a = $this->start((string) Str::uuid());
+            self::assertSame('payment_unknown', $a['state']);
+            self::assertNull($a['paymentUrl']);
+            self::assertSame('CREATE_OUTCOME_UNKNOWN', $a['exceptionCode']);
+            $this->webhook($a);
+            $this->processEvents();
+            self::assertNull(app(PaidCheckoutFinalizer::class)->finalize($a['checkoutId']));
+            self::assertFalse((bool) $this->attempt($a)->mapping_verified);
+        }
+
+        $this->assertDatabaseCount('commerce_checkout_receipts', 0);
+        $this->assertDatabaseCount('customer_payment_allocations', 0);
+        $this->assertDatabaseCount('customer_payment_attempts', 2);
+    }
+
     public function test_zero_total_has_no_provider_bill_and_requires_domain_finalization(): void
     {
         Http::fake();
