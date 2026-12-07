@@ -285,3 +285,32 @@ CSV;
     $response->assertUnprocessable()
         ->assertJsonPath('errors.file.0', 'Missing required column(s): image.');
 });
+
+it('reports duplicate and missing-name spreadsheet rows without creating duplicates', function (): void {
+    if (! class_exists(Rap2hpoutre\FastExcel\FastExcel::class)) {
+        $this->markTestSkipped('FastExcel is not installed.');
+    }
+
+    $category = SmCategoryFactory::new()->create(['store_id' => $this->store->id]);
+    $csv = <<<'CSV'
+name,description,image
+QA Sample Milk,One liter,
+,Missing product name,
+ qa sample milk ,One liter,
+CSV;
+
+    $this->post('/api/v1/sm-products/import', [
+        'storeId' => $this->store->id,
+        'categoryId' => $category->id,
+        'file' => UploadedFile::fake()->createWithContent('qa-list.csv', $csv),
+    ], [
+        'Accept' => 'application/json',
+    ])->assertCreated()
+        ->assertJsonPath('totalRows', 3)
+        ->assertJsonPath('importedCount', 1)
+        ->assertJsonPath('failedRows', [3, 4])
+        ->assertJsonPath('rowErrors.0', ['row' => 3, 'code' => 'missing_name'])
+        ->assertJsonPath('rowErrors.1', ['row' => 4, 'code' => 'duplicate_row']);
+
+    expect(SmProduct::query()->where('store_id', $this->store->id)->count())->toBe(1);
+});
