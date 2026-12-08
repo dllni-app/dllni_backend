@@ -7,7 +7,8 @@ use Livewire\Livewire;
 
 it('serves the filament admin login page for guests', function (): void {
     $this->get(route('filament.admin.auth.login'))
-        ->assertSuccessful();
+        ->assertSuccessful()
+        ->assertSee('filament:sidebar:collapsed_groups', false);
 });
 
 it('shows required validation errors for an empty admin login form', function (): void {

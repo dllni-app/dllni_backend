@@ -54,6 +54,10 @@ final class AdminPanelProvider extends PanelProvider
             )
             ->renderHook(
                 PanelsRenderHook::HEAD_START,
+                fn (): HtmlString => $this->sidebarDefaultsScript(),
+            )
+            ->renderHook(
+                PanelsRenderHook::HEAD_START,
                 fn (): HtmlString => PhoneDirectionScript::render(),
             )
             ->renderHook(
@@ -77,6 +81,52 @@ final class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ]);
+    }
+
+    /**
+     * Initialize Filament's persisted sidebar state before Alpine starts on
+     * the login page, where the sidebar itself has not been rendered yet.
+     */
+    private function sidebarDefaultsScript(): HtmlString
+    {
+        return new HtmlString(<<<'HTML'
+        <script>
+            (() => {
+                const key = 'filament:sidebar:collapsed_groups';
+                // This panel has no explicitly collapsed navigation groups.
+                const defaults = [];
+                const read = () => {
+                    try {
+                        const groups = JSON.parse(localStorage.getItem(key));
+                        return Array.isArray(groups) ? groups : null;
+                    } catch {
+                        return null;
+                    }
+                };
+
+                try {
+                    if (read() === null) {
+                        localStorage.setItem(key, JSON.stringify(defaults));
+                    }
+                } catch {}
+
+                const repairStore = () => {
+                    const sidebar = window.Alpine?.store('sidebar');
+                    if (sidebar && !Array.isArray(sidebar.collapsedGroups)) {
+                        sidebar.collapsedGroups = read() ?? defaults;
+                    }
+                };
+
+                // SPA navigation may reuse the store created on the login page.
+                repairStore();
+                if (!window.Alpine?.store('sidebar')) {
+                    document.addEventListener('alpine:init', () => {
+                        queueMicrotask(repairStore);
+                    }, { once: true });
+                }
+            })();
+        </script>
+        HTML);
     }
 
     /**
