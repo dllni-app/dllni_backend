@@ -285,6 +285,8 @@ Route::prefix('v1/user')->group(function (): void {
         Route::get('orders', UserOrdersIndexController::class);
         Route::get('orders/slots', UserOrderSlotsController::class);
         Route::get('orders/{section}/{orderId}', UserOrderShowController::class);
+        Route::get('orders/{section}/{orderId}/review', [\Modules\User\Http\Controllers\API\MerchantReviewController::class, 'show'])->whereIn('section', ['restaurant', 'supermarket'])->whereNumber('orderId');
+        Route::post('orders/{section}/{orderId}/review', [\Modules\User\Http\Controllers\API\MerchantReviewController::class, 'store'])->whereIn('section', ['restaurant', 'supermarket'])->whereNumber('orderId')->middleware('throttle:20,1');
         Route::get('orders/{section}/{orderId}/tracking', UserOrderTrackingController::class);
         Route::post('orders/{section}/{orderId}/cancel', UserOrderCancelController::class);
         Route::post('orders/{section}/{orderId}/reorder', UserOrderReorderController::class);
