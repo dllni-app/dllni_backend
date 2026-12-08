@@ -4,6 +4,7 @@ on:
     branches: [dev]
     paths:
       - 'Modules/User/app/Http/Controllers/API/MerchantReviewController.php'
+      - 'Modules/Resturants/app/Http/Controllers/API/ReviewController.php'
       - 'Modules/**/routes/api.php'
       - 'Modules/Supermarket/database/migrations/*sm_reviews*'
       - 'tests/Feature/UserModule/MerchantReviewsTest.php'
@@ -24,6 +25,7 @@ jobs:
           coverage: none
       - run: |
           php -l Modules/User/app/Http/Controllers/API/MerchantReviewController.php
+          php -l Modules/Resturants/app/Http/Controllers/API/ReviewController.php
           php -l Modules/Supermarket/database/migrations/2026_12_08_080000_create_sm_reviews_table.php
           php -l tests/Feature/UserModule/MerchantReviewsTest.php
           php -l Modules/User/routes/api.php

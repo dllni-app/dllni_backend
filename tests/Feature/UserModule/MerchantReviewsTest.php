@@ -53,4 +53,10 @@ it('accepts a single verified completed-order review and scopes owner feed', fun
     expect(collect($response->json('data'))->pluck('orderId')->all())->not->toContain($foreign->id);
     $this->getJson($feed.'?rating=4&perPage=1')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.orderId', $order->id);
     $this->getJson($feed.'?perPage=51')->assertUnprocessable();
+    if ($restaurant) {
+        $this->getJson('/api/v1/reviews')->assertOk()->assertJsonCount(2, 'data');
+        $foreignReview = DB::table('reviews')->where('order_id', $foreign->id)->value('id');
+        $this->getJson('/api/v1/reviews/'.$foreignReview)->assertForbidden();
+        $this->getJson('/api/v1/reviews?filter[restaurantId]='.$otherMerchant->id)->assertOk()->assertJsonCount(0, 'data');
+    }
 })->with(['restaurant', 'supermarket']);

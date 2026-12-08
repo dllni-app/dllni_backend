@@ -116,7 +116,7 @@ Route::middleware(['auth:sanctum'])->prefix('v1')->group(function () use (
         ->middleware($staffPermission);
     Route::apiResource('restaurant-assistant-queries', RestaurantAssistantQueryController::class)->only(['index', 'show']);
     Route::apiResource('restaurant-recurring-orders', RestaurantRecurringOrderController::class)->only(['index', 'show']);
-    Route::apiResource('reviews', ReviewController::class)->only(['index', 'show']);
+    Route::apiResource('reviews', ReviewController::class)->only(['index', 'show'])->middleware($ordersPermission);
     Route::get('restaurant-owner/reviews', [\Modules\User\Http\Controllers\API\MerchantReviewController::class, 'restaurantIndex'])->middleware($ordersPermission);
     Route::apiResource('resturants', ResturantsController::class)->names('resturants');
 
