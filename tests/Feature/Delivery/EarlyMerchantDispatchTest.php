@@ -53,13 +53,14 @@ function linkedMerchantDelivery(Order|SmOrder $merchantOrder, DeliveryCompany $c
     ]);
 }
 
-it('starts supermarket dispatch on acceptance with an optional estimate', function (): void {
+it('waits for supermarket readiness before dispatching to a nearby driver', function (): void {
     Queue::fake();
     $owner = User::factory()->create(['module_type' => UserModuleType::SupermarketSeller->value]);
     $store = SmStore::factory()->create(['owner_user_id' => $owner->id]);
     $order = SmOrder::factory()->pending()->create(['store_id' => $store->id]);
     $company = DeliveryCompany::factory()->create();
     $deliveryOrder = linkedMerchantDelivery($order, $company);
+    $driver = earlyDispatchDriver($company);
     Sanctum::actingAs($owner);
 
     $this->postJson("/api/v1/store-owner/orders/{$order->id}/accept", [
@@ -69,12 +70,25 @@ it('starts supermarket dispatch on acceptance with an optional estimate', functi
         ->assertJsonPath('data.estimatedPreparationMinutes', 25);
 
     $deliveryOrder->refresh();
-    expect($deliveryOrder->status)->toBe(DeliveryOrderStatus::SearchingForDriver->value)
+    expect($deliveryOrder->status)->toBe(DeliveryOrderStatus::WaitingMerchantReady->value)
         ->and($deliveryOrder->merchant_status)->toBe(SmOrderStatus::Accepted->value)
         ->and($deliveryOrder->estimated_ready_at)->not->toBeNull();
+    Queue::assertNotPushed(DispatchDeliveryOrderJob::class);
+    app(DriverDispatchService::class)->dispatchByOrderId($deliveryOrder->id);
+    expect($deliveryOrder->assignmentAttempts()->count())->toBe(0);
+
+    $this->postJson("/api/v1/store-owner/orders/{$order->id}/preparing")->assertOk();
+    Queue::assertNotPushed(DispatchDeliveryOrderJob::class);
+    $this->postJson("/api/v1/store-owner/orders/{$order->id}/ready-for-pickup")->assertOk();
+    Queue::assertPushed(DispatchDeliveryOrderJob::class);
+    app(DriverDispatchService::class)->dispatchByOrderId($deliveryOrder->id);
+    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::Offered->value);
+    expect($deliveryOrder->assignmentAttempts()->where('driver_id', $driver->id)->where('status', 'open')->count())->toBe(1);
+    app(DriverDispatchService::class)->dispatchByOrderId($deliveryOrder->id);
+    expect($deliveryOrder->assignmentAttempts()->count())->toBe(1);
 });
 
-it('allows travel before restaurant readiness but rejects pickup until ready', function (): void {
+it('offers restaurant delivery only after readiness and permits courier pickup', function (): void {
     Queue::fake();
     $owner = User::factory()->create(['module_type' => UserModuleType::RestaurantSeller->value]);
     $restaurant = Restaurant::factory()->create(['user_id' => $owner->id]);
@@ -89,22 +103,19 @@ it('allows travel before restaurant readiness but rejects pickup until ready', f
     Sanctum::actingAs($owner);
 
     $this->postJson("/api/v1/orders/{$order->id}/accept", [])->assertOk();
+    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::WaitingMerchantReady->value);
+    Queue::assertNotPushed(DispatchDeliveryOrderJob::class);
     app(DriverDispatchService::class)->dispatchByOrderId($deliveryOrder->id);
-    $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $deliveryOrder->id)->firstOrFail();
-
-    Sanctum::actingAs($driver->user);
-    $this->postJson("/api/v1/delivery/driver/offers/{$attempt->id}/accept")->assertOk();
-    $this->postJson("/api/v1/delivery/driver/orders/{$deliveryOrder->id}/start")->assertOk();
-    $this->postJson("/api/v1/delivery/driver/orders/{$deliveryOrder->id}/pickup")
-        ->assertConflict()
-        ->assertJsonPath('code', 'merchant_not_ready')
-        ->assertJsonPath('merchantPreparation.hasEstimate', false);
-
-    Sanctum::actingAs($owner);
+    expect($deliveryOrder->assignmentAttempts()->count())->toBe(0);
     $this->patchJson("/api/v1/restaurant-owner/orders/{$order->id}/status", ['status' => OrderStatus::Preparing->value])->assertOk();
     $this->patchJson("/api/v1/restaurant-owner/orders/{$order->id}/status", ['status' => OrderStatus::ReadyForPickup->value])->assertOk();
 
+    Queue::assertPushed(DispatchDeliveryOrderJob::class);
+    app(DriverDispatchService::class)->dispatchByOrderId($deliveryOrder->id);
+    $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $deliveryOrder->id)->where('driver_id', $driver->id)->firstOrFail();
     Sanctum::actingAs($driver->user);
+    $this->postJson("/api/v1/delivery/driver/offers/{$attempt->id}/accept")->assertOk();
+    $this->postJson("/api/v1/delivery/driver/orders/{$deliveryOrder->id}/start")->assertOk();
     $this->postJson("/api/v1/delivery/driver/orders/{$deliveryOrder->id}/pickup")
         ->assertOk()
         ->assertJsonPath('data.status', DeliveryOrderStatus::PickedUp->value);

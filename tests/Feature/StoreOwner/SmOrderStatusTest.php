@@ -50,7 +50,7 @@ function createLinkedSupermarketDeliveryOrder(\Modules\Supermarket\Models\SmOrde
 
 // ============ ACCEPT ORDER TESTS ============
 
-it('accepts a pending order and starts delivery dispatch', function (): void {
+it('accepts a pending order without starting delivery dispatch', function (): void {
     Queue::fake();
 
     $order = SmOrderFactory::new()->create([
@@ -66,7 +66,7 @@ it('accepts a pending order and starts delivery dispatch', function (): void {
     $response->assertOk();
     expect($response->json('message'))->toBe('Order accepted successfully.');
     expect($response->json('data.status'))->toBe('accepted');
-    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::SearchingForDriver->value);
+    expect($deliveryOrder->fresh()->status)->toBe(DeliveryOrderStatus::WaitingMerchantReady->value);
     expect($response->json('data.estimatedPreparationMinutes'))->toBe(20);
 
     $this->assertDatabaseHas('sm_orders', [
@@ -80,7 +80,7 @@ it('accepts a pending order and starts delivery dispatch', function (): void {
         'changed_by_user_id' => $this->user->id,
     ]);
 
-    Queue::assertPushed(DispatchDeliveryOrderJob::class);
+    Queue::assertNotPushed(DispatchDeliveryOrderJob::class);
 });
 
 it('rejects accepting non-pending orders', function (): void {

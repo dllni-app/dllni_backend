@@ -30,7 +30,8 @@ final class MerchantDeliveryLifecycleService
                 'estimated_ready_at' => $preparationMinutes !== null ? $acceptedAt->copy()->addMinutes($preparationMinutes) : null,
             ])->save();
 
-            return $this->deliveryOrders->startDispatch($locked, 'Merchant accepted order; driver search started.');
+            // Start courier search only when the merchant marks the order ready.
+            return $locked->fresh();
         });
     }
 
