@@ -13,7 +13,6 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Services\CleaningOperationsReportingService;
-use Modules\Cleaning\Services\CleaningV3CashSettlementService;
 
 final class ListCleaningBookings extends ListRecords
 {
@@ -41,15 +40,9 @@ final class ListCleaningBookings extends ListRecords
                 ->modifyQueryUsing(fn (Builder $query): Builder => $reporting->understaffedBookingsQuery($query)),
             'supervisor_review' => Tab::make(__('cleaning_admin.booking_workspace.supervisor_review'))
                 ->modifyQueryUsing(fn (Builder $query): Builder => $reporting->supervisorReviewBookingsQuery($query)),
-            ...(CleaningV3CashSettlementService::authorized() ? [
-                'financial_review' => Tab::make(__('cleaning_admin.booking_workspace.financial_review'))
-                    ->modifyQueryUsing(fn (Builder $query): Builder => CleaningV3CashSettlementService::authorized()
-                        ? $reporting->financialReviewBookingsQuery($query) : $query->whereRaw('1 = 0')),
-            ] : []),
             'attention' => Tab::make(__('cleaning_admin.booking_workspace.attention'))
                 ->modifyQueryUsing(fn (Builder $query): Builder => $reporting->needsAttentionQuery(
                     $query,
-                    includeFinance: CleaningV3CashSettlementService::authorized(),
                     includeSchedule: \App\Filament\Resources\CleaningScheduleChangeRequests\CleaningScheduleChangeRequestResource::canViewAny(),
                 )),
             'completed' => Tab::make(__('cleaning_admin.booking_workspace.completed'))

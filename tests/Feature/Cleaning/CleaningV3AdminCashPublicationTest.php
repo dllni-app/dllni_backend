@@ -140,7 +140,7 @@ test('admin publishes the exact reviewed priced catalog and copies it without mu
     $this->getJson('/api/v1/cleaning/catalog/v3')->assertStatus(503);
 });
 
-test('cost-only V3 materials are server-derived, frozen per day and independent of workload', function (): void {
+test('cost-only V3 materials are server-derived, frozen per day and automatically allocated after verified payment', function (bool $shortage): void {
     [$admin, $draft] = adminCashCatalogFixture();
     Illuminate\Support\Facades\Queue::fake();
     Illuminate\Support\Facades\Notification::fake();
@@ -272,21 +272,40 @@ test('cost-only V3 materials are server-derived, frozen per day and independent 
         ->and($missing['commercialPricePreview']['totals']['addonsAmountSyp'])->toBe('75.38')
         ->and($missing['commercialPricePreview']['pricingFingerprint'])->not->toBe($all['commercialPricePreview']['pricingFingerprint']);
     $form = [...$missingForm, 'expectedPricingFingerprint' => $missing['commercialPricePreview']['pricingFingerprint']];
-    $this->postJson('/api/v1/cleaning/v3/quotes', [...$allForm, 'expectedPricingFingerprint' => $form['expectedPricingFingerprint'], 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertStatus(409);
-    $quote = $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertOk()->json('data');
+    $key = cleaningPaymentSandboxFixture();
+    $this->postJson('/api/v1/cleaning/v3/quotes', [...$allForm, 'termsAccepted' => true, 'expectedPricingFingerprint' => $form['expectedPricingFingerprint'], 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertStatus(409);
+    $quote = $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'termsAccepted' => true, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertOk()->json('data');
     expect($quote['snapshot']['dailyAppointments'])->toHaveCount(2);
     $signedVisits = array_values($quote['snapshot']['settlementBasis']['visits']);
     expect($signedVisits[0]['materialRequirements']['lines'][0]['quantity'])->toBe('0.375')
         ->and($signedVisits[1]['materialRequirements']['lines'][0]['unitPriceSyp'])->toBe('100.50');
-    $confirmation = [
-        'quoteId' => $quote['quoteId'], 'idempotencyKey' => $quote['idempotencyKey'], 'requestHash' => $quote['requestHash'],
-        'quoteSignature' => $quote['signature'], 'acceptedTotalSyp' => $quote['snapshot']['totalWithAdditionalWorkerFees'],
-        'pricingRevision' => $quote['snapshot']['pricingRevision'], 'pricingFingerprint' => $quote['snapshot']['commercialReview']['pricingFingerprint'],
-        'draftFingerprint' => $quote['snapshot']['commercialReview']['draftFingerprint'],
-    ];
-    $receipt = $this->postJson('/api/v1/cleaning/v3/bookings', ['confirmation' => $confirmation, 'draft' => $form, 'termsAccepted' => true])
-        ->assertCreated()->json('data');
+    // An insufficient stock check rejects payment initiation; stock is not
+    // reserved until collection actually succeeds.
+    $stock[0]->update(['stock_quantity' => 0.1]);
+    $this->postJson('/api/v1/user/payments', ['section' => 'cleaning', 'quoteId' => $quote['quoteId'],
+        'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertConflict();
+    $stock[0]->update(['stock_quantity' => 10]);
+    $payment = $this->postJson('/api/v1/user/payments', ['section' => 'cleaning', 'quoteId' => $quote['quoteId'],
+        'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertStatus(202)->json('data');
+    expect($stock[0]->fresh()->stock_quantity)->toEqual(10);
+    if ($shortage) {
+        $stock[0]->update(['stock_quantity' => 0.1]);
+    }
+    cleaningPaymentVerifiedEvent($payment, $key, 4, 441777);
+    $finalizer = app(App\Services\Payments\PaidCheckoutFinalizer::class);
+    $receipt = $finalizer->finalize($payment['checkoutId']);
     expect($receipt['bookings'])->toHaveCount(2);
+    expect($finalizer->finalize($payment['checkoutId']))->toBe($receipt);
+    expect(DB::table('customer_payment_checkouts')->where('id', $payment['checkoutId'])->value('state'))->toBe('completed');
+    if ($shortage) {
+        expect($stock[0]->fresh()->stock_quantity)->toEqual(0.1);
+        foreach ($receipt['bookings'] as $entry) {
+            $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($entry['bookingId']);
+            expect($booking->materials()->count())->toBe(0)
+                ->and(app(Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->displayStatus($booking))->toBe('stock_issue');
+        }
+        $stock[0]->update(['stock_quantity' => 10]);
+    }
     Sanctum::actingAs($admin);
     $prep = app(Modules\Cleaning\Services\CleaningV3MaterialPreparation::class);
     foreach ($receipt['bookings'] as $entry) {
@@ -294,15 +313,42 @@ test('cost-only V3 materials are server-derived, frozen per day and independent 
         if ($entry['admissionStatus'] !== 'approved') {
             throw new RuntimeException(json_encode(app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionReview::class)->inspect($booking->id), JSON_THROW_ON_ERROR));
         }
-        expect($booking->materialKit()->sole()->status)->toBe('preparing')
+        expect($booking->materialKit()->sole()->status)->toBe($shortage ? 'preparing' : 'ready')
             ->and($prep->projection($booking)['lines'][0]['required'])->toEqual(0.375);
-        $prep->prepare($booking, $admin->id);
+        expect($prep->allocate($booking))->toBe($shortage ? 'allocated' : 'already_allocated');
+        expect($prep->allocate($booking))->toBe('already_allocated');
         expect($booking->materials()->sole()->total_price)->toEqual(37.69)
             ->and($booking->materials()->sole()->unit_price)->toEqual(100.50);
     }
     expect($stock[0]->fresh()->stock_quantity)->toEqual(9.25)
         ->and($stock[1]->fresh()->stock_quantity)->toEqual(10);
-});
+    $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($receipt['bookings'][0]['bookingId']);
+    $visit = $booking->sessions()->sole();
+    $supervisor = User::factory()->create(['is_active' => true]);
+    $supervisor->assignRole(Role::findOrCreate('Cleaning Supervisor', 'web'));
+    $inventory = '/api/v1/supervisor/bookings/'.$booking->id.'/inventory';
+    $receive = '/api/v1/supervisor/bookings/'.$booking->id.'/supplies/receive';
+    $body = ['visitId' => $visit->id, 'reservationIds' => []];
+    Sanctum::actingAs($supervisor);
+    $this->getJson($inventory)->assertNotFound();
+    $this->postJson($receive, $body)->assertNotFound();
+    Sanctum::actingAs($admin);
+    app(Modules\Cleaning\Services\CleaningSupervisorAssignmentService::class)->assign($admin, $booking->id, $supervisor->id, null, true);
+    Sanctum::actingAs($supervisor);
+    $this->getJson($inventory)->assertOk()->assertJsonPath('data.canReceiveSupplies', true)
+        ->assertJsonPath('data.receiptVisitId', $visit->id)->assertJsonCount(0, 'data.receiptReservationIds');
+    $this->postJson('/api/v1/supervisor/bookings/'.$booking->id.'/materials/receive')->assertConflict();
+    $this->postJson($receive, [...$body, 'reservationIds' => [999999]])->assertConflict();
+    expect($booking->materialKit()->sole()->status)->toBe('ready');
+    $this->postJson($receive, $body)->assertOk()->assertJsonPath('data.materialStatus', 'received')
+        ->assertJsonPath('data.materialKit.receivedBySupervisorUserId', $supervisor->id)
+        ->assertJsonPath('data.materialKit.receivedByWorkerId', null)
+        ->assertJsonPath('data.canReceiveSupplies', false);
+    $receivedAt = $booking->materialKit()->sole()->received_at;
+    $this->postJson($receive, $body)->assertOk()->assertJsonPath('data.materialStatus', 'received');
+    expect($booking->materialKit()->sole()->received_at->equalTo($receivedAt))->toBeTrue()
+        ->and($stock[0]->fresh()->stock_quantity)->toEqual(9.25);
+})->with(['ordinary paid allocation' => [false], 'stock changed after initiation' => [true]]);
 
 test('incomplete pricing and non-administrators cannot publish', function (): void {
     [, $draft, $item] = adminCashCatalogFixture();
@@ -368,7 +414,7 @@ test('published cash quote is signed unpaid and replays without creating funding
         ->and(DB::table('cleaning_visit_funding_reservations')->count())->toBe(0);
 });
 
-test('confirmed team bookings automatically dispatch while supervision and material preparation remain pending', function (): void {
+test('paid team bookings dispatch before supervisor assignment and receive materials and equipment atomically', function (): void {
     [$admin, $draft] = adminCashCatalogFixture();
     Illuminate\Support\Facades\Queue::fake();
     Illuminate\Support\Facades\Notification::fake();
@@ -400,6 +446,10 @@ test('confirmed team bookings automatically dispatch while supervision and mater
     $type = Modules\Cleaning\Models\CleaningMaterialType::query()->create([
         'name' => 'Cleaning liquid', 'cleaning_material_unit_id' => $unit->id,
         'price_per_unit' => 100, 'is_active' => true,
+    ]);
+    $product = Modules\Cleaning\Models\CleaningMaterial::query()->create([
+        'name' => 'QA stock', 'cleaning_material_type_id' => $type->id,
+        'stock_quantity' => 10, 'low_stock_threshold' => 0, 'is_active' => true,
     ]);
     $material = $draft->items()->create([
         'item_key' => 'qa.material', 'source_type' => 'material', 'source_id' => $type->id,
@@ -451,33 +501,27 @@ test('confirmed team bookings automatically dispatch while supervision and mater
     ];
     $form['expectedPricingFingerprint'] = $this->postJson('/api/v1/cleaning/v3/visit-plan/preview', $form)
         ->assertOk()->json('data.commercialPricePreview.pricingFingerprint');
-    $quote = $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
+    $key = cleaningPaymentSandboxFixture();
+    $quote = $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'termsAccepted' => true, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
         ->assertOk()->json('data');
-    $confirmation = [
-        'quoteId' => $quote['quoteId'], 'idempotencyKey' => $quote['idempotencyKey'],
-        'requestHash' => $quote['requestHash'], 'quoteSignature' => $quote['signature'],
-        'acceptedTotalSyp' => $quote['snapshot']['totalWithAdditionalWorkerFees'],
-        'pricingRevision' => $quote['snapshot']['pricingRevision'],
-        'pricingFingerprint' => $quote['snapshot']['commercialReview']['pricingFingerprint'],
-        'draftFingerprint' => $quote['snapshot']['commercialReview']['draftFingerprint'],
-    ];
-    $payload = ['confirmation' => $confirmation, 'draft' => $form, 'termsAccepted' => true];
-    $url = '/api/v1/cleaning/v3/bookings';
-    $receipt = $this->postJson($url, $payload)->assertCreated()
-        ->assertJsonPath('data.admissionStatus', 'approved')->assertJsonPath('data.canDispatch', true)
-        ->assertJsonPath('data.paymentStatus', 'unpaid')->json('data');
-    $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($receipt['bookingId']);
+    $payment = $this->postJson('/api/v1/user/payments', ['section' => 'cleaning', 'quoteId' => $quote['quoteId'],
+        'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertStatus(202)->json('data');
+    cleaningPaymentVerifiedEvent($payment, $key, 4, 441778);
+    $finalizer = app(App\Services\Payments\PaidCheckoutFinalizer::class);
+    $receipt = $finalizer->finalize($payment['checkoutId']);
+    expect($receipt['bookings'][0]['admissionStatus'])->toBe('approved');
+    $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($receipt['bookings'][0]['bookingId']);
     $visit = $booking->sessions()->sole();
     $kit = $booking->materialKit()->sole();
-    expect($kit->status)->toBe('preparing')
+    expect($kit->status)->toBe('ready')
         ->and($booking->supervisorAssignments()->count())->toBe(0)
-        ->and($booking->materials()->count())->toBe(0)
-        ->and($visit->payment_status)->toBe('pending')
+        ->and($booking->materials()->count())->toBe(1)
+        ->and($product->fresh()->stock_quantity)->toEqual(8)
         ->and(DB::table('cleaning_v3_operational_approvals')->where('booking_id', $booking->id)->value('approved_by'))->toBeNull()
         ->and(DB::table('cleaning_v3_operational_approvals')->where('booking_id', $booking->id)->count())->toBe(1)
         ->and(DB::table('cleaning_v3_visit_dispatches')->where('cleaning_booking_session_id', $visit->id)->count())->toBe(1)
         ->and(DB::table('cleaning_v3_cash_movements')->count())->toBe(0);
-    $this->postJson($url, $payload)->assertOk()->assertJsonPath('data.replayed', true)->assertJsonPath('data.bookingId', $booking->id);
+    expect($finalizer->finalize($payment['checkoutId']))->toBe($receipt);
     expect(DB::table('cleaning_v3_visit_dispatches')->where('cleaning_booking_session_id', $visit->id)->count())->toBe(1);
     expect(fn () => app(Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)->approve($booking->id))
         ->toThrow(Symfony\Component\HttpKernel\Exception\HttpException::class);
@@ -502,30 +546,17 @@ test('confirmed team bookings automatically dispatch while supervision and mater
     }
     expect($visit->fresh()->acceptedWorkerCount())->toBe(2);
     $this->getJson('/api/v1/cleaning/inventory/bookings/'.$booking->id, $headers)
-        ->assertOk()->assertJsonPath('data.materialStatus', 'preparing')
+        ->assertOk()->assertJsonPath('data.materialStatus', 'ready')
         ->assertJsonPath('data.materialCustodian', 'supervisor')
         ->assertJsonPath('data.materialKit', null)->assertJsonCount(0, 'data.materials')
         ->assertJsonMissingPath('data.materialsTotal');
     $this->postJson('/api/v1/cleaning-bookings/'.$booking->id.'/sessions/'.$visit->id.'/start-travel', [], $headers)
         ->assertUnprocessable()->assertJsonPath('message', 'V3_SUPERVISOR_REQUIRED');
     $report = app(CleaningOperationsReportingService::class);
-    expect($report->preparationReviewBookingsQuery(Modules\Cleaning\Models\CleaningBooking::query())->whereKey($booking->id)->exists())->toBeTrue();
     Sanctum::actingAs($admin);
     $prep = app(Modules\Cleaning\Services\CleaningV3MaterialPreparation::class);
-    expect($prep->projection($booking)['lines'][0]['missing'])->toEqual(2);
-    $this->actingAs($admin, 'web');
-    Livewire\Livewire::test(App\Filament\Resources\CleaningMaterialKits\Pages\EditCleaningMaterialKit::class, ['record' => $kit->id])
-        ->assertSee('الناقص')->assertActionDisabled('prepare_materials');
-    expect(fn () => $prep->prepare($booking))->toThrow(InvalidArgumentException::class);
-    expect($kit->fresh()->status)->toBe('preparing')->and($booking->materials()->count())->toBe(0);
-    $product = Modules\Cleaning\Models\CleaningMaterial::query()->create([
-        'name' => 'QA stock', 'cleaning_material_type_id' => $type->id,
-        'stock_quantity' => 10, 'low_stock_threshold' => 0, 'is_active' => true,
-    ]);
-    Livewire\Livewire::test(App\Filament\Resources\CleaningMaterialKits\Pages\EditCleaningMaterialKit::class, ['record' => $kit->id])
-        ->assertActionEnabled('prepare_materials')->callAction('prepare_materials')->assertHasNoActionErrors();
     $preparedAt = $kit->fresh()->prepared_at;
-    $prep->prepare($booking);
+    expect($prep->allocate($booking))->toBe('already_allocated');
     expect($product->fresh()->stock_quantity)->toEqual(8)
         ->and($booking->materials()->count())->toBe(1)
         ->and($booking->materials()->first()->total_price)->toEqual(200)
@@ -540,20 +571,35 @@ test('confirmed team bookings automatically dispatch while supervision and mater
     app(Modules\Cleaning\Services\CleaningSupervisorAssignmentService::class)->assign($admin, $booking->id, $supervisor->id, null, true);
     expect(fn () => DB::transaction(fn () => $prep->assertReceived($booking, $visit)))
         ->toThrow(DomainException::class, 'V3_MATERIAL_KIT_NOT_RECEIVED');
-    app(Modules\Cleaning\Services\CleaningMaterialInventoryService::class)->receiveKitForSupervisor($booking, $supervisor, $admin, 'QA custody');
-    DB::transaction(fn () => $prep->assertReceived($booking, $visit));
     $guard = app(Modules\Cleaning\Services\CleaningV3EquipmentResumeGuard::class);
     expect(fn () => DB::transaction(fn () => $guard->assertReceived($visit)))
         ->toThrow(DomainException::class, 'V3_EQUIPMENT_NOT_RECEIVED');
     $reservation = Modules\Cleaning\Models\CleaningEquipmentReservation::query()->where('cleaning_booking_session_id', $visit->id)->sole();
+    $inventory = '/api/v1/supervisor/bookings/'.$booking->id.'/inventory';
+    $receive = '/api/v1/supervisor/bookings/'.$booking->id.'/supplies/receive';
+    $body = ['visitId' => $visit->id, 'reservationIds' => [$reservation->id]];
+    Sanctum::actingAs($supervisor);
+    $this->getJson($inventory)->assertOk()->assertJsonPath('data.canReceiveSupplies', false);
+    $this->postJson($receive, $body)->assertConflict();
+    expect($kit->fresh()->status)->toBe('ready');
+    Sanctum::actingAs($admin);
     $handover = app(Modules\Cleaning\Services\CleaningEquipmentHandoverService::class);
     $issued = $handover->handover($reservation, $admin, 'QA equipment custody');
     expect($issued->supervisor_user_id)->toEqual($supervisor->id);
-    $handover->acknowledgeBySupervisor($issued, $supervisor);
+    Sanctum::actingAs($workerUsers[0]);
+    $this->postJson('/api/v1/cleaning/inventory/bookings/'.$booking->id.'/supplies/receive', $body)->assertNotFound();
+    Sanctum::actingAs($supervisor);
+    $this->getJson($inventory)->assertOk()->assertJsonPath('data.canReceiveSupplies', true);
+    $this->postJson($receive, [...$body, 'reservationIds' => []])->assertConflict();
+    expect($kit->fresh()->status)->toBe('ready')->and($issued->fresh()->status)->toBe('handed_over');
+    $this->postJson($receive, $body)->assertOk()->assertJsonPath('data.materialStatus', 'received')
+        ->assertJsonPath('data.equipment.0.status', 'acknowledged')->assertJsonPath('data.canReceiveSupplies', false);
+    $this->postJson($receive, $body)->assertOk();
+    DB::transaction(fn () => $prep->assertReceived($booking, $visit));
     DB::transaction(fn () => $guard->assertReceived($visit));
     expect($report->preparationReviewBookingsQuery(Modules\Cleaning\Models\CleaningBooking::query())->whereKey($booking->id)->exists())->toBeFalse()
-        ->and($booking->fresh()->total_price)->toEqual($confirmation['acceptedTotalSyp'])
-        ->and($visit->fresh()->payment_status)->toBe('pending');
+        ->and($booking->fresh()->total_price)->toEqual($quote['snapshot']['totalWithAdditionalWorkerFees'])
+        ->and($product->fresh()->stock_quantity)->toEqual(8);
 });
 test('Filament administrator can approve and publish a reviewed version', function (): void {
     [, $draft] = adminCashCatalogFixture();

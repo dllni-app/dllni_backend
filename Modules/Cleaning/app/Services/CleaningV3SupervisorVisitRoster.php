@@ -17,7 +17,9 @@ final class CleaningV3SupervisorVisitRoster
         if ($booking->contract_version !== 'v3' || ! $policy->approved($booking)) {
             return [];
         }
-        return $booking->sessions()->where('supervision_mode', CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+        return $booking->sessions()->where(fn ($query) => $query
+            ->where('supervision_mode', CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+            ->orWhere('required_workers', '>', 1))
             ->where('status', '!=', 'superseded')
             ->with('workerAssignments.worker.user')->orderBy('sequence')->get()
             ->filter(fn ($visit) => $policy->approved($booking, $visit))
@@ -67,7 +69,8 @@ final class CleaningV3SupervisorVisitRoster
                     'acceptedWorkers' => $workers->count(),
                     'physicallyArrivedWorkers' => $workers->whereNotNull('arrived_at')->count(),
                     'customerVerifiedWorkers' => $workers->whereNotNull('start_approved_at')->count(),
-                    'verificationStatus' => in_array($visit->status->value, ['awaiting_start_verification', 'awaiting_worker_start_confirmation'], true)
+                    'verificationStatus' => $visit->supervision_mode === CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR
+                        && in_array($visit->status->value, ['awaiting_start_verification', 'awaiting_worker_start_confirmation'], true)
                         ? app(CleaningV3SupervisedVisitService::class)->verificationStatus((int) $visit->id) : null,
                     'allowedActions' => array_values(array_unique($actions)),
                     'clock' => $clock === null ? null : [

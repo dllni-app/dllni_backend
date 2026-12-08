@@ -37,6 +37,15 @@ it('loads every cleaning v2 catalog and operations resource for administrators',
     }
 });
 
+it('opens the unified inventory workspace and hides fragmented operation navigation', function (): void {
+    expect(CleaningMaterialKitResource::shouldRegisterNavigation())->toBeFalse()
+        ->and(CleaningEquipmentReservationResource::shouldRegisterNavigation())->toBeFalse()
+        ->and(\App\Filament\Pages\CleaningInventoryOperations::shouldRegisterNavigation())->toBeTrue();
+
+    $this->get(\App\Filament\Pages\CleaningInventoryOperations::getUrl())
+        ->assertSuccessful();
+});
+
 it('keeps operational audit queues non-creatable from the dashboard', function (): void {
     expect(CleaningEquipmentReservationResource::canCreate())->toBeFalse()
         ->and(CleaningMaterialKitResource::canCreate())->toBeFalse()

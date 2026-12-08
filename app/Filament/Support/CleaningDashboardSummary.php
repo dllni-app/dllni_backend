@@ -9,7 +9,6 @@ use App\Filament\Resources\CleaningScheduleChangeRequests\CleaningScheduleChange
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Services\CleaningOperationsReportingService;
-use Modules\Cleaning\Services\CleaningV3CashSettlementService;
 
 final class CleaningDashboardSummary
 {
@@ -22,7 +21,6 @@ final class CleaningDashboardSummary
         $reporting = app(CleaningOperationsReportingService::class);
         $attention = $reporting->needsAttentionQuery(
             CleaningBooking::query(),
-            includeFinance: CleaningV3CashSettlementService::authorized(),
             includeSchedule: CleaningScheduleChangeRequestResource::canViewAny(),
         );
         $count = (clone $attention)->count();
@@ -30,9 +28,9 @@ final class CleaningDashboardSummary
 
         return [
             'metrics' => [
-                ['label' => __('cleaning_admin.booking_workspace.today'), 'value' => $reporting->scheduledBookingsForDay(), 'url' => CleaningBookingResource::getUrl('index', ['tab' => 'today'])],
-                ['label' => __('cleaning_admin.booking_workspace.attention'), 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
-                ['label' => __('cleaning_admin.booking.stats.in_progress'), 'value' => CleaningBooking::query()->where('status', CleaningBookingStatus::InProgress->value)->count()],
+                ['label' => __('cleaning_admin.booking_workspace.today'), 'icon' => 'heroicon-o-calendar-days', 'value' => $reporting->scheduledBookingsForDay(), 'url' => CleaningBookingResource::getUrl('index', ['tab' => 'today'])],
+                ['label' => __('cleaning_admin.booking_workspace.attention'), 'icon' => 'heroicon-o-eye', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
+                ['label' => __('cleaning_admin.booking.stats.in_progress'), 'icon' => 'heroicon-o-clock', 'value' => CleaningBooking::query()->where('status', CleaningBookingStatus::InProgress->value)->count()],
             ],
             'attentionCount' => $count,
             'attentionUrl' => $url,

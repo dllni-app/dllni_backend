@@ -12,7 +12,7 @@ use App\Filament\Resources\CleaningSpecialServiceEquipment\Pages\ListCleaningSpe
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
-use App\Filament\Resources\CleaningEquipmentReservations\CleaningEquipmentReservationResource;
+use App\Filament\Pages\CleaningInventoryOperations;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -92,9 +92,9 @@ final class CleaningSpecialServiceEquipmentResource extends Resource
             Action::make('reservations')
                 ->label(__('cleaning_catalog.materials.equipment_reservations'))
                 ->icon('heroicon-o-calendar-days')
-                ->visible(fn (): bool => CleaningEquipmentReservationResource::canViewAny())
-                ->url(fn (CleaningSpecialServiceEquipment $record): string => CleaningEquipmentReservationResource::getUrl('index', [
-                    'filters' => ['cleaning_special_service_equipment_id' => ['value' => $record->id]],
+                ->visible(fn (): bool => CleaningInventoryOperations::canAccess())
+                ->url(fn (CleaningSpecialServiceEquipment $record): string => CleaningInventoryOperations::getUrl([
+                    'status' => 'all', 'asset' => $record->id,
                 ])),
             Action::make('recover')
                 ->label('إعادة المعدة المفقودة للمخزون')

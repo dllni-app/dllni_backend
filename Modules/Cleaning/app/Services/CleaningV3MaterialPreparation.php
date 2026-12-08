@@ -121,6 +121,17 @@ final class CleaningV3MaterialPreparation
     public function displayStatus(CleaningBooking $booking): string
     {
         if ($booking->materialKit !== null) {
+            if ($booking->contract_version === 'v3' && $booking->materialKit->status === CleaningBookingMaterialKit::PREPARING) {
+                return 'stock_issue';
+            }
+            if ($booking->contract_version === 'v3' && $booking->materialKit->status === 'released'
+                && ! in_array($booking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
+                try {
+                    return $this->lines($booking) === [] ? 'not_required' : 'stock_issue';
+                } catch (DomainException|\Illuminate\Database\Eloquent\ModelNotFoundException) {
+                    return 'unavailable';
+                }
+            }
             return $booking->materialKit->status;
         }
         if ($booking->contract_version !== 'v3' || ! $booking->sessions()->whereNotIn('status', ['cancelled', 'skipped', 'superseded'])->exists()) {
@@ -130,6 +141,57 @@ final class CleaningV3MaterialPreparation
             return $this->projection($booking)['status'];
         } catch (DomainException|\Illuminate\Database\Eloquent\ModelNotFoundException) {
             return 'unavailable';
+        }
+    }
+
+    /** Non-mutating preflight against the verified checkout snapshot. */
+    public function assertAvailableForCheckout(array $snapshot, array $reviewedPlan, CleaningV3CatalogVersion $catalog, ?CleaningBooking $previous = null): void
+    {
+        $types = [];
+        $materialItems = $catalog->items()->where('source_type', 'material')->get()->keyBy('item_key');
+        $work = collect($reviewedPlan['capacityCheck']['visits'] ?? [])->keyBy('occurrenceKey');
+        foreach ($snapshot['settlementBasis']['visits'] as $key => $basis) {
+            if (isset($basis['materialRequirements'])) {
+                app(CleaningV3MaterialSupply::class)->assertSigned($basis['materialRequirements'], $basis['materialAmountSyp']);
+                $requirements = $basis['materialRequirements']['lines'];
+            } else {
+                $requirements = [];
+                $total = '0.00';
+                foreach ($work->get($key)['taskGroups'] ?? [] as $group) {
+                    $item = $materialItems->get($group['itemKey']);
+                    if ($item === null) {
+                        continue;
+                    }
+                    $type = CleaningMaterialType::query()->findOrFail($item->source_id);
+                    $requirements[] = ['materialTypeId' => (int) $type->id,
+                        'unitId' => (int) $type->cleaning_material_unit_id, 'quantity' => $group['quantity']];
+                    $total = bcadd($total, $group['estimatedBaseAmountSyp'], 2);
+                }
+                if (bccomp($total, $basis['materialAmountSyp'], 2) !== 0) {
+                    throw new DomainException('V3_MATERIAL_PRICE_MISMATCH');
+                }
+            }
+            foreach ($requirements as $line) {
+                $typeId = (int) $line['materialTypeId'];
+                $type = CleaningMaterialType::query()->find($typeId);
+                if ($type === null || (int) $type->cleaning_material_unit_id !== (int) $line['unitId']
+                    || (float) $line['quantity'] <= 0) {
+                    throw new DomainException('V3_MATERIAL_CONFIGURATION_UNAVAILABLE');
+                }
+                $types[$typeId] = round(($types[$typeId] ?? 0) + (float) $line['quantity'], 3);
+            }
+        }
+        ksort($types);
+        foreach ($types as $typeId => $quantity) {
+            $available = (float) CleaningMaterial::query()->where('cleaning_material_type_id', $typeId)
+                ->where('is_active', true)->sum('stock_quantity');
+            if ($previous !== null) {
+                $available += (float) $previous->materials()->where('cleaning_material_type_id', $typeId)
+                    ->where('inventory_status', 'reserved')->whereHas('material', fn ($query) => $query->where('is_active', true))->sum('quantity');
+            }
+            if (round($available, 3) < $quantity) {
+                throw new DomainException('V3_MATERIAL_STOCK_SHORTAGE');
+            }
         }
     }
 
@@ -146,28 +208,65 @@ final class CleaningV3MaterialPreparation
         }
     }
 
-    /** Called from the existing kit edit action, not from worker discovery. */
+    /** Allocate only after verified collection; an expected shortfall is not a failed payment. */
+    public function allocate(CleaningBooking $booking): string
+    {
+        try {
+            return $this->reservePaid($booking);
+        } catch (CleaningMaterialStockShortage) {
+            // The reservation savepoint has rolled back every stock movement.
+            return DB::transaction(function () use ($booking): string {
+                $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+                if (in_array($booking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
+                    throw new DomainException('V3_MATERIAL_BOOKING_NOT_ACTIVE');
+                }
+                app(CleaningCustomerPayment::class)->assertCollected($booking);
+                $kit = $booking->materialKit()->lockForUpdate()->first();
+                if ($kit?->status === CleaningBookingMaterialKit::READY || $kit?->status === CleaningBookingMaterialKit::RECEIVED) {
+                    return 'already_allocated';
+                }
+                $this->ensureKit($booking);
+                $booking->materialKit()->where('status', 'released')->update(['status' => CleaningBookingMaterialKit::PREPARING]);
+                return 'shortage';
+            }, 3);
+        }
+    }
+
+    /** Transitional caller: same paid allocator, never a separate preparation workflow. */
     public function prepare(CleaningBooking $booking, ?int $preparedById = null): void
     {
-        DB::transaction(function () use ($booking, $preparedById): void {
+        if ($this->allocate($booking) === 'shortage') {
+            throw new DomainException('V3_MATERIAL_STOCK_SHORTAGE');
+        }
+    }
+
+    private function reservePaid(CleaningBooking $booking): string
+    {
+        return DB::transaction(function () use ($booking): string {
             $booking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
             if ($booking->contract_version !== 'v3' || in_array($booking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
                 throw new DomainException('V3_MATERIAL_BOOKING_NOT_ACTIVE');
             }
-            if (! app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking)) {
-                throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
-            }
-            if ($booking->payment_checkout_id !== null) {
-                app(CleaningCustomerPayment::class)->assertCollected($booking);
-            }
-            $kit = $booking->materialKit()->lockForUpdate()->firstOrFail();
-            if ($kit->status === CleaningBookingMaterialKit::RECEIVED) {
-                throw new DomainException('V3_MATERIAL_KIT_ALREADY_RECEIVED');
-            }
-            $existing = $booking->materials()->where('inventory_status', 'reserved')->lockForUpdate()->get()->groupBy('cleaning_material_type_id');
+            app(CleaningCustomerPayment::class)->assertCollected($booking);
+            $kit = $booking->materialKit()->lockForUpdate()->first();
             $required = $this->lines($booking);
             if ($required === []) {
-                throw new DomainException('V3_MATERIAL_REQUIREMENTS_UNAVAILABLE');
+                if ($booking->materials()->where('inventory_status', '!=', 'released')->exists() || $kit?->received_at !== null) {
+                    throw new DomainException('V3_MATERIAL_RESERVATION_RECONCILIATION_REQUIRED');
+                }
+                return 'not_required';
+            }
+            if ($kit?->status === CleaningBookingMaterialKit::RECEIVED) {
+                return 'already_allocated';
+            }
+            $kit ??= $booking->materialKit()->create(['status' => CleaningBookingMaterialKit::PREPARING]);
+            $existing = $booking->materials()->where('inventory_status', 'reserved')->orderBy('id')->lockForUpdate()->get()->groupBy('cleaning_material_type_id');
+            $revision = (int) ($booking->sessions()->where('status', '!=', 'superseded')->max('price_revision') ?? 1);
+            if ($existing->flatten(1)->contains(fn ($row): bool => (int) $row->allocation_revision !== $revision)) {
+                throw new DomainException('V3_MATERIAL_RESERVATION_RECONCILIATION_REQUIRED');
+            }
+            if ($booking->materials()->whereNotIn('inventory_status', ['reserved', 'released'])->exists()) {
+                throw new DomainException('V3_MATERIAL_RESERVATION_RECONCILIATION_REQUIRED');
             }
             foreach ($required as $line) {
                 $typeId = $line['materialTypeId'];
@@ -175,7 +274,11 @@ final class CleaningV3MaterialPreparation
                 if ($reserved !== null) {
                     if (abs((float) $reserved->sum('quantity') - $line['quantity']) > 0.0001
                         || $reserved->contains(fn ($row): bool => (int) $row->cleaning_material_unit_id !== $line['unitId'])
-                        || bccomp((string) $reserved->sum('total_price'), $line['totalPrice'], 2) !== 0) {
+                        || bccomp((string) $reserved->sum('total_price'), $line['totalPrice'], 2) !== 0
+                        || $reserved->contains(fn ($row): bool => ! DB::table('cleaning_material_inventory_movements')
+                            ->where('cleaning_booking_material_id', $row->id)
+                            ->where('movement_type', 'reserved')
+                            ->where('quantity_delta', -$row->quantity)->exists())) {
                         throw new DomainException('V3_MATERIAL_RESERVATION_RECONCILIATION_REQUIRED');
                     }
                     $existing->forget($typeId);
@@ -201,8 +304,10 @@ final class CleaningV3MaterialPreparation
             // Readiness and the reservation commit together. Preserve the first audit stamp on retry.
             if ($kit->status !== CleaningBookingMaterialKit::READY) {
                 $kit->forceFill(['status' => CleaningBookingMaterialKit::READY,
-                    'prepared_at' => now(), 'prepared_by_id' => $preparedById ?? auth()->id()])->save();
+                    'prepared_at' => now(), 'prepared_by_id' => null])->save();
+                return 'allocated';
             }
+            return 'already_allocated';
         }, 3);
     }
 
@@ -218,13 +323,16 @@ final class CleaningV3MaterialPreparation
         if ($kit?->status !== CleaningBookingMaterialKit::RECEIVED || $kit->received_at === null) {
             throw new DomainException('V3_MATERIAL_KIT_NOT_RECEIVED');
         }
-        if ($visit->supervision_mode === CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR
+        $policy = app(CleaningGroupCustodyPolicy::class);
+        $supervised = $policy->usesSupervisorCustody($booking);
+        if ($supervised
             && ((int) $kit->received_by_supervisor_user_id <= 0
+                || $kit->received_by_worker_id !== null
                 || (int) $kit->received_by_supervisor_user_id !== app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($booking))) {
             throw new DomainException('V3_MATERIAL_KIT_NOT_RECEIVED');
         }
-        if ($visit->supervision_mode !== CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR
-            && ! $visit->workerAssignments()->where('worker_id', $kit->received_by_worker_id)->whereNull('released_at')->exists()) {
+        if (! $supervised && ($kit->received_by_worker_id === null || $kit->received_by_supervisor_user_id !== null
+            || $policy->individualWorkerId($booking, $visit) !== (int) $kit->received_by_worker_id)) {
             throw new DomainException('V3_MATERIAL_KIT_NOT_RECEIVED');
         }
     }

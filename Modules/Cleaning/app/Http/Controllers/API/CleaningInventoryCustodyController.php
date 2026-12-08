@@ -16,6 +16,7 @@ use Modules\Cleaning\Services\CleaningEquipmentHandoverService;
 use Modules\Cleaning\Services\CleaningGroupCustodyPolicy;
 use Modules\Cleaning\Services\CleaningMaterialInventoryService;
 use Modules\Cleaning\Services\CleaningV3MaterialPreparation;
+use Modules\Cleaning\Services\CleaningV3SuppliesReceiptService;
 use Modules\Cleaning\Services\SupervisedTeamService;
 
 final class CleaningInventoryCustodyController
@@ -38,14 +39,33 @@ final class CleaningInventoryCustodyController
 
         // Materials for a supervised group are issued to its supervisor. Workers
         // see only individually assigned reusable assets in that case.
-        return response()->json(['data' => $this->inventory($row, $worker, app(CleaningGroupCustodyPolicy::class)->usesSupervisorMaterialCustody($row))]);
+        return response()->json(['data' => $this->inventory($row, $worker, app(CleaningGroupCustodyPolicy::class)->usesSupervisorMaterialCustody($row), actor: $request->user())]);
     }
 
     public function showSupervisor(Request $request, int $booking): JsonResponse
     {
         $row = $this->assignedSupervisorBooking($request, $booking);
 
-        return response()->json(['data' => $this->inventory($row)]);
+        return response()->json(['data' => $this->inventory($row, actor: $this->user($request))]);
+    }
+
+    public function receiveWorkerSupplies(Request $request, int $booking, CleaningV3SuppliesReceiptService $receipt): JsonResponse
+    {
+        $worker = $request->user()?->worker;
+        abort_unless($worker instanceof Worker, 403, 'Worker account required.');
+        $row = CleaningBooking::query()->findOrFail($booking);
+        abort_if(app(CleaningGroupCustodyPolicy::class)->usesSupervisorCustody($row), 404);
+        $data = $request->validate(['visitId' => ['required', 'integer', 'min:1'], 'reservationIds' => ['present', 'array'], 'reservationIds.*' => ['integer', 'min:1', 'distinct']]);
+        $receipt->receive($booking, $data['visitId'], $data['reservationIds'], $request->user(), false);
+        return $this->showWorker($request, $booking);
+    }
+
+    public function receiveSupervisorSupplies(Request $request, int $booking, CleaningV3SuppliesReceiptService $receipt): JsonResponse
+    {
+        $this->assignedSupervisorBooking($request, $booking);
+        $data = $request->validate(['visitId' => ['required', 'integer', 'min:1'], 'reservationIds' => ['present', 'array'], 'reservationIds.*' => ['integer', 'min:1', 'distinct']]);
+        $receipt->receive($booking, $data['visitId'], $data['reservationIds'], $this->user($request), true);
+        return $this->showSupervisor($request, $booking);
     }
 
     public function receiveSupervisorKit(Request $request, int $booking, CleaningMaterialInventoryService $materials): JsonResponse
@@ -53,6 +73,7 @@ final class CleaningInventoryCustodyController
         $validated = $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
         $supervisor = $this->user($request);
         $row = $this->assignedSupervisorBooking($request, $booking);
+        abort_if($row->contract_version === 'v3', 409, 'V3_USE_SUPPLIES_RECEIPT');
         $kit = $materials->receiveKitForSupervisor($row, $supervisor, null, (string) ($validated['note'] ?? 'Supervisor acknowledged material kit receipt'));
 
         return response()->json(['data' => ['materialKit' => [
@@ -66,7 +87,9 @@ final class CleaningInventoryCustodyController
     {
         $record = CleaningEquipmentReservation::query()->findOrFail($reservation);
         $supervisor = $this->user($request);
-        app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($this->reservationBooking($record), $supervisor);
+        $booking = $this->reservationBooking($record);
+        app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($booking, $supervisor);
+        abort_if($booking->contract_version === 'v3', 409, 'V3_USE_SUPPLIES_RECEIPT');
         $result = $handover->acknowledgeBySupervisor($record, $supervisor);
 
         return response()->json(['data' => ['reservation' => $this->equipmentRow($result)]]);
@@ -82,11 +105,16 @@ final class CleaningInventoryCustodyController
         return response()->json(['data' => ['reservation' => $this->equipmentRow($result)]]);
     }
 
-    private function inventory(CleaningBooking $booking, ?Worker $worker = null, bool $hideGroupMaterials = false, bool $showMaterialPrices = false): array
+    private function inventory(CleaningBooking $booking, ?Worker $worker = null, bool $hideGroupMaterials = false, bool $showMaterialPrices = false, ?User $actor = null): array
     {
         $booking->loadMissing(['materialKit', 'materials.material.materialType.unit', 'materials.materialType', 'materials.unit']);
+        if ($booking->contract_version === 'v3' && $booking->materialKit?->status === 'received') {
+            $hideGroupMaterials = $hideGroupMaterials || ($worker !== null
+                ? (int) $booking->materialKit->received_by_worker_id !== (int) $worker->id
+                : (int) $booking->materialKit->received_by_supervisor_user_id !== (int) $actor?->id);
+        }
         $kit = $hideGroupMaterials ? null : $booking->materialKit;
-        $materials = $hideGroupMaterials ? [] : $booking->materials->map(fn (CleaningBookingMaterial $line): array => [
+        $materials = $hideGroupMaterials ? [] : $booking->materials->where('inventory_status', '!=', 'released')->values()->map(fn (CleaningBookingMaterial $line): array => [
             'id' => $line->id,
             'materialId' => $line->cleaning_material_id,
             'name' => $line->material?->name,
@@ -109,12 +137,32 @@ final class CleaningInventoryCustodyController
                 $query->where('cleaning_booking_id', $booking->id)
                     ->orWhereHas('bookingSpecialService', fn ($special) => $special->where('cleaning_booking_id', $booking->id));
             })
-            ->when($worker, fn ($query) => $query->where('worker_id', $worker->id))
+            ->whereNull('payment_quote_id')
+            ->when($worker, function ($query) use ($booking, $worker, $hideGroupMaterials): void {
+                if ($booking->contract_version !== 'v3') {
+                    $query->where('worker_id', $worker->id);
+                } elseif ($hideGroupMaterials) {
+                    $query->whereRaw('1 = 0');
+                } else {
+                    $query->where(fn ($scope) => $scope->where('worker_id', $worker->id)
+                        ->orWhere(fn ($unissued) => $unissued->where('status', 'reserved')->whereNull('worker_id')
+                            ->whereNull('supervisor_user_id')->whereHas('session.workerAssignments', fn ($assignment) =>
+                                $assignment->where('worker_id', $worker->id)->whereNull('released_at')
+                                    ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues()))));
+                }
+            })
+            ->when($booking->contract_version === 'v3' && $worker === null && $actor !== null, fn ($query) => $query
+                ->where(fn ($scope) => $scope->where('supervisor_user_id', $actor->id)
+                    ->orWhere(fn ($unissued) => $unissued->where('status', 'reserved')->whereNull('supervisor_user_id')->whereNull('worker_id'))))
             ->orderBy('id')->get()
             ->map(fn (CleaningEquipmentReservation $reservation): array => $this->equipmentRow($reservation))->all();
 
         return [
             'bookingId' => $booking->id,
+            'contractVersion' => $booking->contract_version,
+            ...($actor === null || ($booking->contract_version === 'v3' && $hideGroupMaterials)
+                ? ['receiptVisitId' => null, 'receiptReservationIds' => [], 'canReceiveSupplies' => false]
+                : app(CleaningV3SuppliesReceiptService::class)->capabilities($booking, $actor)),
             'materialStatus' => app(CleaningV3MaterialPreparation::class)->displayStatus($booking),
             'materialCustodian' => app(CleaningGroupCustodyPolicy::class)->usesSupervisorMaterialCustody($booking) ? 'supervisor' : 'worker',
             'materialKit' => $kit ? [

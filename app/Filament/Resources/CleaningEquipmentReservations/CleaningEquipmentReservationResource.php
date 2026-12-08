@@ -27,16 +27,13 @@ final class CleaningEquipmentReservationResource extends Resource
 {
     protected static ?string $model = CleaningEquipmentReservation::class;
 
+    protected static bool $shouldRegisterNavigation = false;
+
     protected static ?string $cluster = CleaningMaterialsCluster::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedWrenchScrewdriver;
 
-    protected static ?int $navigationSort = 15;
-
-    public static function shouldRegisterNavigation(): bool
-    {
-        return false;
-    }
+    protected static ?int $navigationSort = 21;
 
     public static function getNavigationGroup(): ?string
     {
@@ -45,7 +42,7 @@ final class CleaningEquipmentReservationResource extends Resource
 
     public static function getNavigationLabel(): string
     {
-        return __('cleaning_catalog.materials.equipment_reservations');
+        return __('cleaning_catalog.materials.workspace.custody');
     }
 
     public static function getModelLabel(): string
@@ -84,6 +81,13 @@ final class CleaningEquipmentReservationResource extends Resource
                 TextColumn::make('reserved_from')->label('بداية الحجز')->dateTime()->sortable(),
                 TextColumn::make('reserved_until')->label('نهاية الحجز')->dateTime()->sortable(),
                 TextColumn::make('status')->label('حالة التسليم')->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'reserved', 'return_pending_confirmation' => 'warning',
+                        'handed_over', 'acknowledged' => 'info',
+                        'returned' => 'success',
+                        'failure_pending_confirmation', 'failed', 'lost' => 'danger',
+                        default => 'gray',
+                    })
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         'reserved' => 'محجوزة',
                         'handed_over' => 'سُلّمت للعامل',
@@ -202,6 +206,7 @@ final class CleaningEquipmentReservationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->whereNull('payment_quote_id')
+            ->whereDoesntHave('booking', fn (Builder $query) => $query->where('contract_version', 'v3'))
             ->with(['booking', 'bookingSpecialService.booking', 'equipment', 'worker.user', 'supervisor']);
     }
 

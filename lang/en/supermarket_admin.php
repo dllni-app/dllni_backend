@@ -17,7 +17,7 @@ return [
         'score_before' => 'Previous trust score',
     ],
     'hub' => [
-        'title' => 'Overview',
+        'title' => 'Overview (Supermarkets)',
         'back_to_hub' => 'Back to supermarket hub',
         'description' => 'Command center for marketplace governance, moderation queues, and operational follow-up.',
         'stores' => 'Store Governance',

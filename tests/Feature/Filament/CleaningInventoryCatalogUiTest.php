@@ -60,7 +60,10 @@ it('shows direct and legacy equipment booking references, actual custodians and 
         'status' => 'returned',
     ]);
     Livewire::test(ListCleaningEquipmentReservations::class)
-        ->assertCanSeeTableRecords([$direct, $older])
+        ->assertCanSeeTableRecords([$direct])->assertCanNotSeeTableRecords([$older])
+        ->set('activeTab', 'return_review')->assertCanSeeTableRecords([$direct])->assertCanNotSeeTableRecords([$older])
+        ->set('activeTab', 'reserved')->assertCanNotSeeTableRecords([$direct, $older])
+        ->set('activeTab', 'all')->assertCanSeeTableRecords([$direct, $older])
         ->assertSee(CleaningBooking::displayNumber($booking->booking_number))
         ->assertSee(CleaningBooking::displayNumber($legacy->booking_number))
         ->assertSee(CleaningBookingResource::getUrl('view', ['record' => $booking]))
@@ -98,8 +101,14 @@ it('filters actual stock thresholds and shows business references on inventory m
         ->assertSee(CleaningBookingResource::getUrl('view', ['record' => $booking]))
         ->assertTableColumnDoesNotExist('reference_id')
         ->searchTable(CleaningBooking::displayNumber($booking->booking_number))->assertCanSeeTableRecords([$movement]);
+    $receivedBooking = \Tests\Support\HistoricalCleaningBookingFixture::create();
+    $received = CleaningBookingMaterialKit::query()->create(['cleaning_booking_id' => $receivedBooking->id, 'status' => 'received']);
     Livewire::test(ListCleaningMaterialKits::class)
-        ->assertCanSeeTableRecords([$kit])->assertSee(CleaningBooking::displayNumber($booking->booking_number))
+        ->assertCanSeeTableRecords([$kit])->assertCanNotSeeTableRecords([$received])
+        ->set('activeTab', 'preparing')->assertCanNotSeeTableRecords([$kit, $received])
+        ->set('activeTab', 'ready')->assertCanSeeTableRecords([$kit])->assertCanNotSeeTableRecords([$received])
+        ->set('activeTab', 'all')->assertCanSeeTableRecords([$kit, $received])
+        ->assertSee(CleaningBooking::displayNumber($booking->booking_number))
         ->searchTable(CleaningBooking::displayNumber($booking->booking_number))->assertCanSeeTableRecords([$kit]);
 });
 

@@ -15,6 +15,7 @@
                     :hint="$metric['hint'] ?? null"
                     :url="$metric['url'] ?? null"
                     :tone="$metric['tone']"
+                    :icon="$metric['icon']"
                     format-value-as-integer
                 />
             @endforeach
@@ -22,7 +23,7 @@
     @endif
 
     @if (count($attentionGroups))
-        <x-filament::section :heading="__('supermarket_admin.attention.section_title')">
+        <x-filament::section :heading="__('supermarket_admin.attention.section_title')" icon="heroicon-o-eye">
             @php
                 $activeQueues = collect($attentionGroups)->flatMap(fn (array $group): array => $group['queues'])
                     ->filter(fn (array $queue): bool => $queue['count'] > 0);
@@ -35,6 +36,7 @@
                     @foreach ($activeQueues as $queue)
                         <x-filament-hub.queue-card
                             :title="$queue['title']"
+                            :icon="$queue['icon']"
                             :count="$queue['count']"
                             :items="$queue['items']"
                             :empty-message="$queue['emptyMessage']"

@@ -126,6 +126,11 @@ final readonly class PaidCheckoutFinalizer
                 // Admission is a nested transaction: a legitimate operational
                 // blocker must not erase verified payment or the created order.
                 foreach ($receipt['bookings'] ?? [] as $index => $row) {
+                    $booking = \Modules\Cleaning\Models\CleaningBooking::query()->findOrFail((int) $row['bookingId']);
+                    $allocation = app(\Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->allocate($booking);
+                    if ($allocation === 'shortage') {
+                        Log::warning('Paid cleaning booking has a material stock shortage.', ['booking_id' => $booking->id]);
+                    }
                     try {
                         $admission = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
                             ->admitAutomatically((int) $row['bookingId']);

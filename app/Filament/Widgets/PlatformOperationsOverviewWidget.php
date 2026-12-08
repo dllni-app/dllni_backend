@@ -46,10 +46,11 @@ final class PlatformOperationsOverviewWidget extends Widget
             $url = OrderResource::getUrl('index', ['tab' => 'attention']);
             $sections[] = [
                 'title' => 'المطاعم',
+                'icon' => 'heroicon-o-building-storefront',
                 'url' => RestaurantSectionHub::canAccess() ? RestaurantSectionHub::getUrl() : OrderResource::getUrl('index'),
                 'metrics' => [
-                    ['label' => 'طلبات نشطة', 'value' => RestaurantOrderAttention::active(Order::query())->count()],
-                    ['label' => 'تحتاج متابعة', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
+                    ['label' => 'طلبات نشطة', 'icon' => 'heroicon-o-clipboard-document-list', 'value' => RestaurantOrderAttention::active(Order::query())->count()],
+                    ['label' => 'تحتاج متابعة', 'icon' => 'heroicon-o-eye', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
                 ],
                 'attentionCount' => $count,
                 'attentionUrl' => $url,
@@ -63,7 +64,7 @@ final class PlatformOperationsOverviewWidget extends Widget
                     ])->all(),
             ];
         } elseif (RestaurantSectionHub::canAccess()) {
-            $sections[] = $this->linkOnly('المطاعم', RestaurantSectionHub::getUrl());
+            $sections[] = $this->linkOnly('المطاعم', RestaurantSectionHub::getUrl(), 'heroicon-o-building-storefront');
         }
 
         if (SmOrderResource::canViewAny()) {
@@ -72,10 +73,11 @@ final class PlatformOperationsOverviewWidget extends Widget
             $url = SmOrderResource::getUrl('index', ['tab' => 'attention']);
             $sections[] = [
                 'title' => 'السوبرماركت',
+                'icon' => 'heroicon-o-shopping-cart',
                 'url' => SupermarketSectionHub::canAccess() ? SupermarketSectionHub::getUrl() : SmOrderResource::getUrl('index'),
                 'metrics' => [
-                    ['label' => 'طلبات نشطة', 'value' => SmOrder::query()->whereNotIn('status', [SmOrderStatus::Completed->value, SmOrderStatus::Cancelled->value])->count()],
-                    ['label' => 'تحتاج متابعة', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
+                    ['label' => 'طلبات نشطة', 'icon' => 'heroicon-o-clipboard-document-list', 'value' => SmOrder::query()->whereNotIn('status', [SmOrderStatus::Completed->value, SmOrderStatus::Cancelled->value])->count()],
+                    ['label' => 'تحتاج متابعة', 'icon' => 'heroicon-o-eye', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
                 ],
                 'attentionCount' => $count,
                 'attentionUrl' => $url,
@@ -89,14 +91,14 @@ final class PlatformOperationsOverviewWidget extends Widget
                     ])->all(),
             ];
         } elseif (SupermarketSectionHub::canAccess()) {
-            $sections[] = $this->linkOnly('السوبرماركت', SupermarketSectionHub::getUrl());
+            $sections[] = $this->linkOnly('السوبرماركت', SupermarketSectionHub::getUrl(), 'heroicon-o-shopping-cart');
         }
 
         if (CleaningOverview::hasCleaningAccess()) {
             $summary = CleaningDashboardSummary::bookings();
             $sections[] = $summary === null
-                ? $this->linkOnly('التنظيف', CleaningOverview::getUrl())
-                : ['title' => 'التنظيف', 'url' => CleaningOverview::getUrl(), ...$summary,
+                ? $this->linkOnly('التنظيف', CleaningOverview::getUrl(), 'heroicon-o-sparkles')
+                : ['title' => 'التنظيف', 'url' => CleaningOverview::getUrl(), 'icon' => 'heroicon-o-sparkles', ...$summary,
                     'metrics' => array_slice($summary['metrics'], 0, 2)];
         }
 
@@ -106,10 +108,11 @@ final class PlatformOperationsOverviewWidget extends Widget
             $url = DeliveryOrderResource::getUrl('index', ['tab' => 'attention']);
             $sections[] = [
                 'title' => 'التوصيل',
+                'icon' => 'heroicon-o-truck',
                 'url' => DeliveryOperationsHub::canAccess() ? DeliveryOperationsHub::getUrl() : DeliveryOrderResource::getUrl('index'),
                 'metrics' => [
-                    ['label' => 'طلبات توصيل نشطة', 'value' => OperationalOrders::query(DeliveryOrder::query(), 'active')->count()],
-                    ['label' => 'تحتاج متابعة', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
+                    ['label' => 'طلبات توصيل نشطة', 'icon' => 'heroicon-o-truck', 'value' => OperationalOrders::query(DeliveryOrder::query(), 'active')->count()],
+                    ['label' => 'تحتاج متابعة', 'icon' => 'heroicon-o-eye', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
                 ],
                 'attentionCount' => $count,
                 'attentionUrl' => $url,
@@ -140,8 +143,8 @@ final class PlatformOperationsOverviewWidget extends Widget
         return ['sections' => $sections, 'alerts' => $alerts, 'urgentSupport' => $urgentSupport];
     }
 
-    private function linkOnly(string $title, string $url): array
+    private function linkOnly(string $title, string $url, string $icon): array
     {
-        return ['title' => $title, 'url' => $url, 'metrics' => [], 'attentionCount' => null, 'attentionUrl' => null, 'items' => []];
+        return ['title' => $title, 'url' => $url, 'icon' => $icon, 'metrics' => [], 'attentionCount' => null, 'attentionUrl' => null, 'items' => []];
     }
 }

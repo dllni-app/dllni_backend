@@ -79,6 +79,9 @@ final class CleaningMaterialInventoryService
                 ->get();
             $available = round((float) $products->sum('stock_quantity'), 3);
             if ($available < $requested) {
+                if ($booking->contract_version === 'v3') {
+                    throw new CleaningMaterialStockShortage($typeId);
+                }
                 throw new InvalidArgumentException('Insufficient stock to prepare the requested material kit.');
             }
 
@@ -99,6 +102,8 @@ final class CleaningMaterialInventoryService
                     'cleaning_material_id' => $product->id,
                     'cleaning_material_type_id' => $typeId,
                     'cleaning_material_unit_id' => $unitId,
+                    'allocation_revision' => $booking->contract_version === 'v3'
+                        ? (int) ($booking->sessions()->where('status', '!=', 'superseded')->max('price_revision') ?? 1) : 1,
                     'quantity' => $allocated,
                     'unit_price' => (float) ($line['unitPrice'] ?? 0),
                     'total_price' => round($allocated * (float) ($line['unitPrice'] ?? 0), 2),
@@ -158,6 +163,9 @@ final class CleaningMaterialInventoryService
                     $this->record($bookingMaterial, CleaningMaterialInventoryMovement::RELEASED, $quantity);
                     $bookingMaterial->forceFill(['inventory_status' => 'released'])->save();
                 });
+            if ($booking->contract_version === 'v3' && $kit !== null) {
+                $kit->forceFill(['status' => 'released'])->save();
+            }
         });
     }
 
@@ -271,6 +279,10 @@ final class CleaningMaterialInventoryService
 
         return DB::transaction(function () use ($booking, $supervisor, $admin, $note): CleaningBookingMaterialKit {
             $lockedBooking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            if ($lockedBooking->contract_version === 'v3') {
+                abort_if($admin !== null, 409, 'V3_USE_SUPPLIES_RECEIPT');
+                app(CleaningCustomerPayment::class)->assertCollected($lockedBooking);
+            }
             app(CleaningGroupCustodyPolicy::class)->assertActiveSupervisor($lockedBooking, $supervisor, materialCustody: true);
             $kit = CleaningBookingMaterialKit::query()->where('cleaning_booking_id', $booking->id)->lockForUpdate()->firstOrFail();
             if ($kit->status === CleaningBookingMaterialKit::RECEIVED && (int) $kit->received_by_supervisor_user_id === (int) $supervisor->id) {

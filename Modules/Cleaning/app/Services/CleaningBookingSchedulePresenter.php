@@ -216,10 +216,11 @@ final class CleaningBookingSchedulePresenter
         $isV3 = $session->booking->contract_version === 'v3';
         if ($isV3) {
             $admitted = app(CleaningV3OperationalAdmissionPolicy::class)->approved($session->booking, $session);
-            $canStartTravel = $admitted && $canStartTravel && (! $isSupervisedV3
-                || app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($session->booking) !== null);
+            $custodianAssigned = ! app(CleaningGroupCustodyPolicy::class)->visitRequiresSupervisor($session)
+                || app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($session->booking) !== null;
+            $canStartTravel = $admitted && $canStartTravel && $custodianAssigned;
             $canArrive = $admitted && $canArrive;
-            $canStartWork = $admitted && ! $isSupervisedV3 && $canStartWork;
+            $canStartWork = $admitted && $custodianAssigned && ! $isSupervisedV3 && $canStartWork;
             $canComplete = $admitted && ! $isSupervisedV3 && $canComplete;
             // V3 legacy visit cancellation is not an authorized financial mutation.
             // The held-booking cancellation endpoint is the supported entry.

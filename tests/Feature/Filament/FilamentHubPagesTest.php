@@ -44,7 +44,15 @@ beforeEach(function (): void {
 
 it('allows an admin to load the supermarket section hub', function (): void {
     $this->get(SupermarketSectionHub::getUrl([], isAbsolute: false))
-        ->assertSuccessful();
+        ->assertSuccessful()
+        ->assertSee('نظرة عامة (السوبرماركت)');
+
+    $metrics = Livewire::test(SupermarketSectionHub::class)->instance()->getViewData()['overviewKpis'];
+    expect(array_column($metrics, 'icon'))->toBe([
+        'heroicon-o-building-storefront',
+        'heroicon-o-shopping-cart',
+        'heroicon-o-eye',
+    ]);
 });
 
 it('allows an admin to load the supermarket statistics page', function (): void {
@@ -70,12 +78,36 @@ it('allows an admin to load supermarket category and master product list pages',
 
 it('allows an admin to load the restaurant section hub', function (): void {
     $this->get(RestaurantSectionHub::getUrl([], isAbsolute: false))
-        ->assertSuccessful();
+        ->assertSuccessful()
+        ->assertSee('نظرة عامة (المطاعم)');
 });
 
 it('allows an admin to load the cleaning overview command center', function (): void {
     $this->get(CleaningOverview::getUrl([], isAbsolute: false))
-        ->assertSuccessful();
+        ->assertSuccessful()
+        ->assertSee('نظرة عامة (التنظيفات)');
+});
+
+it('uses section-specific overview labels and titles in both supported languages', function (): void {
+    foreach ([
+        'ar' => [
+            RestaurantSectionHub::class => 'نظرة عامة (المطاعم)',
+            SupermarketSectionHub::class => 'نظرة عامة (السوبرماركت)',
+            CleaningOverview::class => 'نظرة عامة (التنظيفات)',
+        ],
+        'en' => [
+            RestaurantSectionHub::class => 'Overview (Restaurants)',
+            SupermarketSectionHub::class => 'Overview (Supermarkets)',
+            CleaningOverview::class => 'Overview (Cleaning)',
+        ],
+    ] as $locale => $pages) {
+        app()->setLocale($locale);
+
+        foreach ($pages as $page => $title) {
+            expect($page::getNavigationLabel())->toBe($title)
+                ->and((new $page)->getTitle())->toBe($title);
+        }
+    }
 });
 
 it('injects the latin digits script into the admin panel head', function (): void {

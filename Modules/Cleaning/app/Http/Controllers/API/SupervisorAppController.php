@@ -136,7 +136,9 @@ final class SupervisorAppController
                     ->whereDate('scheduled_date', $operator, $date);
             })->orWhere(function ($v3) use ($date, $operator, $upcoming): void {
                 $v3->where('contract_version', 'v3')->whereHas('sessions', function ($visits) use ($date, $operator, $upcoming): void {
-                    $visits->where('supervision_mode', \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+                    $visits->where(fn ($group) => $group
+                        ->where('supervision_mode', \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+                        ->orWhere('required_workers', '>', 1))
                         ->where('status', '!=', 'superseded')->whereDate('scheduled_date', $operator, $date);
                     if ($upcoming) {
                         $visits->whereNotIn('status', \Modules\Cleaning\Enums\CleaningBookingSessionStatus::terminalValues());

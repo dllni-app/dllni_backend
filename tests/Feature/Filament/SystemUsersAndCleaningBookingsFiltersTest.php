@@ -161,7 +161,7 @@ it('uses exact V3 execution rosters instead of parent statuses for team filters'
         ->assertCanNotSeeTableRecords([$bookings[0], $bookings[1]]);
 });
 
-it('uses the booking workspace for supervisor and financial review conditions', function (): void {
+it('retains supervisor review without a legacy financial review queue', function (): void {
     $supervised = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard', 'status' => 'worker_assigned', 'number_of_workers' => 2,
         'scheduled_date' => now()->addDays(5)->toDateString(), 'scheduled_time' => '10:00', 'estimated_hours' => 2,
@@ -179,18 +179,27 @@ it('uses the booking workspace for supervisor and financial review conditions', 
     Livewire::test(ListCleaningBookings::class)->set('activeTab', 'supervisor_review')
         ->assertCanSeeTableRecords([$supervised])
         ->assertCanNotSeeTableRecords([$single, $assigned]);
+});
+
+it('does not classify completed visits as needing operational review solely because settlement is pending', function (): void {
+    config(['shamcash.cleaning_required' => true]);
+
     $unsettled = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'completed', 'number_of_workers' => 1]);
     $unsettled->forceFill(['contract_version' => 'v3'])->saveQuietly();
     $unsettled->sessions()->create([
         'sequence' => 1, 'scheduled_date' => now()->toDateString(), 'scheduled_time' => '09:00',
         'duration_hours' => 2, 'required_workers' => 1, 'status' => 'completed', 'payment_status' => 'pending',
     ]);
-    Livewire::test(ListCleaningBookings::class)->set('activeTab', 'financial_review')
-        ->assertCanSeeTableRecords([$unsettled])
-        ->assertCanNotSeeTableRecords([$supervised, $single]);
-    Livewire::test(ListCleaningBookings::class)->filterTable('review_condition', 'financial_review')
-        ->assertCanSeeTableRecords([$unsettled])
-        ->assertCanNotSeeTableRecords([$supervised, $single]);
+    $page = Livewire::test(ListCleaningBookings::class);
+    expect($page->instance()->getTabs())->not->toHaveKey('financial_review')
+        ->and($page->instance()->getTable()->getFilter('review_condition')->getOptions())->not->toHaveKey('financial_review');
+
+    $page->set('activeTab', 'completed')->assertCanSeeTableRecords([$unsettled]);
+    $page->set('activeTab', 'attention')->assertCanNotSeeTableRecords([$unsettled]);
+
+    $summary = \App\Filament\Support\CleaningDashboardSummary::bookings();
+    expect($summary['attentionCount'])->toBe(0)
+        ->and($unsettled->sessions()->first()->payment_status)->toBe('pending');
 });
 
 it('filters related review records in one booking table and presents the source records in booking details', function (): void {

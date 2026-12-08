@@ -55,7 +55,7 @@ final class CleaningBookingSessionLifecycleService
                 if ($locked->acceptedWorkerCount() < $locked->requiredWorkerCount()) {
                     throw new InvalidArgumentException('V3_TEAM_NOT_READY');
                 }
-                if ($locked->supervision_mode === CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR
+                if (app(CleaningGroupCustodyPolicy::class)->visitRequiresSupervisor($locked)
                     && app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($booking) === null) {
                     throw new InvalidArgumentException('V3_SUPERVISOR_REQUIRED');
                 }
@@ -405,6 +405,10 @@ final class CleaningBookingSessionLifecycleService
             $assignment = $this->activeAssignment($locked, $worker, true);
 
             if (CleaningV3OperationalAdmissionService::admitted($booking)) {
+                if (app(CleaningGroupCustodyPolicy::class)->visitRequiresSupervisor($locked)
+                    && app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($booking) === null) {
+                    throw new InvalidArgumentException('V3_SUPERVISOR_REQUIRED');
+                }
                 if ($locked->supervision_mode === CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR && ! $supervisorVerified) {
                     throw new InvalidArgumentException('V3_SUPERVISOR_ACTION_REQUIRED');
                 }
@@ -1351,6 +1355,10 @@ final class CleaningBookingSessionLifecycleService
 
         $lockedBooking = CleaningBooking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
         $updates = ['status' => $status];
+        if ($lockedBooking->contract_version === 'v3' && $status === CleaningBookingStatus::InProgress
+            && $lockedBooking->materialKit()->where('status', 'received')->whereNotNull('received_at')->exists()) {
+            app(CleaningMaterialInventoryService::class)->consumeForBooking($lockedBooking);
+        }
         if ($status === CleaningBookingStatus::Completed && $lockedBooking->work_finished_at === null) {
             $updates['work_finished_at'] = now();
         }

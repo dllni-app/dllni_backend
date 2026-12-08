@@ -3,6 +3,7 @@
     'url',
     'badge' => null,
     'tone' => 'neutral',
+    'icon' => null,
     'actionEmphasis' => false,
 ])
 
@@ -23,7 +24,12 @@
 <a href="{{ $url }}"
     {{ $attributes->class(['block rounded-lg border px-3 py-2 text-sm transition '.$toneClasses.' '.$hoverClass.' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900']) }}>
     <div class="flex items-center justify-between gap-2">
-        <span class="font-medium text-gray-900 dark:text-white">{{ $label }}</span>
+        <span class="flex min-w-0 items-center gap-2 font-medium text-gray-900 dark:text-white">
+            @if (filled($icon))
+                <x-filament::icon :icon="$icon" class="h-5 w-5 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            @endif
+            <span>{{ $label }}</span>
+        </span>
         @if (filled($badge))
             <span
                 class="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200">{{ $badge }}</span>

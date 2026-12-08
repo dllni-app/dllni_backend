@@ -15,6 +15,7 @@ final class CleaningBookingMaterial extends Model
         'cleaning_material_id',
         'cleaning_material_type_id',
         'cleaning_material_unit_id',
+        'allocation_revision',
         'quantity',
         'unit_price',
         'total_price',

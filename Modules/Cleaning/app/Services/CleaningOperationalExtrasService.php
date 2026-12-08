@@ -29,9 +29,11 @@ final class CleaningOperationalExtrasService
             }
             $this->assertAssigned($booking, $worker);
             if ($booking->contract_version === 'v3') {
-                abort_unless($booking->sessions()->whereNotIn('status', ['cancelled', 'skipped', 'superseded'])
-                    ->whereHas('workerAssignments', fn ($query) => $query->where('worker_id', $worker->id)
-                        ->whereIn('status', CleaningBookingWorkerAssignmentStatus::acceptedValues())->whereNull('released_at'))->exists(), 403);
+                app(CleaningCustomerPayment::class)->assertCollected($booking);
+                $visits = $booking->sessions()->whereNotIn('status', ['completed', 'cancelled', 'skipped', 'superseded'])->lockForUpdate()->get();
+                abort_unless($visits->count() === 1
+                    && app(CleaningGroupCustodyPolicy::class)->individualWorkerId($booking, $visits->first()) === (int) $worker->id
+                    && app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visits->first()), 403);
             }
             $kit = CleaningBookingMaterialKit::query()
                 ->where('cleaning_booking_id', $booking->id)
@@ -134,6 +136,7 @@ final class CleaningOperationalExtrasService
     public function acknowledgeEquipment(CleaningEquipmentReservation $reservation, Worker $worker): CleaningEquipmentReservation
     {
         return DB::transaction(function () use ($reservation, $worker): CleaningEquipmentReservation {
+            $this->assertV3WorkerEquipmentCustody($reservation, $worker, false);
             $locked = CleaningEquipmentReservation::query()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
             abort_unless((int) $locked->worker_id === (int) $worker->id, 403, 'Equipment is assigned to another worker.');
             if ($locked->status === 'acknowledged') {
@@ -152,6 +155,7 @@ final class CleaningOperationalExtrasService
     public function returnEquipment(CleaningEquipmentReservation $reservation, Worker $worker, ?string $failureReason): CleaningEquipmentReservation
     {
         return DB::transaction(function () use ($reservation, $worker, $failureReason): CleaningEquipmentReservation {
+            $this->assertV3WorkerEquipmentCustody($reservation, $worker, true);
             $locked = CleaningEquipmentReservation::query()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
             abort_unless((int) $locked->worker_id === (int) $worker->id, 403, 'Equipment is assigned to another worker.');
             $failed = filled($failureReason);
@@ -179,6 +183,26 @@ final class CleaningOperationalExtrasService
         });
     }
 
+    private function assertV3WorkerEquipmentCustody(CleaningEquipmentReservation $reservation, Worker $worker, bool $returning): void
+    {
+        if ($reservation->cleaning_booking_id === null) {
+            return;
+        }
+        $booking = CleaningBooking::query()->whereKey($reservation->cleaning_booking_id)->lockForUpdate()->firstOrFail();
+        if ($booking->contract_version !== 'v3') {
+            return;
+        }
+        $visit = $booking->sessions()->whereKey($reservation->cleaning_booking_session_id)->lockForUpdate()->firstOrFail();
+        $policy = app(CleaningGroupCustodyPolicy::class);
+        abort_if($policy->usesSupervisorCustody($booking) || $reservation->payment_quote_id !== null
+            || $reservation->supervisor_user_id !== null, 403);
+        if (! $returning) {
+            abort_unless(! $visit->isTerminal() && $policy->individualWorkerId($booking, $visit) === (int) $worker->id
+                && app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visit), 403);
+            app(CleaningCustomerPayment::class)->assertCollected($booking);
+        }
+    }
+
     private function auditEquipmentWorkerAction(
         CleaningEquipmentReservation $reservation,
         Worker $worker,
@@ -189,7 +213,7 @@ final class CleaningOperationalExtrasService
     ): void {
         DB::table('cleaning_operational_action_audits')->insert([
             'action' => $action,
-            'cleaning_booking_id' => $reservation->bookingSpecialService?->cleaning_booking_id,
+            'cleaning_booking_id' => $reservation->cleaning_booking_id ?? $reservation->bookingSpecialService?->cleaning_booking_id,
             'cleaning_booking_session_id' => $reservation->cleaning_booking_session_id,
             'cleaning_equipment_reservation_id' => $reservation->id,
             'actor_user_id' => $worker->user_id,

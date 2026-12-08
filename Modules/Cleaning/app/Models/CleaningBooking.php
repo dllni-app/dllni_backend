@@ -267,6 +267,11 @@ final class CleaningBooking extends Model
         return $this->hasMany(CleaningBookingMaterial::class, 'cleaning_booking_id');
     }
 
+    public function inventoryEquipmentReservations(): HasMany
+    {
+        return $this->hasMany(CleaningEquipmentReservation::class, 'cleaning_booking_id')->whereNull('payment_quote_id');
+    }
+
     public function specialServices(): HasMany
     {
         return $this->hasMany(CleaningBookingSpecialService::class, 'cleaning_booking_id');

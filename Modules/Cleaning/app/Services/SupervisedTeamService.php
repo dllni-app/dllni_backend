@@ -43,7 +43,9 @@ final class SupervisedTeamService
             })->orWhere(function (Builder $v3): void {
                 $v3->where('contract_version', 'v3')
                     ->whereHas('sessions', fn ($visit) => $visit
-                        ->where('supervision_mode', \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+                        ->where(fn ($group) => $group
+                            ->where('supervision_mode', \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)
+                            ->orWhere('required_workers', '>', 1))
                         ->where('status', '!=', 'superseded'));
             });
         })

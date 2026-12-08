@@ -5,6 +5,7 @@
     'emptyMessage',
     'tone' => 'neutral',
     'url' => null,
+    'icon' => null,
 ])
 
 @php
@@ -21,7 +22,12 @@
 <div
     {{ $attributes->class(['rounded-xl border bg-white p-5 dark:bg-gray-900 '.$toneClasses]) }}>
     <div class="mb-3 flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ $title }}</h3>
+        <h3 class="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white">
+            @if (filled($icon))
+                <x-filament::icon :icon="$icon" class="h-5 w-5 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            @endif
+            <span>{{ $title }}</span>
+        </h3>
         <span
             class="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-700 dark:bg-primary-500/20 dark:text-primary-300">{{ $count }}</span>
     </div>

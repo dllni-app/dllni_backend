@@ -75,6 +75,7 @@ final class CleaningPaymentDomain implements PaymentCheckoutDomain
             } elseif ($snapshot['pricingRevision'] !== 1) {
                 throw new DomainException('INVALID_V3_PRICE_REVISION');
             }
+            app(CleaningV3MaterialPreparation::class)->assertAvailableForCheckout($snapshot, $data, $catalog, $oldBooking);
             $daily = isset($snapshot['dailyAppointments']);
             $recurring = ($data['recurrenceRule'] ?? null) !== null;
             if (($recurring && (! $daily || ! config('cleaning_v3_catalog.independent_daily_bookings_enabled', false)))

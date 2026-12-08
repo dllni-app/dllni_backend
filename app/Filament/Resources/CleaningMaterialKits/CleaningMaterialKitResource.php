@@ -38,16 +38,13 @@ final class CleaningMaterialKitResource extends Resource
 {
     protected static ?string $model = CleaningBookingMaterialKit::class;
 
+    protected static bool $shouldRegisterNavigation = false;
+
     protected static ?string $cluster = CleaningMaterialsCluster::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
-    protected static ?int $navigationSort = 14;
-
-    public static function shouldRegisterNavigation(): bool
-    {
-        return false;
-    }
+    protected static ?int $navigationSort = 20;
 
     public static function getNavigationGroup(): ?string
     {
@@ -56,7 +53,7 @@ final class CleaningMaterialKitResource extends Resource
 
     public static function getNavigationLabel(): string
     {
-        return __('cleaning_catalog.materials.kits');
+        return __('cleaning_catalog.materials.workspace.preparation');
     }
 
     public static function getModelLabel(): string
@@ -112,8 +109,15 @@ final class CleaningMaterialKitResource extends Resource
                     ->url(fn (CleaningBookingMaterialKit $record): ?string => $record->booking && CleaningBookingResource::canView($record->booking)
                         ? CleaningBookingResource::getUrl('view', ['record' => $record->booking]) : null)
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('booking', fn (Builder $b) => $b->where('booking_number', 'like', '%'.ltrim($search, '#').'%')))->sortable(),
-                TextColumn::make('status')->label(__('cleaning_catalog.materials.fields.status'))->badge()->formatStateUsing(fn (string $state): string => __('cleaning_catalog.materials.statuses.'.$state))->sortable(),
-                TextColumn::make('prepared_at')->label(__('cleaning_catalog.materials.fields.prepared_at'))->dateTime()->sortable(),
+                TextColumn::make('booking.scheduled_date')->label(__('cleaning_catalog.materials.workspace.booking_date'))->date()->sortable(),
+                TextColumn::make('status')->label(__('cleaning_catalog.materials.fields.status'))->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        CleaningBookingMaterialKit::PREPARING => 'warning',
+                        CleaningBookingMaterialKit::READY => 'info',
+                        CleaningBookingMaterialKit::RECEIVED => 'success',
+                        default => 'gray',
+                    })->formatStateUsing(fn (string $state): string => __('cleaning_catalog.materials.statuses.'.$state))->sortable(),
+                TextColumn::make('prepared_at')->label(__('cleaning_catalog.materials.fields.prepared_at'))->dateTime()->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('custodian')->label(__('cleaning_catalog.materials.fields.received_by'))
                     ->state(fn (CleaningBookingMaterialKit $record): ?string => $record->receivedBySupervisor?->name ?? $record->receivedByWorker?->user?->name)
                     ->description(fn (CleaningBookingMaterialKit $record): ?string => $record->received_by_supervisor_user_id !== null
@@ -131,7 +135,11 @@ final class CleaningMaterialKitResource extends Resource
                     ]),
             ])
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()->label(fn (CleaningBookingMaterialKit $record): string => $record->booking?->contract_version === 'v3'
+                    ? __($record->status === CleaningBookingMaterialKit::PREPARING
+                        ? 'cleaning_catalog.materials.workspace.review_preparation'
+                        : 'cleaning_catalog.materials.workspace.material_details')
+                    : __('filament-actions::edit.single.label')),
                 Action::make('receive_by_supervisor')
                     ->label('تسليم عهدة المواد للمشرف')
                     ->icon('heroicon-o-user-group')
@@ -204,7 +212,8 @@ final class CleaningMaterialKitResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['booking', 'receivedByWorker.user', 'receivedBySupervisor']);
+        return parent::getEloquentQuery()->whereDoesntHave('booking', fn (Builder $query) => $query->where('contract_version', 'v3'))
+            ->with(['booking', 'receivedByWorker.user', 'receivedBySupervisor']);
     }
 
     public static function canViewAny(): bool

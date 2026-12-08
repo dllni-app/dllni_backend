@@ -71,9 +71,9 @@ final class DeliveryOperationsHub extends Page
             'filters' => ['operation' => ['value' => $bucket], ...$companyFilters],
         ]) : null;
         $metrics = [
-            ['label' => 'تحتاج انتباه', 'value' => OperationalOrders::query(clone $orders, 'attention')->count(), 'tone' => 'danger', 'url' => $orderUrl('attention')],
-            ['label' => 'طلبات نشطة', 'value' => OperationalOrders::query(clone $orders, 'active')->count(), 'tone' => 'primary', 'url' => $orderUrl('active')],
-            ['label' => 'مندوبون متاحون', 'value' => DeliveryWorkEligibility::availableAcrossCompanies($drivers)->count(), 'tone' => 'success',
+            ['label' => 'تحتاج انتباه', 'icon' => 'heroicon-o-eye', 'value' => OperationalOrders::query(clone $orders, 'attention')->count(), 'tone' => 'danger', 'url' => $orderUrl('attention')],
+            ['label' => 'طلبات نشطة', 'icon' => 'heroicon-o-truck', 'value' => OperationalOrders::query(clone $orders, 'active')->count(), 'tone' => 'primary', 'url' => $orderUrl('active')],
+            ['label' => 'مندوبون متاحون', 'icon' => 'heroicon-o-users', 'value' => DeliveryWorkEligibility::availableAcrossCompanies($drivers)->count(), 'tone' => 'success',
                 'url' => DeliveryDriverResource::canViewAny() ? DeliveryDriverResource::getUrl('index', ['filters' => ['effective_available' => ['value' => '1'], ...$companyFilters]]) : null],
         ];
 
@@ -82,6 +82,7 @@ final class DeliveryOperationsHub extends Page
             $query = OperationalOrders::query(clone $orders, 'attention');
             $queues[] = [
                 'title' => 'الطلبات التي تحتاج انتباه',
+                'icon' => 'heroicon-o-eye',
                 'count' => (clone $query)->count(),
                 'items' => OperationalOrders::withAttentionReason($query, $company?->id)->with('company:id,name')->orderBy('attention_priority')->orderBy('updated_at')->orderBy('id')->limit(8)->get()
                     ->map(fn (DeliveryOrder $order): array => [
@@ -102,6 +103,7 @@ final class DeliveryOperationsHub extends Page
                 ->whereNotIn('id', DeliveryWorkEligibility::companyAcceptsWorkQuery(\Modules\Delivery\Models\DeliveryCompany::query())->select('id'));
             $followUps[] = [
                 'title' => 'شركات غير مؤهلة لاستقبال عمل جديد',
+                'icon' => 'heroicon-o-building-office-2',
                 'count' => (clone $restricted)->count(),
                 'url' => DeliveryCompanyResource::getUrl('index', ['filters' => ['eligible' => ['value' => '0'], ...$companyFilters]]),
             ];
@@ -113,6 +115,7 @@ final class DeliveryOperationsHub extends Page
                 ->when($company, fn ($query) => $query->whereHas('booking', fn ($order) => $order->where('company_id', $company->id)));
             $followUps[] = [
                 'title' => 'نزاعات توصيل مفتوحة',
+                'icon' => 'heroicon-o-chat-bubble-left-right',
                 'count' => (clone $disputes)->count(),
                 'url' => DeliveryDisputeResource::getUrl('index', ['filters' => ['open_cases' => ['value' => '1'], ...($company ? ['company_id' => ['company_id' => (string) $company->id]] : [])]]),
             ];
@@ -125,8 +128,8 @@ final class DeliveryOperationsHub extends Page
             'followUps' => $followUps,
             'asOf' => now()->format('Y-m-d H:i:s'),
             'workflowLinks' => array_values(array_filter([
-                \App\Filament\Pages\PlatformFinancialOperations::canAccess() ? ['label' => 'ماليات التوصيل', 'url' => \App\Filament\Pages\PlatformFinancialOperations::getUrl(['focus' => 'delivery', ...($company ? ['company' => (string) $company->id, 'owner' => 'company'] : [])]), 'tone' => 'neutral'] : null,
-                \App\Filament\Resources\SystemAlerts\SystemAlertResource::canViewAny() ? ['label' => 'تنبيهات النظام', 'url' => \App\Filament\Resources\SystemAlerts\SystemAlertResource::getUrl('index', ['filters' => ['booking_type' => ['value' => 'delivery_order']]]), 'tone' => 'neutral'] : null,
+                \App\Filament\Pages\PlatformFinancialOperations::canAccess() ? ['label' => 'ماليات التوصيل', 'icon' => 'heroicon-o-banknotes', 'url' => \App\Filament\Pages\PlatformFinancialOperations::getUrl(['focus' => 'delivery', ...($company ? ['company' => (string) $company->id, 'owner' => 'company'] : [])]), 'tone' => 'neutral'] : null,
+                \App\Filament\Resources\SystemAlerts\SystemAlertResource::canViewAny() ? ['label' => 'تنبيهات النظام', 'icon' => 'heroicon-o-bell', 'url' => \App\Filament\Resources\SystemAlerts\SystemAlertResource::getUrl('index', ['filters' => ['booking_type' => ['value' => 'delivery_order']]]), 'tone' => 'neutral'] : null,
             ])),
         ];
     }

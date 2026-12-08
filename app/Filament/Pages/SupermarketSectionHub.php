@@ -77,6 +77,7 @@ final class SupermarketSectionHub extends Page
         if ($canStores) {
             $metrics[] = [
                 'label' => __('supermarket_admin.metrics.total_stores'),
+                'icon' => 'heroicon-o-building-storefront',
                 'value' => SmStore::query()->where('is_active', true)->where(fn (Builder $query) => $query->whereNull('suspension_until')->orWhere('suspension_until', '<=', $now))->count(),
                 'tone' => 'neutral',
             ];
@@ -86,6 +87,7 @@ final class SupermarketSectionHub extends Page
                     ->with('store:id,name')->oldest('created_at');
                 $compliance[] = $this->queue(
                     __('supermarket_admin.queues.pending_documents'),
+                    'heroicon-o-document-text',
                     $pending,
                     fn (SmStoreDocument $document): array => $this->documentItem($document, $document->created_at?->diffForHumans() ?? '—'),
                     SmStoreDocumentResource::getUrl('index', ['filters' => ['verification_status' => ['value' => 'pending']]]),
@@ -96,6 +98,7 @@ final class SupermarketSectionHub extends Page
                     ->with('store:id,name')->orderBy('expires_at');
                 $compliance[] = $this->queue(
                     __('supermarket_admin.queues.expiring_documents'),
+                    'heroicon-o-calendar-days',
                     $expiring,
                     fn (SmStoreDocument $document): array => $this->documentItem($document, $document->expires_at?->format('Y-m-d') ?? '—'),
                     SmStoreDocumentResource::getUrl('index', ['filters' => ['expiring_documents' => ['isActive' => true]]]),
@@ -105,6 +108,7 @@ final class SupermarketSectionHub extends Page
             $suspended = SmStore::query()->where('suspension_until', '>', $now)->orderBy('suspension_until');
             $compliance[] = $this->queue(
                 __('supermarket_admin.queues.suspended_stores'),
+                'heroicon-o-building-storefront',
                 $suspended,
                 fn (SmStore $store): array => [
                     'label' => $store->name,
@@ -120,6 +124,7 @@ final class SupermarketSectionHub extends Page
         if ($canOrders) {
             $metrics[] = [
                 'label' => __('supermarket_admin.metrics.total_orders'),
+                'icon' => 'heroicon-o-shopping-cart',
                 'value' => SmOrder::query()->whereDate('created_at', $now->toDateString())->count(),
                 'tone' => 'neutral',
                 'url' => SmOrderResource::getUrl('index', ['filters' => ['created_today' => ['isActive' => true]]]),
@@ -129,6 +134,7 @@ final class SupermarketSectionHub extends Page
                 ->with(['store:id,name', 'disputes', 'deliveryOrder'])->oldest('created_at')->orderBy('id');
             $attentionQueue = $this->queue(
                 __('supermarket_admin.tabs.attention'),
+                'heroicon-o-eye',
                 $attention,
                 fn (SmOrder $order): array => [
                     'label' => $order->order_number.' - '.($order->store?->name ?? __('supermarket_admin.labels.unknown_store')),
@@ -141,6 +147,7 @@ final class SupermarketSectionHub extends Page
             $fulfillment[] = $attentionQueue;
             $metrics[] = [
                 'label' => __('supermarket_admin.tabs.attention'),
+                'icon' => 'heroicon-o-eye',
                 'value' => $attentionQueue['count'],
                 'tone' => $attentionQueue['count'] > 0 ? 'warning' : 'neutral',
                 'url' => $attentionQueue['url'],
@@ -153,6 +160,7 @@ final class SupermarketSectionHub extends Page
                 ->with(['order:id,order_number,store_id', 'order.store:id,name'])->oldest('created_at');
             $compliance[] = $this->queue(
                 __('supermarket_admin.queues.open_disputes'),
+                'heroicon-o-chat-bubble-left-right',
                 $open,
                 fn (SmOrderDispute $dispute): array => [
                     'label' => $dispute->ticket_number.' - '.($dispute->order?->order_number ?? '—'),
@@ -186,10 +194,11 @@ final class SupermarketSectionHub extends Page
         ];
     }
 
-    private function queue(string $title, Builder $query, callable $map, string $url): array
+    private function queue(string $title, string $icon, Builder $query, callable $map, string $url): array
     {
         return [
             'title' => $title,
+            'icon' => $icon,
             'count' => (clone $query)->reorder()->count(),
             'items' => $query->limit(3)->get()->map($map)->all(),
             'emptyMessage' => __('supermarket_admin.queues.empty'),

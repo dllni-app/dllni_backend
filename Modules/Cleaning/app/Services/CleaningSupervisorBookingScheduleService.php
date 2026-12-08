@@ -46,7 +46,8 @@ final class CleaningSupervisorBookingScheduleService
         $windows = [];
         if ($booking->contract_version === 'v3' || (string) $booking->booking_kind === 'open_time') {
             foreach ($booking->sessions()->get() as $session) {
-                if ($booking->contract_version === 'v3' && ($session->isTerminal() || $session->supervision_mode !== CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR)) {
+                if ($booking->contract_version === 'v3' && ($session->isTerminal()
+                    || ! app(CleaningGroupCustodyPolicy::class)->visitRequiresSupervisor($session))) {
                     continue;
                 }
                 $start = $session->startsAt();

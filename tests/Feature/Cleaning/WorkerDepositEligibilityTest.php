@@ -16,10 +16,10 @@ use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
-use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\CleaningBookingWorkerAssignment;
 use Modules\Cleaning\Services\DepositService;
 use Modules\User\Services\UserCleaningOrderService;
+use Tests\Support\HistoricalCleaningBookingFixture;
 
 function seedDepositSettings(array $overrides = []): CleaningDepositSetting
 {
@@ -83,7 +83,7 @@ it('records automatic commission and consumes deposit before debt', function ():
     seedDepositSettings();
     $worker = Worker::factory()->create(['trust_score' => 80]);
     seedWorkerDeposit($worker, 1000);
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::Completed,
     ]);
@@ -109,7 +109,7 @@ it('marks worker ineligible when the allowance is exhausted by administration ma
     $service = app(DepositService::class);
     expect($service->isWorkerEligibleForNewRequests($worker))->toBeTrue();
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::Completed,
     ]);
@@ -128,7 +128,7 @@ it('deducts completed administration margin from the deposit without reducing al
     $user = User::factory()->create();
     $worker = Worker::factory()->create(['user_id' => $user->id, 'trust_score' => 80]);
     seedWorkerDeposit($worker, 1000000, 1000000);
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::Completed,
     ]);
@@ -200,7 +200,7 @@ it('does not apply trust penalty when rejecting before accept', function (): voi
     seedWorkerDeposit($worker, 5000);
     Sanctum::actingAs($workerUser);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Pending,
         'worker_id' => null,
     ]);
@@ -219,7 +219,7 @@ it('applies trust penalty when rejecting after accept', function (): void {
     seedWorkerDeposit($worker, 5000);
     Sanctum::actingAs($workerUser);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::WorkerAssigned,
         'worker_id' => $worker->id,
     ]);
@@ -255,7 +255,7 @@ it('charges commission when the customer confirms completion', function (): void
     $worker = Worker::factory()->create(['trust_score' => 80]);
     seedWorkerDeposit($worker, 50);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::AwaitingCustomerCompletion,
         'customer_id' => User::factory()->create()->id,
@@ -316,7 +316,7 @@ it('excludes workers whose debt exceeds their individual limit from new-order no
         ]);
         seedWorkerDeposit($eligibleWorker, 5000000, 0);
 
-        $booking = CleaningBooking::factory()->create([
+        $booking = HistoricalCleaningBookingFixture::create([
             'worker_id' => null,
             'status' => CleaningBookingStatus::Pending->value,
             'gender_preference' => 'any',
@@ -342,7 +342,7 @@ it('allows start travel with an allowance without requiring a deposit minimum', 
     seedWorkerDeposit($worker, 0, 5000);
     Sanctum::actingAs($workerUser);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::WorkerAssigned,
         'scheduled_date' => now()->format('Y-m-d'),

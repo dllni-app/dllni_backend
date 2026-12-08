@@ -36,7 +36,7 @@ final class CleaningOverview extends Page
 
     public static function getNavigationLabel(): string
     {
-        return 'نظرة عامة';
+        return __('cleaning_admin.overview.title');
     }
 
     public static function hasCleaningAccess(): bool
@@ -77,7 +77,7 @@ final class CleaningOverview extends Page
             CleaningBannerResource::class,
         ] as $resource) {
             if ($resource::canViewAny()) {
-                $links[] = ['label' => $resource::getNavigationLabel(), 'url' => $resource::getUrl('index')];
+                $links[] = ['label' => $resource::getNavigationLabel(), 'url' => $resource::getUrl('index'), 'icon' => $resource::getNavigationIcon()];
             }
         }
 
@@ -101,28 +101,25 @@ final class CleaningOverview extends Page
         $inventory = [];
         $materials = \App\Filament\Resources\CleaningMaterials\CleaningMaterialResource::class;
         $equipment = \App\Filament\Resources\CleaningSpecialServiceEquipment\CleaningSpecialServiceEquipmentResource::class;
-        $reservations = \App\Filament\Resources\CleaningEquipmentReservations\CleaningEquipmentReservationResource::class;
-        $kits = \App\Filament\Resources\CleaningMaterialKits\CleaningMaterialKitResource::class;
         if ($materials::canViewAny()) {
             $inventory[] = ['label' => 'مواد تحتاج إعادة تزويد',
+                'icon' => 'heroicon-o-cube',
                 'value' => \Modules\Cleaning\Models\CleaningMaterial::query()->where('is_active', true)->whereColumn('stock_quantity', '<=', 'low_stock_threshold')->count(),
                 'url' => $materials::getUrl('index'), 'tone' => 'warning'];
         }
         if ($equipment::canViewAny()) {
             $inventory[] = ['label' => 'معدات تحتاج متابعة',
+                'icon' => 'heroicon-o-wrench-screwdriver',
                 'value' => \Modules\Cleaning\Models\CleaningSpecialServiceEquipment::query()->whereIn('status', ['maintenance', 'broken', 'lost'])->count(),
                 'url' => $equipment::getUrl('index'), 'tone' => 'warning'];
         }
-        if ($kits::canViewAny()) {
-            $inventory[] = ['label' => 'مواد بانتظار التجهيز',
-                'value' => \Modules\Cleaning\Models\CleaningBookingMaterialKit::query()->where('status', 'preparing')->count(),
-                'url' => $kits::getUrl('index'), 'tone' => 'warning'];
-        }
-        if ($reservations::canViewAny()) {
-            $inventory[] = ['label' => 'معدات بانتظار اعتماد الإرجاع',
-                'value' => \Modules\Cleaning\Models\CleaningEquipmentReservation::query()->whereNull('payment_quote_id')
-                    ->whereIn('status', ['return_pending_confirmation', 'failure_pending_confirmation'])->count(),
-                'url' => $reservations::getUrl('index', ['filters' => ['return_review' => ['value' => 'pending']]]), 'tone' => 'warning'];
+        if (CleaningInventoryOperations::canAccess()) {
+            foreach (['stock_issue', 'awaiting_return'] as $status) {
+                $inventory[] = ['label' => __('cleaning_inventory_operations.filters.'.$status),
+                    'icon' => $status === 'stock_issue' ? 'heroicon-o-archive-box' : 'heroicon-o-arrow-uturn-left',
+                    'value' => CleaningInventoryOperations::queryFor($status)->count(),
+                    'url' => CleaningInventoryOperations::getUrl(['status' => $status]), 'tone' => 'warning'];
+            }
         }
         return ['bookings' => CleaningDashboardSummary::bookings(), 'links' => $links, 'alerts' => $alerts, 'inventory' => $inventory];
     }

@@ -108,16 +108,15 @@ final class CleaningEquipmentHandoverService
                 if ($visit->isTerminal() || ! app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visit)) {
                     throw ValidationException::withMessages(['equipment' => ['The visit is not open for equipment handover.']]);
                 }
-                if ($visit->supervision_mode === \Modules\Cleaning\Models\CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR) {
+                app(CleaningCustomerPayment::class)->assertCollected($booking);
+                $policy = app(CleaningGroupCustodyPolicy::class);
+                if ($policy->usesSupervisorCustody($booking)) {
                     $locked->supervisor_user_id = app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($booking);
                     $locked->worker_id = null;
                 } else {
-                    $workers = $visit->workerAssignments()->whereNull('released_at')
-                        ->whereIn('status', \Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus::acceptedValues())
-                        ->pluck('worker_id')->map(fn ($id): int => (int) $id)->unique()->values();
-                    $recipient = $recipientWorkerId ?? ($workers->count() === 1 ? $workers->first() : null);
-                    if ($recipient === null || ! $workers->containsStrict($recipient)) {
-                        throw ValidationException::withMessages(['recipientWorkerId' => ['Select an assigned worker for this visit.']]);
+                    $recipient = $policy->individualWorkerId($booking, $visit);
+                    if ($recipient === null || ($recipientWorkerId !== null && $recipientWorkerId !== $recipient)) {
+                        throw ValidationException::withMessages(['recipientWorkerId' => ['The visit must have exactly one accepted worker.']]);
                     }
                     $locked->worker_id = $recipient;
                     $locked->supervisor_user_id = null;

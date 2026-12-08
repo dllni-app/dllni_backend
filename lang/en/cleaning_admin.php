@@ -202,7 +202,6 @@ return [
         'supervisor_cash' => 'Supervisor cash accounts',
         'understaffed' => 'Understaffed',
         'supervisor_review' => 'Supervisor review',
-        'financial_review' => 'Financial review',
         'pending_schedule_change' => 'Pending schedule change',
         'pending_price_change' => 'Pending price adjustment',
         'customer_incident' => 'Customer incident recorded',
@@ -284,7 +283,7 @@ return [
     ],
 
     'overview' => [
-        'title' => 'Live Command Center',
+        'title' => 'Overview (Cleaning)',
         'tooltip' => 'Live overview: KPIs, today\'s bookings, disputes, SOS and system alerts with quick actions.',
         'subheading' => 'Live overview of KPIs, today\'s bookings, open disputes, SOS and system alerts with quick actions for contact or resolution.',
         'kpis' => [

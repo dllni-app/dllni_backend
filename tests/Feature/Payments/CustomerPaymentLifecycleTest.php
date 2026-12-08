@@ -43,6 +43,9 @@ final class CustomerPaymentLifecycleTest extends TestCase
         config([
             'shamcash.checkout_enabled' => true,
             'shamcash.sandbox_enabled' => true,
+            'shamcash.commerce_required' => false,
+            'shamcash.refunds_enabled' => false,
+            'shamcash.reconciliation_enabled' => false,
             'shamcash.sandbox.base_url' => 'https://sandbox.example.test',
             'shamcash.sandbox.api_host' => 'sandbox.example.test',
             'shamcash.sandbox.payment_host' => 'checkout.example.test',

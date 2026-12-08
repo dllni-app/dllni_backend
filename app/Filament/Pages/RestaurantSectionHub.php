@@ -72,6 +72,7 @@ final class RestaurantSectionHub extends Page
         $kpis = array_values(array_filter([
             $canRestaurants ? [
                 'label' => __('restaurant_admin.hub.kpis.active_restaurants'),
+                'icon' => 'heroicon-o-building-storefront',
                 'value' => Restaurant::query()->where('is_active', true)->where(fn ($q) => $q->whereNull('suspension_until')->orWhere('suspension_until', '<=', $now))->count(),
                 'url' => RestaurantResource::getUrl('index', ['tab' => 'enabled']),
                 'tone' => 'success',
@@ -79,6 +80,7 @@ final class RestaurantSectionHub extends Page
             ] : null,
             $canDisputes ? [
                 'label' => __('restaurant_admin.hub.kpis.open_disputes'),
+                'icon' => 'heroicon-o-chat-bubble-left-right',
                 'value' => RestaurantOrderDispute::query()->whereIn('status', [
                     RestaurantDisputeStatus::Open->value,
                     RestaurantDisputeStatus::UnderReview->value,
@@ -89,6 +91,7 @@ final class RestaurantSectionHub extends Page
             ] : null,
             $canOrders ? [
                 'label' => __('restaurant_admin.hub.kpis.active_orders'),
+                'icon' => 'heroicon-o-clipboard-document-list',
                 'value' => RestaurantOrderAttention::active(Order::query())->count(),
                 'url' => OrderResource::getUrl('index', ['tab' => 'active']),
                 'tone' => 'primary',
@@ -96,6 +99,7 @@ final class RestaurantSectionHub extends Page
             ] : null,
             $canOrders ? [
                 'label' => __('restaurant_admin.hub.kpis.attention_orders'),
+                'icon' => 'heroicon-o-eye',
                 'value' => RestaurantOrderAttention::query(Order::query())->count(),
                 'url' => OrderResource::getUrl('index', ['tab' => 'attention']),
                 'tone' => 'warning',
@@ -124,24 +128,28 @@ final class RestaurantSectionHub extends Page
         $checklist = $canRestaurants ? [
             [
                 'label' => __('restaurant_admin.hub.checklist.missing_operating_hours'),
+                'icon' => 'heroicon-o-clock',
                 'value' => Restaurant::query()->adminMissingOperatingHours()->count(),
                 'url' => RestaurantAdminUrls::restaurantsIndex(RestaurantAdminReadinessFilter::MissingOperatingHours),
                 'tone' => 'warning',
             ],
             [
                 'label' => __('restaurant_admin.hub.checklist.missing_cuisine_types'),
+                'icon' => 'heroicon-o-tag',
                 'value' => Restaurant::query()->adminMissingCuisineTypes()->count(),
                 'url' => RestaurantAdminUrls::restaurantsIndex(RestaurantAdminReadinessFilter::MissingCuisineTypes),
                 'tone' => 'warning',
             ],
             [
                 'label' => __('restaurant_admin.hub.checklist.missing_active_products'),
+                'icon' => 'heroicon-o-cube',
                 'value' => Restaurant::query()->adminMissingAvailableProducts()->count(),
                 'url' => RestaurantAdminUrls::restaurantsIndex(RestaurantAdminReadinessFilter::MissingAvailableProducts),
                 'tone' => 'danger',
             ],
             [
                 'label' => 'وثائق منتهية أو تنتهي خلال 30 يوم',
+                'icon' => 'heroicon-o-document-text',
                 'value' => RestaurantDocument::query()
                     ->whereNotNull('expires_at')
                     ->where('expires_at', '<=', $now->copy()->addDays(30))

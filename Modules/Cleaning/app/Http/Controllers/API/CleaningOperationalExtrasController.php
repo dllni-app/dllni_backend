@@ -16,6 +16,7 @@ final class CleaningOperationalExtrasController
 {
     public function receiveKit(Request $request, CleaningBooking $cleaning_booking, CleaningOperationalExtrasService $service): JsonResponse
     {
+        abort_if($cleaning_booking->contract_version === 'v3', 409, 'V3_USE_SUPPLIES_RECEIPT');
         $kit = $service->receiveMaterialKit($cleaning_booking, $this->worker($request));
         return response()->json(['success' => true, 'data' => ['materialKit' => $kit]]);
     }
@@ -39,6 +40,7 @@ final class CleaningOperationalExtrasController
 
     public function acknowledgeEquipment(Request $request, CleaningEquipmentReservation $reservation, CleaningOperationalExtrasService $service): JsonResponse
     {
+        abort_if($reservation->booking?->contract_version === 'v3', 409, 'V3_USE_SUPPLIES_RECEIPT');
         return response()->json(['success' => true, 'data' => ['reservation' => $service->acknowledgeEquipment($reservation, $this->worker($request))]]);
     }
 

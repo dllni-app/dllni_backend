@@ -92,7 +92,6 @@ final class CleaningV3InventoryBookingDemoSeeder extends Seeder
             Mail::fake();
 
             $customer = User::query()->where('email', 'cleaning.customer@dllni.sy')->firstOrFail();
-            $admin = User::role(['admin', 'Super Admin'])->firstOrFail();
             UserAddress::query()->updateOrCreate(['user_id' => $customer->id, 'label' => 'Cleaning demo home'], [
                 'street' => 'Demo home - Midan', 'city' => 'Aleppo', 'latitude' => 36.2132, 'longitude' => 37.1595,
                 'is_default' => true,
@@ -102,12 +101,12 @@ final class CleaningV3InventoryBookingDemoSeeder extends Seeder
                 throw new RuntimeException('Cleaning demo address unavailable.');
             }
             $scenarios = [
-                ['service.carpet-wash', 5, 'platform_all', false],
-                ['service.sofa-steam', 2, 'platform_all', true],
-                ['service.window-cleaning', 2, 'customer_all', false],
-                ['service.oven-interior', 1, 'platform_all', true],
+                ['service.carpet-wash', 5, 'platform_all', 1],
+                ['service.sofa-steam', 2, 'platform_all', 2],
+                ['service.window-cleaning', 2, 'customer_all', 1],
+                ['service.oven-interior', 1, 'platform_all', 1],
             ];
-            foreach ($scenarios as $i => [$item, $quantity, $choice, $prepare]) {
+            foreach ($scenarios as $i => [$item, $quantity, $choice, $workers]) {
                 $idempotencyKey = 'cleaning-inventory-demo-'.($i + 1);
                 $existing = DB::table('customer_payment_checkouts')->where('section', 'cleaning')
                     ->where('user_id', $customer->id)->where('idempotency_key', $idempotencyKey)->first();
@@ -116,7 +115,7 @@ final class CleaningV3InventoryBookingDemoSeeder extends Seeder
                         throw new RuntimeException('Incomplete cleaning demo checkout; review before reseeding.');
                     }
                     $receipt = json_decode((string) $existing->receipt, true, flags: JSON_THROW_ON_ERROR);
-                    $this->finishScenario($receipt, $customer, $admin, $prepare);
+                    $this->finishScenario($receipt, $customer);
                     continue;
                 }
                 Auth::setUser($customer);
@@ -132,7 +131,7 @@ final class CleaningV3InventoryBookingDemoSeeder extends Seeder
                     'appointments' => [['appointmentKey' => 'inventory-demo-'.($i + 1), 'visits' => [[
                         'occurrenceKey' => 'inventory-demo-visit-'.($i + 1),
                         'scheduledDate' => $date, 'scheduledTime' => '09:00', 'durationMinutes' => 180,
-                        'requiredWorkers' => 1,
+                        'requiredWorkers' => $workers,
                     ]]]],
                 ];
                 $preview = $this->data(app()->call(app(CleaningV3VisitPlanPreviewController::class), ['request' => $this->request($form, $customer)]));
@@ -155,7 +154,7 @@ final class CleaningV3InventoryBookingDemoSeeder extends Seeder
                     $state = DB::table('customer_payment_checkouts')->where('id', $checkout['checkoutId'])->value('state');
                     throw new RuntimeException('Cleaning demo booking finalization failed: '.$state);
                 }
-                $this->finishScenario($receipt, $customer, $admin, $prepare);
+                $this->finishScenario($receipt, $customer);
             }
         } finally {
             config($previous);
@@ -170,22 +169,23 @@ final class CleaningV3InventoryBookingDemoSeeder extends Seeder
         }
     }
 
-    private function finishScenario(array $receipt, User $customer, User $admin, bool $prepare): void
+    private function finishScenario(array $receipt, User $customer): void
     {
         $booking = CleaningBooking::query()->where('customer_id', $customer->id)
             ->whereKey($receipt['bookings'][0]['bookingId'] ?? 0)->firstOrFail();
         if ($booking->status->value !== 'pending' || $booking->workerAssignments()->exists()) {
             return;
         }
+        // New checkouts allocate during finalization. On reseed, retry only
+        // unallocated paid bookings without changing their signed requirements.
+        if ($booking->payment_change_hold_id === null && $booking->materialKit()->where('status', 'preparing')->exists()) {
+            app(CleaningV3MaterialPreparation::class)->allocate($booking);
+        }
         $admission = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
             ->admitAutomatically((int) $booking->id);
         if (! $admission['approved']) {
             $this->command?->warn('Cleaning demo admission held: '.implode(', ', $admission['blockers']));
             return;
-        }
-        if ($prepare && $booking->materialKit()->where('status', 'preparing')->exists()) {
-            Auth::setUser($admin);
-            app(CleaningV3MaterialPreparation::class)->prepare($booking, $admin->id);
         }
     }
 

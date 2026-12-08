@@ -24,13 +24,13 @@ final class CleaningV3EquipmentResumeGuard
             ->where('status', 'acknowledged')->whereNotNull('acknowledged_at')
             ->whereHas('equipment', fn ($asset) => $asset->where('is_active', true)->where('status', 'in_use'))
             ->lockForUpdate()->get();
-        $supervised = $visit->supervision_mode === CleaningBookingSession::SUPERVISION_MODE_SUPERVISOR;
+        $policy = app(CleaningGroupCustodyPolicy::class);
+        $supervised = $policy->usesSupervisorCustody($visit->booking);
         $supervisor = $supervised ? app(CleaningSupervisorAssignmentService::class)->activeSupervisorId($visit->booking) : null;
-        $workers = $visit->workerAssignments()->whereNull('released_at')
-            ->whereIn('status', \Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus::acceptedValues())->pluck('worker_id')->map(fn ($id): int => (int) $id);
+        $worker = $supervised ? null : $policy->individualWorkerId($visit->booking, $visit);
         if ($rows->count() !== $expected || $rows->contains(fn ($row): bool => $supervised
-            ? ($supervisor === null || (int) $row->supervisor_user_id !== $supervisor)
-            : ! $workers->containsStrict((int) $row->worker_id))) {
+            ? ($supervisor === null || (int) $row->supervisor_user_id !== $supervisor || $row->worker_id !== null)
+            : ($worker === null || (int) $row->worker_id !== $worker || $row->supervisor_user_id !== null))) {
             throw new DomainException('V3_EQUIPMENT_NOT_RECEIVED');
         }
     }

@@ -262,9 +262,6 @@ final class CleaningBookingsTable
                         'understaffed' => __('cleaning_admin.booking_workspace.understaffed'),
                         'supervisor_review' => __('cleaning_admin.booking_workspace.supervisor_review'),
                         'preparation_review' => __('cleaning_admin.booking_workspace.preparation_review'),
-                        ...(\Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized() ? [
-                            'financial_review' => __('cleaning_admin.booking_workspace.financial_review'),
-                        ] : []),
                         ...(\App\Filament\Resources\CleaningScheduleChangeRequests\CleaningScheduleChangeRequestResource::canViewAny() ? [
                             'pending_schedule_change' => __('cleaning_admin.booking_workspace.pending_schedule_change'),
                         ] : []),
@@ -280,8 +277,6 @@ final class CleaningBookingsTable
                             'understaffed' => $reporting->understaffedBookingsQuery($query),
                             'supervisor_review' => $reporting->supervisorReviewBookingsQuery($query),
                             'preparation_review' => $reporting->preparationReviewBookingsQuery($query),
-                            'financial_review' => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
-                                ? $reporting->financialReviewBookingsQuery($query) : $query->whereRaw('1 = 0'),
                             'pending_schedule_change' => \App\Filament\Resources\CleaningScheduleChangeRequests\CleaningScheduleChangeRequestResource::canViewAny()
                                 ? $reporting->pendingScheduleChangesQuery($query) : $query->whereRaw('1 = 0'),
                             'pending_price_change' => $reporting->pendingPriceChangesQuery($query),

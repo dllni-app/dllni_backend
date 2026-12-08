@@ -125,57 +125,6 @@ final class CleaningOperationsReportingService
                         ->where('supervised_state', 'verification_pending')))));
     }
 
-    /**
-     * Read-only review queue, not a payable or funding determination.
-     * Call only within the existing financial authorization boundary.
-     */
-    public function financialReviewBookingsQuery(Builder $query): Builder
-    {
-        $ids = [];
-        $exposure = app(CleaningBookingFinancialExposureService::class);
-        $audit = app(CleaningSettledVisitFundingAuditService::class);
-        CleaningBooking::query()
-            ->where(fn (Builder $q): Builder => $q
-                ->whereNotNull('property_details->_time_period_v2')
-                ->orWhereHas('sessions', fn (Builder $s): Builder => $s->where('payment_status', 'settled'))
-                ->orWhere(fn (Builder $held): Builder => $this->heldBookingsQuery($held))
-                ->orWhere(fn (Builder $v3): Builder => $v3->where('contract_version', 'v3')
-                    ->whereHas('sessions', fn (Builder $s): Builder => $s->where('status', 'completed')
-                        ->where(fn (Builder $payment): Builder => $payment->whereNull('payment_status')->orWhere('payment_status', '!=', 'settled')))))
-            ->chunkById(200, function ($bookings) use (&$ids, $exposure, $audit): void {
-                foreach ($bookings as $booking) {
-                    if (($booking->contract_version !== 'v3' && ($exposure->forBooking($booking)['gap'] ?? 0) > 0)
-                        || $audit->unresolved($booking) !== []
-                        || $this->requiresFundingReview($booking)
-                        || ($booking->contract_version === 'v3' && $booking->sessions()->where('status', 'completed')
-                            ->where(fn (Builder $payment): Builder => $payment->whereNull('payment_status')->orWhere('payment_status', '!=', 'settled'))->exists())) {
-                        $ids[] = $booking->id;
-                    }
-                }
-            });
-
-        return $query->whereIn('cleaning_bookings.id', $ids);
-    }
-
-    private function requiresFundingReview(CleaningBooking $booking): bool
-    {
-        if ($booking->contract_version !== 'v3' || data_get($booking->property_details, 'v3_admission_hold') !== true) {
-            return false;
-        }
-        foreach ($booking->sessions()->whereNotIn('status', CleaningBookingSessionStatus::terminalValues())->get() as $session) {
-            try {
-                $funding = app(CleaningV3OperationalFundingService::class)->requirement($booking, $session);
-                if (! CleaningV3OperationalFundingService::payable($funding)) {
-                    return true;
-                }
-            } catch (\DomainException) {
-                // Invalid/unresolvable quotes stay in operational review;
-                // do not infer a financial obligation from malformed data.
-            }
-        }
-        return false;
-    }
-
     public function pendingScheduleChangesQuery(Builder $query): Builder
     {
         return $query->whereHas('scheduleChangeRequests', fn (Builder $q): Builder => $q->where('status', 'pending'));
@@ -219,12 +168,12 @@ final class CleaningOperationsReportingService
                             ->where('expires_at', '>', now('UTC'))))));
     }
 
-    /** Actionable populations, counted as bookings rather than case/session rows. */
-    public function needsAttentionQuery(Builder $query, bool $includeFinance = false, bool $includeSchedule = false): Builder
+    /** Operational follow-up only; customer payment exceptions belong to payment reconciliation. */
+    public function needsAttentionQuery(Builder $query, bool $includeSchedule = false): Builder
     {
         $dispatchBookings = array_unique(array_values($this->openV3DispatchBookings(includeReschedule: true)));
 
-        return $query->where(function (Builder $attention) use ($dispatchBookings, $includeFinance, $includeSchedule): void {
+        return $query->where(function (Builder $attention) use ($dispatchBookings, $includeSchedule): void {
             $attention->where(fn (Builder $held): Builder => $this->heldBookingsQuery($held))
                 ->orWhereIn('id', $dispatchBookings)
                 ->orWhereHas('disputes', fn (Builder $disputes): Builder => $disputes->whereIn('status', [
@@ -242,9 +191,6 @@ final class CleaningOperationsReportingService
                 ->orWhere(fn (Builder $preparation): Builder => $this->preparationReviewBookingsQuery($preparation))
                 ->orWhere(fn (Builder $price): Builder => $this->pendingPriceChangesQuery($price))
                 ->orWhere(fn (Builder $extension): Builder => $this->pendingExtensionsQuery($extension));
-            if ($includeFinance) {
-                $attention->orWhere(fn (Builder $financial): Builder => $this->financialReviewBookingsQuery($financial));
-            }
             if ($includeSchedule) {
                 $attention->orWhere(fn (Builder $schedule): Builder => $this->pendingScheduleChangesQuery($schedule));
             }

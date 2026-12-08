@@ -13,8 +13,8 @@ return [
     ],
     'hub' => [
         'catalog' => 'Food catalog',
-        'nav_title' => 'Overview',
-        'page_title' => 'Restaurant overview',
+        'nav_title' => 'Overview (Restaurants)',
+        'page_title' => 'Overview (Restaurants)',
         'page_description' => 'Monitor restaurants, orders, disputes, and readiness gaps from one place.',
         'title' => 'Restaurant Operations Hub',
         'description' => 'Open any restaurant management area from this section.',

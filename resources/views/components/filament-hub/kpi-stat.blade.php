@@ -4,6 +4,7 @@
     'hint' => null,
     'url' => null,
     'tone' => 'neutral',
+    'icon' => null,
     'badge' => null,
     'valueSize' => '2xl',
     'cardPadding' => 'p-5',
@@ -43,8 +44,15 @@
 @if ($interactive)
     <a href="{{ $url }}"
         {{ $attributes->class([$cardClass, 'block transition '.$actionClass.' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900']) }}>
-        <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ $label }}</div>
-        <div class="{{ $valueClasses }}">{{ $displayValue }}</div>
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ $label }}</div>
+                <div class="{{ $valueClasses }}">{{ $displayValue }}</div>
+            </div>
+            @if (filled($icon))
+                <x-filament::icon :icon="$icon" class="h-6 w-6 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            @endif
+        </div>
         @if (filled($badge))
             <div class="mt-2 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200">
                 {{ $badge }}
@@ -56,8 +64,15 @@
     </a>
 @else
     <div {{ $attributes->class([$cardClass]) }}>
-        <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ $label }}</div>
-        <div class="{{ $valueClasses }}">{{ $displayValue }}</div>
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <div class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ $label }}</div>
+                <div class="{{ $valueClasses }}">{{ $displayValue }}</div>
+            </div>
+            @if (filled($icon))
+                <x-filament::icon :icon="$icon" class="h-6 w-6 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+            @endif
+        </div>
         @if (filled($badge))
             <div class="mt-2 inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200">
                 {{ $badge }}

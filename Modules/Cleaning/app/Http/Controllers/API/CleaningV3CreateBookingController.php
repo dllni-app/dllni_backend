@@ -189,6 +189,9 @@ final class CleaningV3CreateBookingController
                     app(\Modules\Cleaning\Services\CleaningV3PendingRevisionService::class)->assertSameVisits($existingVisits, $data, $review);
                     if ($payment !== null) {
                         app(CleaningPaymentDomain::class)->applyRevisionDelta($payment, $existingBooking, $snapshot);
+                        // Only the accepted paid replacement releases the prior
+                        // unissued reservation. Old material movements remain.
+                        app(\Modules\Cleaning\Services\CleaningMaterialInventoryService::class)->releaseForBooking($existingBooking);
                     }
                     $existingVisits = $existingVisits->keyBy('occurrence_key');
                 } elseif ($snapshot['pricingRevision'] !== 1) {
@@ -371,7 +374,6 @@ final class CleaningV3CreateBookingController
                 // existing admission service. Supervisor assignment and
                 // inventory handover are not prerequisites for worker search.
                 foreach ($bookings as $confirmedBooking) {
-                    app(\Modules\Cleaning\Services\CleaningV3MaterialPreparation::class)->ensureKit($confirmedBooking);
                     if ($payment === null) {
                         $admission = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
                             ->admitAutomatically((int) $confirmedBooking->id);
