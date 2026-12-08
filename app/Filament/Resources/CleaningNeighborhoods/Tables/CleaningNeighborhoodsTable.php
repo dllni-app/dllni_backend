@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningNeighborhoods\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Resources\CleaningNeighborhoods\CleaningNeighborhoodResource;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
@@ -32,9 +32,8 @@ final class CleaningNeighborhoodsTable
                     ->label(__('cleaning_admin.cleaning_neighborhoods.fields.city_name'))
                     ->badge()
                     ->searchable(),
-                IconColumn::make('is_active')
-                    ->label(__('cleaning_admin.cleaning_neighborhoods.fields.is_active'))
-                    ->boolean(),
+                AdminBooleanStatus::column('is_active')
+                    ->label(__('cleaning_admin.cleaning_neighborhoods.fields.is_active')),
             ])
             ->filters([
                 TernaryFilter::make('is_active')

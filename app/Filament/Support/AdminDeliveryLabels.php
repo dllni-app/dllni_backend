@@ -25,7 +25,7 @@ final class AdminDeliveryLabels
 
     public static function vehicleType(?string $type): string
     {
-        return self::translated('delivery_company.drivers.enums.vehicle_type', $type);
+        return self::translated('delivery_company.drivers.enums.vehicle_type', $type === 'motorcycle' ? 'motorbike' : $type);
     }
 
     public static function dispatchPhase(?string $phase): string
@@ -69,6 +69,14 @@ final class AdminDeliveryLabels
         return self::orderStatus($status);
     }
 
+    public static function actorType(?string $actor): string
+    {
+        return match ($actor) {
+            'user', 'delivery_driver', 'system' => __('delivery_admin.operations.actor_'.$actor),
+            default => __('delivery_admin.operations.actor_unknown'),
+        };
+    }
+
     public static function note(?string $note): string
     {
         if ($note === null || mb_trim($note) === '') {
@@ -80,6 +88,7 @@ final class AdminDeliveryLabels
             'All eligible drivers rejected or timed out.' => 'delivery_company.orders.system_notes.driver_pool_exhausted',
             'No drivers in current radius; expanding search.' => 'delivery_company.orders.system_notes.no_drivers_in_radius',
             'Company is suspended.' => 'delivery_company.orders.system_notes.company_suspended',
+            'Company dispatch paused by platform.' => 'delivery_admin.governance.paused',
             default => null,
         };
 

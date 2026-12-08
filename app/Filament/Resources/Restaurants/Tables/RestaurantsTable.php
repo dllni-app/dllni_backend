@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Restaurants\Tables;
 
 use App\Enums\RestaurantAdminReadinessFilter;
-use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
+use Modules\Resturants\Models\Restaurant;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -20,14 +20,25 @@ final class RestaurantsTable
         return $table
             ->columns([
                 TextColumn::make('name')->label('المطعم')->searchable()->sortable(),
-                TextColumn::make('city')->label('المدينة')->searchable(),
+                TextColumn::make('city')->label('المدينة')->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('district')->label('الحي')->searchable(),
-                TextColumn::make('reputation_score')->label('نقاط الثقة')->sortable(),
-                TextColumn::make('warning_count')->label('التحذيرات')->sortable(),
-                TextColumn::make('visibility_score')->label('درجة الظهور')->sortable(),
+                TextColumn::make('reputation_score')->label('نقاط الثقة')->sortable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('warning_count')->label('التحذيرات')->sortable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('visibility_score')->label('درجة الظهور')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('average_rating')->label('متوسط التقييم')->sortable(),
-                IconColumn::make('is_active')->boolean()->label('نشط'),
-                TextColumn::make('suspension_until')->label('تعليق حتى')->dateTime('Y-m-d H:i')->placeholder('—'),
+                TextColumn::make('administrative_status')->label('الحالة')->badge()
+                    ->state(fn (Restaurant $record): string => match (true) {
+                        $record->suspension_until?->isFuture() ?? false => 'موقوف إدارياً',
+                        ! $record->is_active => 'غير مفعّل',
+                        $record->is_temporarily_closed => 'مغلق مؤقتاً',
+                        default => 'مفعّل',
+                    })->color(fn (string $state): string => match ($state) {
+                        'موقوف إدارياً' => 'danger',
+                        'مغلق مؤقتاً' => 'warning',
+                        'مفعّل' => 'success',
+                        default => 'gray',
+                    }),
+                TextColumn::make('suspension_until')->label('تعليق حتى')->dateTime('Y-m-d H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('readiness')
@@ -46,11 +57,11 @@ final class RestaurantsTable
                             RestaurantAdminReadinessFilter::MissingOperatingHours => $query->adminMissingOperatingHours(),
                             RestaurantAdminReadinessFilter::MissingCuisineTypes => $query->adminMissingCuisineTypes(),
                             RestaurantAdminReadinessFilter::MissingAvailableProducts => $query->adminMissingAvailableProducts(),
-                            RestaurantAdminReadinessFilter::MissingActiveOffers => $query->adminMissingActiveOffers(),
-                            RestaurantAdminReadinessFilter::MissingActiveCoupons => $query->adminMissingActiveCoupons(),
                             default => $query,
                         };
                     }),
+                Filter::make('expiring_documents')->label('وثائق منتهية أو قريبة الانتهاء')
+                    ->query(fn (Builder $query): Builder => $query->whereHas('documents', fn (Builder $documents): Builder => $documents->whereNotNull('expires_at')->where('expires_at', '<=', now()->addDays(30)))),
                 SelectFilter::make('temp_closure')
                     ->label(__('restaurant_admin.filters.temp_closure_label'))
                     ->options([
@@ -67,7 +78,6 @@ final class RestaurantsTable
             ])
             ->recordActions([
                 ViewAction::make(),
-                EditAction::make(),
             ]);
     }
 }

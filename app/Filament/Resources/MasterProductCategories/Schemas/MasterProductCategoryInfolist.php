@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\MasterProductCategories\Schemas;
 
-use Filament\Infolists\Components\IconEntry;
+use App\Filament\Support\AdminBooleanStatus;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Schema;
 
@@ -16,8 +16,6 @@ final class MasterProductCategoryInfolist
             ->components([
                 TextEntry::make('name')
                     ->label(__('supermarket_admin.form.master_category_name')),
-                TextEntry::make('slug')
-                    ->label(__('supermarket_admin.form.master_category_slug')),
                 TextEntry::make('description')
                     ->label(__('supermarket_admin.form.description'))
                     ->placeholder('—')
@@ -28,9 +26,8 @@ final class MasterProductCategoryInfolist
                 TextEntry::make('master_products_count')
                     ->label(__('supermarket_admin.infolist.master_products_count'))
                     ->state(fn($record): int => (int) $record->masterProducts()->count()),
-                IconEntry::make('is_active')
-                    ->label(__('supermarket_admin.form.is_active'))
-                    ->boolean(),
+                AdminBooleanStatus::entry('is_active')
+                    ->label(__('supermarket_admin.form.is_active')),
                 TextEntry::make('created_at')
                     ->label(__('supermarket_admin.infolist.created_at'))
                     ->dateTime()

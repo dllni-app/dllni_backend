@@ -5,13 +5,13 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Orders\Tables;
 
 use Filament\Actions\ViewAction;
+use App\Filament\Support\RestaurantOrderAttention;
 use Filament\Forms\Components\DatePicker;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Resturants\Enums\OrderStatus;
 use Modules\Resturants\Enums\OrderType;
 use Modules\Resturants\Models\Order;
@@ -32,7 +32,7 @@ final class OrdersTable
                 TextColumn::make('order_number')->label('رقم الطلب')->searchable()->sortable(),
                 TextColumn::make('restaurant.name')->label('المطعم')->searchable()->sortable(),
                 TextColumn::make('user.name')->label('العميل')->searchable(),
-                TextColumn::make('user.phone')->label('هاتف العميل')->searchable()->copyable()->toggleable(),
+                TextColumn::make('user.phone')->label('هاتف العميل')->searchable()->copyable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('status')
                     ->label('الحالة')
                     ->badge()
@@ -53,7 +53,7 @@ final class OrdersTable
                             'dine_in' => 'داخل المطعم',
                             default => $value ?? '—',
                         };
-                    }),
+                    })->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('deliveryOrder.status')
                     ->label('حالة التوصيل')
                     ->badge()
@@ -61,20 +61,20 @@ final class OrdersTable
                     ->formatStateUsing(fn (?string $state): string => $state
                         ? __('delivery_company.orders.enums.status.'.$state)
                         : '—')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('attention')
-                    ->label('الانتباه')
-                    ->state(fn (Order $record): string => self::attentionLabel($record))
+                    ->label('تحتاج متابعة')
+                    ->state(fn (Order $record): ?string => RestaurantOrderAttention::label($record))
                     ->badge()
-                    ->color(fn (string $state): string => $state === 'طبيعي' ? 'success' : 'danger'),
+                    ->color('danger')->placeholder('—'),
                 TextColumn::make('estimated_ready_at')
                     ->label('الجاهزية المتوقعة')
-                    ->dateTime('Y-m-d H:i')
+                    ->dateTime('d/m/Y H:i')
                     ->placeholder('—')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('total_amount')->label('المجموع')->money(config('app.currency', 'SYP')),
-                TextColumn::make('created_at')->label('التاريخ')->dateTime('Y-m-d H:i')->sortable(),
+                TextColumn::make('created_at')->label('التاريخ')->dateTime('d/m/Y H:i')->sortable(),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                 'restaurant',
@@ -101,38 +101,18 @@ final class OrdersTable
                     ->query(fn (Builder $query): Builder => $query->whereDate('created_at', today())),
                 Filter::make('late_preparation')
                     ->label('تحضير متأخر')
-                    ->query(fn (Builder $query): Builder => $query
-                        ->whereIn('status', [
-                            OrderStatus::Accepted->value,
-                            OrderStatus::Preparing->value,
-                        ])
-                        ->whereNotNull('estimated_ready_at')
-                        ->where('estimated_ready_at', '<', now())),
+                    ->query(fn (Builder $query): Builder => RestaurantOrderAttention::latePreparation($query)),
                 Filter::make('ready_waiting_pickup')
                     ->label('جاهز وينتظر الاستلام')
                     ->query(fn (Builder $query): Builder => $query
                         ->where('status', OrderStatus::ReadyForPickup->value)
                         ->whereNotNull('ready_for_pickup_at')),
                 Filter::make('has_dispute')
-                    ->label('يوجد نزاع')
-                    ->query(fn (Builder $query): Builder => $query->whereHas('disputes')),
+                    ->label('نزاع مفتوح')
+                    ->query(fn (Builder $query): Builder => $query->whereHas('disputes', fn (Builder $disputes): Builder => RestaurantOrderAttention::openDisputes($disputes))),
                 Filter::make('has_delivery_issue')
                     ->label('مشكلة توصيل')
-                    ->query(fn (Builder $query): Builder => $query->whereHas(
-                        'deliveryOrder',
-                        fn (Builder $delivery): Builder => $delivery->where(function (Builder $problem): void {
-                            $problem
-                                ->whereIn('status', [
-                                    DeliveryOrderStatus::Stopped->value,
-                                    DeliveryOrderStatus::Cancelled->value,
-                                ])
-                                ->orWhere(function (Builder $dispatching): void {
-                                    $dispatching
-                                        ->where('status', DeliveryOrderStatus::Dispatching->value)
-                                        ->whereNull('driver_id');
-                                });
-                        }),
-                    )),
+                    ->query(fn (Builder $query): Builder => RestaurantOrderAttention::deliveryIssue($query)),
                 Filter::make('created_at')
                     ->label('نطاق التاريخ')
                     ->form([
@@ -149,39 +129,4 @@ final class OrdersTable
             ->defaultSort('created_at', 'desc');
     }
 
-    private static function attentionLabel(Order $record): string
-    {
-        $status = $record->status?->value ?? $record->status;
-
-        if (
-            in_array($status, [OrderStatus::Accepted->value, OrderStatus::Preparing->value], true)
-            && $record->estimated_ready_at?->isPast()
-        ) {
-            return 'تحضير متأخر';
-        }
-
-        if ($record->disputes->isNotEmpty()) {
-            return 'نزاع';
-        }
-
-        $delivery = $record->deliveryOrder;
-        if ($delivery !== null) {
-            if (in_array($delivery->status, [
-                DeliveryOrderStatus::Stopped->value,
-                DeliveryOrderStatus::Cancelled->value,
-            ], true)) {
-                return 'مشكلة توصيل';
-            }
-
-            if ($delivery->status === DeliveryOrderStatus::Dispatching->value && $delivery->driver_id === null) {
-                return 'بانتظار مندوب';
-            }
-        }
-
-        if ($status === OrderStatus::ReadyForPickup->value && $record->ready_for_pickup_at !== null) {
-            return 'جاهز للاستلام';
-        }
-
-        return 'طبيعي';
-    }
 }

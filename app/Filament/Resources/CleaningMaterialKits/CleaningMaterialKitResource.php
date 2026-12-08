@@ -44,6 +44,11 @@ final class CleaningMaterialKitResource extends Resource
 
     protected static ?int $navigationSort = 14;
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
+
     public static function getNavigationGroup(): ?string
     {
         return null;

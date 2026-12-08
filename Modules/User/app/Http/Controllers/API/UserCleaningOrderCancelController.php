@@ -44,17 +44,13 @@ final class UserCleaningOrderCancelController
                 $cancelled = DB::transaction(function () use ($model, $reason) {
                     $booking = CleaningBooking::query()->whereKey($model->id)->lockForUpdate()->firstOrFail();
                     abort_if($booking->payment_change_hold_id !== null, 409, 'PAYMENT_ALREADY_PENDING');
-                    abort_unless(data_get($booking->property_details, 'v3_admission_hold') === true, 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
                     if ($booking->status === CleaningBookingStatus::Cancelled) {
                         return $booking;
                     }
                     $visits = $booking->sessions()->lockForUpdate()->get();
-                    if ($visits->count() === 1 && ! $booking->isEventAssistanceBooking()) {
-                        abort_unless(app(\Modules\Cleaning\Services\CleaningV3DailyBookingProjection::class)
-                            ->canCancelHeld($booking, $visits->first()), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
-                    }
-                    abort_if($visits->contains(fn ($visit) => $visit->status->value !== 'scheduled'
-                        || $visit->workerAssignments()->exists()), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
+                    $cancellation = app(\Modules\Cleaning\Services\CleaningV3DailyBookingProjection::class);
+                    abort_if($visits->isEmpty() || $visits->contains(fn ($visit) =>
+                        ! $cancellation->canCancelBeforeWork($booking, $visit)), 409, 'V3_CANCELLATION_REVIEW_REQUIRED');
                     $ids = $visits->pluck('id');
                     abort_if(DB::table('cleaning_v3_cash_movements')->whereIn('cleaning_booking_session_id', $ids)->exists()
                         || DB::table('cleaning_work_intervals')->whereIn('cleaning_booking_session_id', $ids)->exists()
@@ -67,8 +63,12 @@ final class UserCleaningOrderCancelController
                     try {
                         DB::table('cleaning_equipment_reservations')->where('cleaning_booking_id', $booking->id)
                             ->where('status', 'reserved')->update(['status' => 'released', 'updated_at' => now()]);
+                        app(\Modules\Cleaning\Services\CleaningMaterialInventoryService::class)->releaseForBooking($booking);
+                        $booking->materialKit()->whereIn('status', ['preparing', 'ready'])
+                            ->update(['status' => 'cancelled']);
                         foreach ($visits as $visit) {
                             $visit->forceFill(['status' => 'cancelled'])->saveQuietly();
+                            app(\Modules\Cleaning\Services\CleaningV3VisitDispatchService::class)->reconcileCoverage($visit);
                         }
                         $booking->forceFill(['status' => CleaningBookingStatus::Cancelled, 'cancelled_at' => now(),
                             'cancelled_by_role' => 'customer', 'cancellation_reason' => $reason, 'cancellation_fee' => 0,

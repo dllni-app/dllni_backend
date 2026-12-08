@@ -49,6 +49,24 @@ function adminCashCatalogFixture(): array
     return [$admin, $version, $item];
 }
 
+/** Equipment is selected only by a linked special-service answer. */
+function adminCashEquipmentService(CleaningV3CatalogVersion $draft): void
+{
+    $service = \Modules\Cleaning\Models\CleaningSpecialService::query()->create([
+        'name' => 'QA equipment service', 'pricing_unit' => 'piece',
+        'base_unit_price' => 100000, 'is_active' => true,
+    ]);
+    $item = $draft->items()->where('item_key', 'qa.room')->firstOrFail();
+    $draft->items()->create([
+        'item_key' => 'qa.property', 'source_type' => 'property', 'source_id' => $item->source_id,
+        'label_ar' => 'QA property', 'measurement_mode' => 'fixed', 'required' => false, 'is_enabled' => true,
+    ]);
+    $item->update([
+        'source_type' => 'special_service', 'source_id' => $service->id,
+        'input_rules' => [...$item->input_rules, 'propertyKeys' => ['qa.property'], 'materialServiceQuantities' => []],
+    ]);
+}
+
 it('derives new material tariff snapshots from the material type and preserves published prices', function (): void {
     [, $draft] = adminCashCatalogFixture();
     $unit = Modules\Cleaning\Models\CleaningMaterialUnit::query()->create([
@@ -392,10 +410,11 @@ test('confirmed team bookings automatically dispatch while supervision and mater
         'name' => 'QA equipment', 'asset_code' => 'QA-AUTO-DISPATCH', 'status' => 'available',
         'buffer_before_minutes' => 15, 'buffer_after_minutes' => 15, 'is_active' => true,
     ]);
+    adminCashEquipmentService($draft);
     $draft->items()->create([
         'item_key' => 'qa.auto_tool', 'source_type' => 'equipment', 'source_id' => $asset->id,
         'label_ar' => 'Equipment', 'measurement_mode' => 'piece', 'required' => false, 'is_enabled' => true,
-        'input_rules' => ['equipmentUnitPriceSyp' => '100.00'],
+        'input_rules' => ['equipmentUnitPriceSyp' => '100.00', 'equipmentServiceKeys' => ['qa.room']],
     ]);
     foreach (['regular', 'deep'] as $mode) {
         $material->tariffRules()->create([
@@ -422,7 +441,7 @@ test('confirmed team bookings automatically dispatch while supervision and mater
     $form = [
         'contractVersion' => 3, 'catalogVersionKey' => $version->version_key,
         'catalogRevision' => $version->published_digest, 'cleaningMode' => 'regular',
-        'answers' => ['qa.room' => 2, 'qa.material' => 2, 'qa.auto_tool' => 1], 'pricingPreviewRequested' => true,
+        'propertyKey' => 'qa.property', 'answers' => ['qa.room' => 2, 'qa.material' => 2], 'pricingPreviewRequested' => true,
         'preferences' => ['addressId' => $address->id, 'addressRevision' => $revision,
             'genderPreference' => 'any', 'excludedWorkerIds' => []],
         'appointments' => [['appointmentKey' => 'appointment', 'visits' => [[
@@ -835,10 +854,11 @@ test('confirmed cash booking persists one unpaid held order and exact visits, wi
         'name' => 'QA equipment', 'asset_code' => 'QA-BOOKING-TOOL', 'status' => 'available',
         'buffer_before_minutes' => 15, 'buffer_after_minutes' => 15, 'is_active' => true,
     ]);
+    adminCashEquipmentService($draft);
     $draft->items()->create([
         'item_key' => 'qa.tool', 'source_type' => 'equipment', 'source_id' => $asset->id,
         'label_ar' => 'معدات', 'measurement_mode' => 'piece', 'required' => false, 'is_enabled' => true,
-        'input_rules' => ['equipmentUnitPriceSyp' => '7500.50'],
+        'input_rules' => ['equipmentUnitPriceSyp' => '7500.50', 'equipmentServiceKeys' => ['qa.room']],
     ]);
     config()->set('cleaning_v3_catalog.new_booking_admission_enabled', true);
     $version = app(CleaningV3AdminCatalogPublication::class)->publish($draft,
@@ -857,7 +877,7 @@ test('confirmed cash booking persists one unpaid held order and exact visits, wi
     $form = [
         'contractVersion' => 3, 'catalogVersionKey' => $version->version_key,
         'catalogRevision' => $version->published_digest, 'cleaningMode' => 'regular',
-        'answers' => ['qa.room' => 2, 'qa.tool' => 1], 'pricingPreviewRequested' => true,
+        'propertyKey' => 'qa.property', 'answers' => ['qa.room' => 2], 'pricingPreviewRequested' => true,
         'customerNotes' => 'يرجى تنظيف النافذة أولاً',
         'preferences' => ['addressId' => $address->id, 'addressRevision' => $revision,
             'genderPreference' => 'any', 'excludedWorkerIds' => []],
@@ -1000,14 +1020,16 @@ function cleaningPaymentVerifiedEvent(array $payment, string $key, int $status, 
 test('Sham Cash cleaning verifies a real recurring quote before creating independent daily bookings', function (bool $expire, bool $unfulfilled = false): void {
     [, $draft] = adminCashCatalogFixture();
     $key = cleaningPaymentSandboxFixture();
+    config()->set(['cleaning_v3_catalog.operational_approval_enabled' => false, 'cleaning_worker_update.enabled' => false]);
     $asset = Modules\Cleaning\Models\CleaningSpecialServiceEquipment::query()->create([
         'name' => 'QA payment equipment', 'asset_code' => 'QA-PAYMENT-TOOL', 'status' => 'available',
         'buffer_before_minutes' => 15, 'buffer_after_minutes' => 15, 'is_active' => true,
     ]);
+    adminCashEquipmentService($draft);
     $draft->items()->create([
         'item_key' => 'qa.tool', 'source_type' => 'equipment', 'source_id' => $asset->id,
         'label_ar' => 'Equipment', 'measurement_mode' => 'piece', 'required' => false, 'is_enabled' => true,
-        'input_rules' => ['equipmentUnitPriceSyp' => '7500.50'],
+        'input_rules' => ['equipmentUnitPriceSyp' => '7500.50', 'equipmentServiceKeys' => ['qa.room']],
     ]);
     $version = app(CleaningV3AdminCatalogPublication::class)->publish($draft,
         app(CleaningV3CatalogReviewManifestService::class)->fingerprint($draft));
@@ -1036,7 +1058,7 @@ test('Sham Cash cleaning verifies a real recurring quote before creating indepen
         'durationMinutes' => 120, 'requiredWorkers' => 1, 'exceptions' => []];
     $recurrence = app(Modules\Cleaning\Services\CleaningV3WeeklyRecurrencePreviewService::class)->preview($rule);
     $form = [...$identity, 'contractVersion' => 3, 'cleaningMode' => 'regular',
-        'answers' => ['qa.room' => 2, 'qa.tool' => 1], 'pricingPreviewRequested' => true, 'customerNotes' => 'Paid booking',
+        'propertyKey' => 'qa.property', 'answers' => ['qa.room' => 2], 'pricingPreviewRequested' => true, 'customerNotes' => 'Paid booking',
         'couponCode' => $coupon->code,
         'preferences' => ['addressId' => $address->id, 'addressRevision' => $revision, 'genderPreference' => 'any', 'excludedWorkerIds' => []],
         'recurrenceRule' => $rule, 'appointments' => array_map(fn ($a) => ['appointmentKey' => $a['appointmentKey'],
@@ -1148,7 +1170,11 @@ test('Sham Cash cleaning verifies a real recurring quote before creating indepen
             ->and(DB::table('cleaning_deposit_transactions')->count())->toBe($before);
         expect(fn () => \App\Services\Payments\OperationalCustomerPayment::assertLegacyCleaningMutationAllowed($booking))
             ->toThrow(\Illuminate\Validation\ValidationException::class);
-        expect(app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionReview::class)->inspect($booking->id)['canDispatch'])->toBeFalse();
+        expect($entry['admissionStatus'])->toBe('approved')
+            ->and(app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionPolicy::class)->approved($booking))->toBeTrue()
+            ->and(DB::table('cleaning_v3_visit_dispatches')->where('cleaning_booking_session_id', $booking->sessions()->sole()->id)->count())->toBe(1);
+        DB::transaction(fn () => app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionService::class)
+            ->assertVisitPayable($booking, $booking->sessions()->sole()));
         expect(fn () => Modules\Cleaning\Services\CleaningCustomerPayment::assertNotCash($booking))->toThrow(DomainException::class);
         foreach ([
             fn () => DB::table('cleaning_bookings')->where('id', $booking->id)->update(['total_price' => 1]),
@@ -1262,7 +1288,7 @@ test('Sham Cash cleaning revisions charge only exact increases and reserve exact
     Illuminate\Support\Facades\Http::assertSentCount(2);
 });
 
-test('paid event extension or prepaid hourly worker collects the frozen hourly delta and applies it only with replacement funding', function (bool $expire, bool $hourly = false): void {
+test('paid event extension or prepaid hourly worker collects the frozen hourly delta and applies it automatically', function (bool $expire, bool $hourly = false): void {
     [$admin, $propertyDraft] = adminCashCatalogFixture();
     $key = cleaningPaymentSandboxFixture();
     $event = $hourly ? Modules\Cleaning\Models\CleaningBillingPolicy::query()->create([
@@ -1356,25 +1382,11 @@ test('paid event extension or prepaid hourly worker collects the frozen hourly d
     }
     $url = "/api/v1/cleaning-bookings/{$booking->id}/sessions/{$visit->id}";
     Sanctum::actingAs($admin);
-    $pair = sodium_crypto_sign_keypair();
-    config()->set('cleaning_v3_catalog.treasury_provider', 'isolated-test-custodian');
-    config()->set('cleaning_v3_catalog.treasury_public_key', base64_encode(sodium_crypto_sign_publickey($pair)));
-    $sign = static function (array $data) use ($pair): array {
-        ksort($data);
-
-        return ['payload' => $data, 'signature' => base64_encode(sodium_crypto_sign_detached(
-            json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), sodium_crypto_sign_secretkey($pair)))];
-    };
+    expect($receipt['admissionStatus'])->toBe('approved')
+        ->and(app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visit))->toBeTrue();
     $requirement = $this->getJson($url.'/funding-requirement')->assertOk()->json('data');
-    $allocation = ['schemaVersion' => 1, 'provider' => 'isolated-test-custodian', 'owner' => 'cleaning_platform',
-        'currency' => 'SYP', 'creditId' => 'isolated-event-credit', 'allocationId' => (string) Illuminate\Support\Str::uuid(),
-        'bookingId' => $booking->id, 'visitId' => $visit->id, 'quoteId' => $requirement['quoteId'],
-        'pricingRevision' => $requirement['pricingRevision'], 'pricingDigest' => $requirement['pricingDigest'],
-        'grossCreditSyp' => '10000000.00', 'reservedSyp' => $requirement['requiredFundingSyp'],
-        'issuedAt' => now('UTC')->format('Y-m-d\TH:i:s\Z'), 'expiresAt' => now('UTC')->addHour()->format('Y-m-d\TH:i:s\Z'),
-        'state' => 'reserved', 'supersedesAllocationId' => null];
-    $this->postJson($url.'/funding-reservation', ['proof' => $sign($allocation)])->assertOk()->assertJsonPath('data.verified', true);
-    Tests\Support\CleaningV3AdmittedStateFixture::apply($booking, $admin);
+    expect($requirement['customerCollectionVerified'])->toBeTrue()->and($requirement['prepaidPricePayable'])->toBeTrue();
+    $this->postJson($url.'/funding-reservation', ['proof' => ['payload' => [], 'signature' => 'invalid']])->assertStatus(409);
     $workerUser = User::factory()->create(['is_active' => true]);
     $worker = App\Models\Worker::factory()->create(['user_id' => $workerUser->id]);
     $visit->forceFill(['status' => 'in_progress', 'work_started_at' => now()])->saveQuietly();
@@ -1384,7 +1396,7 @@ test('paid event extension or prepaid hourly worker collects the frozen hourly d
         ->assertConflict()->assertJsonPath('code', 'V3_CANCELLATION_REVIEW_REQUIRED');
     expect($visit->fresh()->status->value)->toBe('in_progress')
         ->and(DB::table('customer_payment_refunds')->count())->toBe(0)
-        ->and(DB::table('cleaning_visit_funding_reservations')->where('active_visit_id', $visit->id)->count())->toBe(1);
+        ->and(DB::table('cleaning_visit_funding_reservations')->where('active_visit_id', $visit->id)->count())->toBe(0);
     $clock = app(Modules\Cleaning\Services\CleaningV3WorkClockCommandService::class);
     $clockStart = now('UTC')->startOfSecond();
     $this->travelTo($clockStart);
@@ -1413,29 +1425,35 @@ test('paid event extension or prepaid hourly worker collects the frozen hourly d
     $delta = $start($offer['extensionId']);
     expect($delta['amount'])->toBe($offer['additionalAmountSyp'])
         ->and($finalizer->finalize($delta['checkoutId']))->toBeNull();
-    cleaningPaymentVerifiedEvent($delta, $key, 4, 443002);
-    expect($finalizer->finalize($delta['checkoutId'])['extensionStatus'])->toBe('awaiting_funding')
-        ->and((float) $visit->fresh()->duration_hours)->toBe(2.0)
-        ->and((int) $visit->fresh()->price_revision)->toBe(1);
     if ($expire) {
+        // A late collection cannot silently extend an expired signed offer.
         $this->travel(16)->minutes();
-        $service = app(Modules\Cleaning\Services\CleaningV3LiveExtensionService::class);
-        expect($service->compensateExpiredElectronicOffer($delta['checkoutId']))->toBeTrue()
-            ->and($service->compensateExpiredElectronicOffer($delta['checkoutId']))->toBeFalse()
+        cleaningPaymentVerifiedEvent($delta, $key, 4, 443002);
+        expect($finalizer->finalize($delta['checkoutId']))->toBeNull()
+            ->and((float) $visit->fresh()->duration_hours)->toBe(2.0)
+            ->and((int) $visit->fresh()->price_revision)->toBe(1);
+        DB::table('customer_payment_checkouts')->where('id', $delta['checkoutId'])->update([
+            'state' => 'requires_reconciliation', 'exception_code' => 'FINALIZATION_RETRY_EXHAUSTED', 'finalization_attempts' => 8,
+        ]);
+        expect($finalizer->compensateUnfulfilled($delta['checkoutId']))->toBeTrue()
+            ->and($finalizer->compensateUnfulfilled($delta['checkoutId']))->toBeFalse()
             ->and((float) DB::table('customer_payment_refunds')->where('checkout_id', $delta['checkoutId'])->sum('amount'))->toBe(10000.0)
             ->and($booking->fresh()->payment_change_hold_id)->toBeNull()
             ->and((float) $visit->fresh()->duration_hours)->toBe(2.0);
     } else {
-        Sanctum::actingAs($admin);
-        $next = $this->getJson($path.'/funding-requirement')->assertOk()->json('data');
-        $replacement = $sign([...$allocation, 'allocationId' => (string) Illuminate\Support\Str::uuid(),
-            'pricingRevision' => $next['pricingRevision'], 'pricingDigest' => $next['pricingDigest'],
-            'reservedSyp' => $next['requiredFundingSyp'], 'supersedesAllocationId' => $allocation['allocationId']]);
-        $this->postJson($path.'/apply-funding', ['proof' => $replacement])->assertOk()->assertJsonPath('data.status', 'applied');
-        expect((float) $visit->fresh()->duration_hours)->toBe(2.5)
+        cleaningPaymentVerifiedEvent($delta, $key, 4, 443002);
+        $extended = $finalizer->finalize($delta['checkoutId']);
+        expect($extended['extensionStatus'])->toBe('applied')
+            ->and($finalizer->finalize($delta['checkoutId']))->toBe($extended)
+            ->and((float) $visit->fresh()->duration_hours)->toBe(2.5)
             ->and((int) $visit->fresh()->price_revision)->toBe(2)
             ->and($booking->fresh()->payment_change_hold_id)->toBeNull()
-            ->and(DB::table('customer_payment_refunds')->count())->toBe(0);
+            ->and(DB::table('customer_payment_refunds')->count())->toBe(0)
+            ->and(DB::table('cleaning_visit_funding_reservations')->count())->toBe(0);
+        DB::transaction(fn () => app(Modules\Cleaning\Services\CleaningCustomerPayment::class)->assertCollected($booking->fresh()));
+        $this->travel(16)->minutes();
+        expect(app(Modules\Cleaning\Services\CleaningV3LiveExtensionService::class)
+            ->compensateExpiredElectronicOffer($delta['checkoutId']))->toBeFalse();
     }
     Illuminate\Support\Facades\Http::assertSentCount(2);
 })->with(['event apply' => [false, false], 'event expire' => [true, false], 'hourly apply' => [false, true], 'hourly expire' => [true, true]]);

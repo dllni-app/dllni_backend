@@ -6,10 +6,8 @@ namespace App\Filament\Resources\SmCoupons;
 
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Concerns\ResolvesSupermarketNavigationGroup;
-use App\Filament\Resources\SmCoupons\Pages\EditSmCoupon;
 use App\Filament\Resources\SmCoupons\Pages\ListSmCoupons;
 use App\Filament\Resources\SmCoupons\Pages\ViewSmCoupon;
-use App\Filament\Resources\SmCoupons\Schemas\SmCouponForm;
 use App\Filament\Resources\SmCoupons\Schemas\SmCouponInfolist;
 use App\Filament\Resources\SmCoupons\Tables\SmCouponsTable;
 use BackedEnum;
@@ -60,11 +58,6 @@ final class SmCouponResource extends Resource
         return __('supermarket_admin.tooltips.coupons');
     }
 
-    public static function form(Schema $schema): Schema
-    {
-        return SmCouponForm::configure($schema);
-    }
-
     public static function infolist(Schema $schema): Schema
     {
         return SmCouponInfolist::configure($schema);
@@ -110,7 +103,7 @@ final class SmCouponResource extends Resource
         return [
             'index' => ListSmCoupons::route('/'),
             'view' => ViewSmCoupon::route('/{record}'),
-            'edit' => EditSmCoupon::route('/{record}/edit'),
+
         ];
     }
 }

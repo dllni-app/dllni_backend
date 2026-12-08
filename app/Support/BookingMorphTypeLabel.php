@@ -7,6 +7,8 @@ namespace App\Support;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\EventBooking;
 use Modules\Resturants\Models\Order;
+use Modules\Delivery\Models\DeliveryOrder;
+use Modules\Supermarket\Models\SmOrder;
 
 final class BookingMorphTypeLabel
 {
@@ -19,7 +21,9 @@ final class BookingMorphTypeLabel
         $key = match ($bookingType) {
             CleaningBooking::class => 'cleaning',
             EventBooking::class => 'event',
-            Order::class => 'restaurant_order',
+            Order::class, 'restaurant_order' => 'restaurant_order',
+            SmOrder::class, 'supermarket_order' => 'supermarket_order',
+            DeliveryOrder::class, 'delivery_order' => 'delivery_order',
             'cleaning_booking', 'cleaning' => 'cleaning',
             'event_booking', 'event' => 'event',
             default => null,

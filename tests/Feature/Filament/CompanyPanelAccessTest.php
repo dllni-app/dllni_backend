@@ -11,7 +11,6 @@ use App\Filament\Company\Resources\DeliveryCompanyStaff\DeliveryCompanyStaffReso
 use App\Filament\Company\Resources\DeliveryDisputes\DeliveryDisputeResource;
 use App\Filament\Company\Resources\DeliveryDrivers\DeliveryDriverResource;
 use App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource;
-use App\Filament\Company\Resources\DeliveryOrders\Pages\CreateDeliveryOrder;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Queue;
@@ -66,8 +65,8 @@ it('allows delivery company admin to access the company panel and order pages', 
     $this->get(DeliveryOrderResource::getUrl('index', panel: 'company'))
         ->assertSuccessful();
 
-    $this->get(DeliveryOrderResource::getUrl('create', panel: 'company'))
-        ->assertSuccessful();
+    expect(DeliveryOrderResource::canCreate())->toBeFalse()
+        ->and(\Illuminate\Support\Facades\Route::has('filament.company.resources.delivery-orders.create'))->toBeFalse();
 
     $this->get(DeliveryDriverResource::getUrl('index', panel: 'company'))
         ->assertSuccessful();
@@ -138,7 +137,7 @@ it('scopes order listing to the authenticated company', function (): void {
         ->and($visibleOrderNumbers)->not->toContain('DEL-SCOPED-B-001');
 });
 
-it('creates an order through the company create page using DeliveryOrderService', function (): void {
+it('denies standalone order creation even for a company administrator', function (): void {
     Queue::fake();
 
     $company = DeliveryCompany::factory()->create();
@@ -147,30 +146,12 @@ it('creates an order through the company create page using DeliveryOrderService'
     $this->actingAs($admin);
     Filament::setCurrentPanel('company');
 
-    Livewire::test(CreateDeliveryOrder::class)
-        ->fillForm([
-            'customer_name' => 'Filament Customer',
-            'customer_phone' => '+963900000099',
-            'pickup_address' => 'Pickup',
-            'pickup_latitude' => 33.5138,
-            'pickup_longitude' => 36.2765,
-            'dropoff_address' => 'Dropoff',
-            'dropoff_latitude' => 33.5200,
-            'dropoff_longitude' => 36.2900,
-        ])
-        ->call('create')
-        ->assertHasNoFormErrors()
-        ->assertNotified();
-
-    $order = DeliveryOrder::query()
-        ->where('company_id', $company->id)
-        ->where('customer_name', 'Filament Customer')
-        ->first();
-
-    expect($order)->not->toBeNull()
-        ->and($order->status)->toBe('searching_for_driver');
-
-    Queue::assertPushed(DispatchDeliveryOrderJob::class);
+    expect(DeliveryOrderResource::canCreate())->toBeFalse()
+        ->and(app(\Modules\Delivery\Policies\DeliveryOrderPolicy::class)->create($admin))->toBeFalse();
+    $this->get('/company/delivery-orders/create')->assertNotFound();
+    $this->post('/company/delivery-orders', ['customer_name' => 'Forged order'])->assertStatus(405);
+    $this->assertDatabaseCount('delivery_orders', 0);
+    Queue::assertNotPushed(DispatchDeliveryOrderJob::class);
 });
 
 it('scopes drivers to the authenticated company', function (): void {
@@ -219,7 +200,7 @@ it('loads company financial account on the financial page', function (): void {
 
 it('cancels a stopped order through DeliveryOrderService', function (): void {
     $company = DeliveryCompany::factory()->create();
-    $order = app(DeliveryOrderService::class)->create($company, [
+    $order = createLinkedDeliveryFixture($company, [
         'customerName' => 'Cancel Me',
         'pickupAddress' => 'Pickup',
         'pickupLatitude' => 33.5138,

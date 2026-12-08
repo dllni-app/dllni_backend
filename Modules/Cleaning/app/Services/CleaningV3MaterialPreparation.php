@@ -157,6 +157,9 @@ final class CleaningV3MaterialPreparation
             if (! app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking)) {
                 throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
             }
+            if ($booking->payment_checkout_id !== null) {
+                app(CleaningCustomerPayment::class)->assertCollected($booking);
+            }
             $kit = $booking->materialKit()->lockForUpdate()->firstOrFail();
             if ($kit->status === CleaningBookingMaterialKit::RECEIVED) {
                 throw new DomainException('V3_MATERIAL_KIT_ALREADY_RECEIVED');

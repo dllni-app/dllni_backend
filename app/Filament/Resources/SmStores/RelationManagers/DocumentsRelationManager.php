@@ -31,9 +31,9 @@ final class DocumentsRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('document_type')
                     ->label('نوع الوثيقة')
-                    ->formatStateUsing(fn ($state): string => $state?->value ?? (string) $state)
+                    ->formatStateUsing(fn ($state): string => __('supermarket_admin.enums.document_type.'.($state?->value ?? $state)))
                     ->badge(),
-                TextColumn::make('verification_status')->label('حالة التحقق')->badge(),
+                TextColumn::make('verification_status')->label('حالة التحقق')->badge()->formatStateUsing(fn ($state) => __('supermarket_admin.enums.verification_status.'.$state)),
                 TextColumn::make('verified_at')->label('تم التحقق في')->dateTime('Y-m-d H:i')->placeholder('—'),
                 TextColumn::make('expires_at')
                     ->label('تنتهي في')
@@ -45,15 +45,6 @@ final class DocumentsRelationManager extends RelationManager
                 Action::make('open')
                     ->label('فتح')
                     ->url(fn ($record): string => SmStoreDocumentResource::getUrl('view', ['record' => $record])),
-                Action::make('review')
-                    ->label('مراجعة')
-                    ->visible(function (): bool {
-                        $user = auth()->user();
-
-                        return $user !== null
-                            && ($user->hasAnyRole(['admin', 'Super Admin']) || $user->can('supermarket_stores.update'));
-                    })
-                    ->url(fn ($record): string => SmStoreDocumentResource::getUrl('edit', ['record' => $record])),
             ])
             ->defaultSort('expires_at');
     }

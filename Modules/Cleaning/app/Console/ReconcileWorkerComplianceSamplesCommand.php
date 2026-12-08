@@ -18,8 +18,7 @@ final class ReconcileWorkerComplianceSamplesCommand extends Command
 
     public function handle(): int
     {
-        if (! (bool) config('cleaning.worker_compliance.enabled', false)
-            || ! (bool) config('cleaning.worker_compliance.matching_enabled', false)) {
+        if (! (bool) config('cleaning.worker_compliance.enabled', false)) {
             return self::SUCCESS;
         }
 

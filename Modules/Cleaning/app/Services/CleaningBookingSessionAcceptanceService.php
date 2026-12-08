@@ -395,7 +395,7 @@ final class CleaningBookingSessionAcceptanceService
             try {
                 $funding = DB::transaction(fn () => app(CleaningV3OperationalFundingService::class)
                     ->requirement($booking, $session));
-                if (! $funding['verified'] && ! ($funding['cashPricePayable'] ?? false)) {
+                if (! CleaningV3OperationalFundingService::payable($funding)) {
                     return $this->rejection((int) $session->id, 'v3_funding_unavailable', 'Visit payment policy requires review.');
                 }
             } catch (\DomainException) {

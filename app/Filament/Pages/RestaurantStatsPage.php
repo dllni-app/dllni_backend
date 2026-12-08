@@ -5,16 +5,13 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
-use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\Restaurants\RestaurantResource;
 use App\Filament\Support\AdminUiFormatter;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Fluent;
 
 final class RestaurantStatsPage extends Page
 {
@@ -24,7 +21,9 @@ final class RestaurantStatsPage extends Page
 
     public string $dateRange = '30';
 
-    public string $revenueState = 'all';
+    public string $groupBy = 'restaurant';
+
+    public int $reportPage = 1;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
 
@@ -59,76 +58,63 @@ final class RestaurantStatsPage extends Page
         return __('restaurant_admin.stats.title');
     }
 
+    public function updatedSearch(): void
+    {
+        $this->reportPage = 1;
+    }
+
+    public function updatedDateRange(): void
+    {
+        $this->reportPage = 1;
+    }
+
+    public function updatedGroupBy(): void
+    {
+        $this->reportPage = 1;
+    }
+
     public function getViewData(): array
     {
         $search = mb_trim($this->search);
-        $days = max(7, (int) $this->dateRange);
+        $days = max(7, min(366, (int) $this->dateRange));
         $from = now()->subDays($days - 1)->startOfDay();
         $to = now();
-
-        $dailyQuery = DB::table('orders')
+        $base = DB::table('orders')
             ->join('restaurants', 'restaurants.id', '=', 'orders.restaurant_id')
             ->whereBetween('orders.created_at', [$from, $to])
             ->where('orders.status', 'completed')
-            ->when($search !== '', fn ($query) => $query->where('restaurants.name', 'like', '%'.$search.'%'))
-            ->selectRaw('orders.restaurant_id, restaurants.name as restaurant_name, DATE(orders.created_at) as stat_date')
-            ->selectRaw('COUNT(*) as orders_count')
-            ->selectRaw('COALESCE(SUM(orders.total_amount), 0) as revenue')
-            ->selectRaw('COALESCE(AVG(orders.total_amount), 0) as average_order_value')
-            ->groupBy('orders.restaurant_id', 'restaurants.name', DB::raw('DATE(orders.created_at)'));
+            ->when($search !== '', fn ($query) => $query->where('restaurants.name', 'like', '%'.$search.'%'));
 
-        $this->applyRevenueFilter($dailyQuery, 'SUM(orders.total_amount)');
-
-        $allDailyStats = $dailyQuery
-            ->orderByDesc('stat_date')
-            ->orderBy('restaurant_name')
-            ->get();
-        $dailyStats = $allDailyStats
-            ->take(100)
-            ->map(fn ($row): Fluent => new Fluent([
-                'restaurant_id' => (int) $row->restaurant_id,
-                'restaurant' => new Fluent(['name' => $row->restaurant_name]),
-                'stat_date' => Carbon::parse($row->stat_date),
-                'orders_count' => (int) $row->orders_count,
-                'revenue' => (float) $row->revenue,
-                'average_order_value' => (float) $row->average_order_value,
-            ]))
-            ->values();
-
-        $monthlyStats = $allDailyStats
-            ->groupBy(fn ($row): string => $row->restaurant_id.'|'.mb_substr((string) $row->stat_date, 0, 7))
-            ->map(function ($rows): Fluent {
-                $first = $rows->first();
-                [$year, $month] = array_map('intval', explode('-', mb_substr((string) $first->stat_date, 0, 7)));
-                $ordersCount = (int) $rows->sum(fn ($row): int => (int) $row->orders_count);
-                $revenue = (float) $rows->sum(fn ($row): float => (float) $row->revenue);
-
-                return new Fluent([
-                    'restaurant_id' => (int) $first->restaurant_id,
-                    'restaurant' => new Fluent(['name' => $first->restaurant_name]),
-                    'stat_year' => $year,
-                    'stat_month' => $month,
-                    'orders_count' => $ordersCount,
-                    'revenue' => $revenue,
-                    'average_order_value' => $ordersCount > 0 ? $revenue / $ordersCount : 0.0,
-                ]);
-            })
-            ->sortByDesc(fn (Fluent $row): string => sprintf('%04d-%02d', $row->stat_year, $row->stat_month))
-            ->take(100)
-            ->values();
-        $totalOrders = (int) $allDailyStats->sum(fn ($row): int => (int) $row->orders_count);
-        $totalRevenue = (float) $allDailyStats->sum(fn ($row): float => (float) $row->revenue);
+        $totals = (clone $base)->selectRaw('COUNT(*) as orders_count, COALESCE(SUM(orders.total_amount), 0) as order_value, COUNT(DISTINCT orders.restaurant_id) as restaurants_count')->first();
+        $totalOrders = (int) $totals->orders_count;
+        $totalRevenue = (float) $totals->order_value;
         $averageOrderValue = $totalOrders > 0 ? $totalRevenue / $totalOrders : 0.0;
-        $trackedRestaurants = $allDailyStats->pluck('restaurant_id')->unique()->count();
+
+        $query = (clone $base)->selectRaw('orders.restaurant_id, restaurants.name as restaurant_name, COUNT(*) as orders_count, COALESCE(SUM(orders.total_amount), 0) as order_value, COALESCE(AVG(orders.total_amount), 0) as average_order_value')
+            ->groupBy('orders.restaurant_id', 'restaurants.name');
+        $period = match ($this->groupBy) {
+            'day' => 'DATE(orders.created_at)',
+            'month' => 'SUBSTR(orders.created_at, 1, 7)',
+            default => null,
+        };
+        if ($period !== null) {
+            $query->selectRaw($period.' as period')->groupByRaw($period)->orderByDesc('period');
+        }
+        $query->orderByDesc('order_value')->orderBy('orders.restaurant_id');
+        $rows = $query->paginate(25, ['*'], 'restaurantStatsPage', max(1, $this->reportPage));
+        if ($rows->currentPage() > $rows->lastPage()) {
+            $rows = $query->paginate(25, ['*'], 'restaurantStatsPage', $rows->lastPage());
+        }
 
         return [
-            'dailyStats' => $dailyStats,
-            'monthlyStats' => $monthlyStats,
+            'rows' => $rows,
+            'showPeriod' => $period !== null,
+            'canViewRestaurants' => RestaurantResource::canViewAny(),
             'summary' => [
                 'totalOrders' => $totalOrders,
                 'totalRevenue' => round($totalRevenue, 2),
                 'averageOrderValue' => round($averageOrderValue, 2),
-                'trackedRestaurants' => $trackedRestaurants,
+                'trackedRestaurants' => (int) $totals->restaurants_count,
                 'totalRevenueFormatted' => AdminUiFormatter::formatCurrency(round($totalRevenue, 2)),
                 'averageOrderValueFormatted' => AdminUiFormatter::formatCurrency(round($averageOrderValue, 2)),
             ],
@@ -138,29 +124,7 @@ final class RestaurantStatsPage extends Page
                     '30' => __('restaurant_admin.filters.last_30_days'),
                     '90' => __('restaurant_admin.filters.last_90_days'),
                 ],
-                'revenueState' => [
-                    'all' => __('restaurant_admin.filters.all_rows'),
-                    'with_revenue' => __('restaurant_admin.filters.with_revenue'),
-                    'without_revenue' => __('restaurant_admin.filters.without_revenue'),
-                ],
-            ],
-            'actionUrls' => [
-                'restaurants' => RestaurantResource::getUrl('index'),
-                'orders' => OrderResource::getUrl('index'),
-                'hub' => RestaurantSectionHub::getUrl(),
             ],
         ];
-    }
-
-    private function applyRevenueFilter($query, string $sumExpression): void
-    {
-        if ($this->revenueState === 'with_revenue') {
-            $query->havingRaw('COALESCE('.$sumExpression.', 0) > 0');
-
-            return;
-        }
-        if ($this->revenueState === 'without_revenue') {
-            $query->havingRaw('COALESCE('.$sumExpression.', 0) <= 0');
-        }
     }
 }

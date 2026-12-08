@@ -29,6 +29,7 @@ use Spatie\Permission\PermissionRegistrar;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    config(['services.dallelni_search.meal_index_enabled' => false]);
     app(PermissionRegistrar::class)->forgetCachedPermissions();
 });
 
@@ -118,17 +119,34 @@ it('keeps restaurant hub metrics and links inside the users permission scope', f
 
     $data = Livewire::test(RestaurantSectionHub::class)->instance()->getViewData();
 
-    expect(collect($data['kpis'])->pluck('scope')->all())->toBe(['orders'])
+    expect(collect($data['kpis'])->pluck('scope')->all())->toBe(['orders', 'orders'])
         ->and($data['priorityRestaurantRows'])->toBe([])
         ->and($data['priorityDisputeRows'])->toBe([])
-        ->and($data['priorityProductRows'])->toBe([])
+        ->and($data)->not->toHaveKey('priorityProductRows')
         ->and($data['checklist'])->toBe([]);
 
-    $quickLabels = collect($data['quickActions'])->pluck('label');
-    expect($quickLabels)->toContain(__('restaurant_admin.hub.quick_actions.orders'))
-        ->and($quickLabels)->toContain(__('restaurant_admin.hub.quick_actions.stats'))
-        ->and($quickLabels)->not->toContain('منتجات المطاعم')
-        ->and($quickLabels)->not->toContain(__('restaurant_admin.hub.quick_actions.disputes'));
+    expect($data['canOrders'])->toBeTrue()
+        ->and($data['canRestaurants'])->toBeFalse()
+        ->and($data['canDisputes'])->toBeFalse()
+        ->and($data)->not->toHaveKey('quickActions');
+});
+
+it('keeps optional promotions and stock monitoring out of the restaurant operations overview', function (): void {
+    $admin = dashboardIsolationUser('admin');
+    $this->actingAs($admin);
+
+    $data = Livewire::test(RestaurantSectionHub::class)->instance()->getViewData();
+
+    expect(collect($data['kpis'])->pluck('scope')->all())->toBe(['restaurants', 'disputes', 'orders', 'orders'])
+        ->and($data)->not->toHaveKey('priorityProductRows')
+        ->and($data)->not->toHaveKey('filterOptions');
+
+    $checklistLabels = collect($data['checklist'])->pluck('label');
+    expect($checklistLabels)->not->toContain(__('restaurant_admin.hub.checklist.missing_active_offers'))
+        ->and($checklistLabels)->not->toContain(__('restaurant_admin.hub.checklist.missing_active_coupons'))
+        ->and($checklistLabels)->toContain(__('restaurant_admin.hub.checklist.missing_active_products'));
+
+    expect($data)->not->toHaveKey('quickActions');
 });
 
 it('keeps supermarket hub data inside the users permission scope', function (): void {
@@ -140,16 +158,15 @@ it('keeps supermarket hub data inside the users permission scope', function (): 
     $data = Livewire::test(SupermarketSectionHub::class)->instance()->getViewData();
 
     $metricLabels = collect($data['overviewKpis'])->pluck('label');
-    expect($metricLabels)->toHaveCount(1)
-        ->and($metricLabels)->toContain(__('supermarket_admin.metrics.total_orders'))
+    expect($metricLabels->all())->toBe([
+        __('supermarket_admin.metrics.total_orders'),
+        __('supermarket_admin.tabs.attention'),
+    ])
         ->and($metricLabels)->not->toContain(__('supermarket_admin.metrics.total_stores'))
         ->and($metricLabels)->not->toContain(__('supermarket_admin.metrics.open_disputes'))
         ->and($metricLabels)->not->toContain(__('supermarket_admin.metrics.low_stock_products'));
 
-    $workflowTitles = collect($data['workflowSections'])->pluck('title');
-    expect($workflowTitles)->toContain(__('supermarket_admin.flow.operations.title'))
-        ->and($workflowTitles)->not->toContain(__('supermarket_admin.flow.governance.title'))
-        ->and($workflowTitles)->not->toContain(__('supermarket_admin.flow.catalog.title'));
+    expect($data)->not->toHaveKey('workflowSections');
 
     expect(collect($data['attentionGroups'])->pluck('key')->all())->toBe(['fulfillment']);
 });

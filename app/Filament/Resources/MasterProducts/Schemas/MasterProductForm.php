@@ -60,7 +60,7 @@ final class MasterProductForm
                 TextInput::make('openfoodfacts_payload_hash')->label('بصمة البيانات')->disabled()->dehydrated(false),
                 TextInput::make('openfoodfacts_imported_at')->label('آخر استيراد')->disabled()->dehydrated(false),
                 TextInput::make('openfoodfacts_last_modified_at')->label('آخر تعديل بالمصدر')->disabled()->dehydrated(false),
-            ])->columns(2)->collapsible(),
+            ])->columns(2)->collapsible()->collapsed(),
         ]);
     }
 }

@@ -740,6 +740,17 @@ return [
                 ],
             ],
         ],
+        'delivery.dispute.message' => [
+            'legacy_type' => 'delivery_dispute_message',
+            'module' => 'delivery',
+            'category' => 'system',
+            'priority' => 'normal',
+            'channels' => ['database', 'push'],
+            'templates' => [
+                'ar' => ['title' => 'رسالة من الإدارة', 'body' => 'تمت إضافة رسالة إلى النزاع :ticket_number للطلب :order_number.'],
+                'en' => ['title' => 'Administration message', 'body' => 'A message was added to dispute :ticket_number for order :order_number.'],
+            ],
+        ],
         'delivery.dispute.resolved' => [
             'legacy_type' => 'delivery_dispute_resolved',
             'module' => 'delivery',

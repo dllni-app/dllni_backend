@@ -12,14 +12,15 @@ use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Database\Seeders\CleaningBannerSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningBookingSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningCatalogScenarioSeeder;
+use Modules\Cleaning\Database\Seeders\CleaningV3InventoryDemoSeeder;
+use Modules\Cleaning\Database\Seeders\CleaningV3InventoryBookingDemoSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningOperationalScenarioSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningWorkerArabicDataSeeder;
 use Modules\Cleaning\Database\Seeders\CleaningWorkerExtensionScenarioSeeder;
 use Modules\Cleaning\Database\Seeders\EventBookingSeeder;
 use Modules\Delivery\Database\Seeders\DeliveryModuleDataSeeder;
 use Modules\Delivery\Database\Seeders\DeliveryPermissionsSeeder;
-use Modules\Delivery\Database\Seeders\MandoubDeliveryTestUserSeeder;
-use Modules\Delivery\Database\Seeders\MandoubPrimaryOfferScenarioSeeder;
+use Modules\Delivery\Database\Seeders\DeliverySeedTarget;
 use Modules\Resturants\Database\Seeders\RestaurantSeeder;
 use Modules\Supermarket\Database\Seeders\SupermarketDatabaseSeeder;
 
@@ -27,6 +28,11 @@ final class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // Refuse repeat initialization before any catalogue/price normalization
+        // can touch an already populated business demo database.
+        if (DeliverySeedTarget::isDemo()) {
+            DeliverySeedTarget::assertFreshDemo();
+        }
         $this->call([
             WorkerCompliancePermissionsSeeder::class,
             DashboardPermissionsSeeder::class,
@@ -54,6 +60,13 @@ final class DatabaseSeeder extends Seeder
         }
 
         $this->call(SyrianPoundSeedPriceNormalizer::class);
+        if (CleaningV3InventoryDemoSeeder::isTarget()) {
+            $this->call(CleaningV3InventoryDemoSeeder::class);
+            $this->call(CleaningV3InventoryBookingDemoSeeder::class);
+        }
+        if (DeliverySeedTarget::isDemo()) {
+            $this->call(DeliveryModuleDataSeeder::class);
+        }
     }
 
     /**
@@ -73,8 +86,6 @@ final class DatabaseSeeder extends Seeder
         return [
             RequestedTestUsersSeeder::class,
             CleaningSupervisorSeeder::class,
-            DeliveryModuleDataSeeder::class,
-            MandoubDeliveryTestUserSeeder::class,            MandoubPrimaryOfferScenarioSeeder::class,
             CleaningWorkersSeeder::class,
             CleaningWorkerAndSellerSeeder::class,
             WorkerUserSeeder::class,

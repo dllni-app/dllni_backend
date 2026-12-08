@@ -33,12 +33,18 @@ final class DeliveryPermissionsSeeder extends Seeder
         // Create delivery permission groups
         foreach (self::DeliveryPermissionGroups as $group) {
             foreach (self::Actions as $action) {
+                if ($group === PermissionGroup::DeliveryOrders && $action === 'create') {
+                    continue;
+                }
                 $name = "{$group->value}.{$action}";
                 Permission::firstOrCreate(
                     ['name' => $name, 'guard_name' => $guardName]
                 );
             }
         }
+
+        Permission::query()->where('name', PermissionGroup::DeliveryOrders->value.'.create')
+            ->where('guard_name', $guardName)->get()->each->delete();
 
         // Create delivery company admin role with all permissions
         $companyAdminRole = Role::firstOrCreate(
@@ -71,6 +77,9 @@ final class DeliveryPermissionsSeeder extends Seeder
         $names = [];
         foreach (self::DeliveryPermissionGroups as $group) {
             foreach (self::Actions as $action) {
+                if ($group === PermissionGroup::DeliveryOrders && $action === 'create') {
+                    continue;
+                }
                 $names[] = "{$group->value}.{$action}";
             }
         }

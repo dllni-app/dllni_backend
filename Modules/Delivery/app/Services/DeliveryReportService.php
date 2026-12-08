@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Modules\Delivery\Services;
 
 use App\Models\Dispute;
-use Modules\Delivery\Enums\DeliveryDriverAvailabilityStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Delivery\Enums\DeliveryFinancialTransactionType;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Delivery\Models\DeliveryCompany;
@@ -17,10 +17,6 @@ use Modules\Delivery\Support\DeliveryWorkEligibility;
 
 final class DeliveryReportService
 {
-    public function __construct(
-        private readonly FinancialLedgerService $ledgerService,
-    ) {}
-
     /**
      * @return array{
      *     statusCounts: array<string, int>,
@@ -34,13 +30,28 @@ final class DeliveryReportService
      */
     public function summary(DeliveryCompany $company, int $days = 30, bool $includeFinancial = true): array
     {
+        return $this->scopedSummary($company, $days, $includeFinancial);
+    }
+
+    /** Platform callers must authorize the scope. Finance is presented separately by currency. */
+    public function platformSummary(?DeliveryCompany $company, int $days = 30, ?string $sourceType = null): array
+    {
+        return $this->scopedSummary($company, $days, false, $sourceType);
+    }
+
+    private function scopedSummary(?DeliveryCompany $company, int $days, bool $includeFinancial, ?string $sourceType = null): array
+    {
         $days = max(7, min($days, 90));
         $from = now()->startOfDay()->subDays($days - 1);
         $until = $from->copy()->addDays($days);
-        $companyId = $company->id;
+        $companyId = $company?->id;
+        $orders = DeliveryOrder::query()->when($companyId !== null, fn (Builder $query) => $query->where('company_id', $companyId));
+        match ($sourceType) {
+            'restaurant_order', 'supermarket_order' => $orders->where('source_type', $sourceType),
+            default => null,
+        };
 
-        $statusCounts = DeliveryOrder::query()
-            ->where('company_id', $companyId)
+        $statusCounts = (clone $orders)
             ->where('created_at', '>=', $from)
             ->where('created_at', '<', $until)
             ->selectRaw('status, COUNT(*) as total')
@@ -49,8 +60,7 @@ final class DeliveryReportService
             ->map(fn ($count): int => (int) $count)
             ->all();
 
-        $completedPerDay = DeliveryOrder::query()
-            ->where('company_id', $companyId)
+        $completedPerDay = (clone $orders)
             ->where('status', DeliveryOrderStatus::Completed->value)
             ->where('completed_at', '>=', $from)
             ->where('completed_at', '<', $until)
@@ -68,8 +78,9 @@ final class DeliveryReportService
         }
         $completedPerDay = $dailyCounts;
 
-        $driversQuery = DeliveryDriver::query()->where('company_id', $companyId);
-        $eligible = DeliveryWorkEligibility::mayReceiveWork($company);
+        // Availability is a current fleet snapshot, not filtered by order source.
+        $driversQuery = DeliveryDriver::query()->when($companyId !== null, fn (Builder $query) => $query->where('company_id', $companyId));
+        $eligible = $company === null ? null : DeliveryWorkEligibility::mayReceiveWork($company);
         $driverAvailability = [];
         foreach (['available', 'busy', 'offline', 'restricted', 'inactive'] as $state) {
             $driverAvailability[$state === 'restricted' ? 'suspended' : $state] = DeliveryWorkEligibility::driverStatusQuery(clone $driversQuery, $state, $eligible)->count();
@@ -77,8 +88,10 @@ final class DeliveryReportService
         $driverAvailability['total'] = (clone $driversQuery)->count();
 
         $financial = [];
-        if ($includeFinancial) {
-            $account = $this->ledgerService->accountForCompany($company);
+        $account = $includeFinancial && $company !== null
+            ? $company->financialAccounts()->where('currency', (string) config('delivery.pricing.default_currency', 'SYP'))->first()
+            : null;
+        if ($account !== null) {
             $feesInPeriod = (float) DeliveryFinancialTransaction::query()
                 ->where('account_id', $account->id)
                 ->where('transaction_type', DeliveryFinancialTransactionType::OrderFeeDebit->value)
@@ -94,9 +107,7 @@ final class DeliveryReportService
             ];
         }
 
-        $orderIds = DeliveryOrder::query()
-            ->where('company_id', $companyId)
-            ->select('id');
+        $orderIds = (clone $orders)->select('id');
 
         $disputesCount = Dispute::query()
             ->where('booking_type', 'delivery_order')
@@ -121,22 +132,21 @@ final class DeliveryReportService
             'periodDays' => $days,
             'from' => $from->toDateString(),
             'through' => $until->copy()->subDay()->toDateString(),
-            'performance' => $this->performance($companyId, $from, $until),
+            'performance' => $this->performance($orders, $from, $until),
         ];
     }
 
-    private function performance(int $companyId, $from, $until): array
+    private function performance(Builder $base, $from, $until): array
     {
-        $base = DeliveryOrder::query()->where('company_id', $companyId);
         $cohort = (clone $base)->where('created_at', '>=', $from)->where('created_at', '<', $until);
         $cohortTotal = (clone $cohort)->count();
         $assigned = (clone $cohort)->where(fn ($query) => $query->whereNotNull('accepted_at')->orWhereHas('assignmentAttempts', fn ($attempts) => $attempts->where('status', 'accepted')))->count();
         $stopped = (clone $cohort)->where('status', 'stopped')->whereNull('accepted_at')->whereDoesntHave('assignmentAttempts', fn ($attempts) => $attempts->where('status', 'accepted'))->count();
         $counts = [
             'created' => $cohortTotal, 'assigned' => $assigned, 'stopped' => $stopped,
-            'completed' => (clone $base)->where('completed_at', '>=', $from)->where('completed_at', '<', $until)->count(),
+            'completed' => (clone $base)->where('status', DeliveryOrderStatus::Completed->value)->where('completed_at', '>=', $from)->where('completed_at', '<', $until)->count(),
             'cancelled' => (clone $base)->where('status', 'cancelled')->where('cancelled_at', '>=', $from)->where('cancelled_at', '<', $until)->count(),
-            'returned' => (clone $base)->where('returned_to_merchant_at', '>=', $from)->where('returned_to_merchant_at', '<', $until)->count(),
+            'returned' => (clone $base)->where('status', DeliveryOrderStatus::ReturnedToMerchant->value)->where('returned_to_merchant_at', '>=', $from)->where('returned_to_merchant_at', '<', $until)->count(),
         ];
         $counts['unassigned_other'] = max(0, $cohortTotal - $assigned - $stopped);
         $samples = ['assignment' => ['sum' => 0, 'n' => 0], 'preparation_delay' => ['sum' => 0, 'n' => 0], 'pickup' => ['sum' => 0, 'n' => 0], 'delivery' => ['sum' => 0, 'n' => 0]];

@@ -71,12 +71,23 @@ final class CleaningSpecialistFairnessRankingService
                 $query->whereExists(function ($query): void {
                     $query->selectRaw('1')->from('cleaning_booking_special_services as s')
                         ->whereColumn('s.cleaning_booking_id', 'a.cleaning_booking_id');
+                })->whereExists(function ($query): void {
+                    $query->selectRaw('1')->from('cleaning_bookings as b')
+                        ->whereColumn('b.id', 'a.cleaning_booking_id')->where('b.contract_version', '!=', 'v3');
                 });
             } else {
                 $query->join('cleaning_booking_sessions as sessions', 'sessions.id', '=', 'a.cleaning_booking_session_id')
-                    ->whereExists(function ($query): void {
-                        $query->selectRaw('1')->from('cleaning_booking_special_services as s')
-                            ->whereColumn('s.cleaning_booking_id', 'sessions.cleaning_booking_id');
+                    ->join('cleaning_bookings as b', 'b.id', '=', 'sessions.cleaning_booking_id')
+                    ->where(function ($query): void {
+                        $query->where(function ($v3): void {
+                            $v3->where('b.contract_version', 'v3')->where('sessions.special_services_total', '>', 0)
+                                ->where('sessions.status', '!=', 'superseded');
+                        })->orWhere(function ($other): void {
+                            $other->where('b.contract_version', '!=', 'v3')->whereExists(function ($query): void {
+                                $query->selectRaw('1')->from('cleaning_booking_special_services as s')
+                                    ->whereColumn('s.cleaning_booking_id', 'sessions.cleaning_booking_id');
+                            });
+                        });
                     });
             }
 

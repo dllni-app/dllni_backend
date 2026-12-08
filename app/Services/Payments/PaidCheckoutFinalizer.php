@@ -106,6 +106,47 @@ final readonly class PaidCheckoutFinalizer
                 'updated_at' => now(),
             ]);
 
+            if ($checkout->section === 'cleaning' && isset($receipt['extensionId'])) {
+                try {
+                    $extension = app(\Modules\Cleaning\Services\CleaningV3LiveExtensionService::class)
+                        ->applyPaidCheckout($checkoutId);
+                    $receipt['extensionStatus'] = $extension['status'];
+                    $receipt['priceRevision'] = $extension['nextRevision'];
+                } catch (\DomainException|\Symfony\Component\HttpKernel\Exception\ConflictHttpException $exception) {
+                    Log::warning('Paid cleaning extension requires reconciliation.', [
+                        'checkout_id' => $checkoutId, 'reason' => $exception->getMessage(),
+                    ]);
+                }
+                $receipt = $this->canonicalReceipt($receipt);
+                DB::table('customer_payment_checkouts')->where('id', $checkoutId)
+                    ->update(['receipt' => json_encode($receipt, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
+            }
+
+            if ($checkout->section === 'cleaning' && ! isset($receipt['extensionId'])) {
+                // Admission is a nested transaction: a legitimate operational
+                // blocker must not erase verified payment or the created order.
+                foreach ($receipt['bookings'] ?? [] as $index => $row) {
+                    try {
+                        $admission = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
+                            ->admitAutomatically((int) $row['bookingId']);
+                        if ($admission['approved']) {
+                            $receipt['bookings'][$index]['admissionStatus'] = 'approved';
+                            if ((int) ($receipt['bookingId'] ?? 0) === (int) $row['bookingId']) {
+                                $receipt['admissionStatus'] = 'approved';
+                                $receipt['canDispatch'] = true;
+                            }
+                        }
+                    } catch (\DomainException $exception) {
+                        Log::warning('Paid cleaning admission requires reconciliation.', [
+                            'booking_id' => $row['bookingId'], 'reason' => $exception->getMessage(),
+                        ]);
+                    }
+                }
+                $receipt = $this->canonicalReceipt($receipt);
+                DB::table('customer_payment_checkouts')->where('id', $checkoutId)
+                    ->update(['receipt' => json_encode($receipt, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
+            }
+
             return $receipt;
         }, 3);
     }

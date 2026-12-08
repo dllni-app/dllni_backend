@@ -165,7 +165,7 @@ final class CleaningOperationsReportingService
         foreach ($booking->sessions()->whereNotIn('status', CleaningBookingSessionStatus::terminalValues())->get() as $session) {
             try {
                 $funding = app(CleaningV3OperationalFundingService::class)->requirement($booking, $session);
-                if (! $funding['verified'] && ! ($funding['cashPricePayable'] ?? false)) {
+                if (! CleaningV3OperationalFundingService::payable($funding)) {
                     return true;
                 }
             } catch (\DomainException) {

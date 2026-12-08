@@ -294,6 +294,24 @@ final class DeliveryNotificationService
         }
     }
 
+    public function notifyDisputeMessage(DeliveryOrder $order, \App\Models\Dispute $dispute): void
+    {
+        $context = ['order_number' => $order->order_number, 'ticket_number' => $dispute->ticket_number];
+        $extraData = [
+            'orderId' => $order->id,
+            'orderNumber' => $order->order_number,
+            'disputeId' => $dispute->id,
+            'ticketNumber' => $dispute->ticket_number,
+            'deepLinkTarget' => 'delivery_dispute_details',
+        ];
+        $this->notifyCompanyUsers($order->company, 'delivery.dispute.message', $context, $extraData);
+        if ($order->driver?->user instanceof User) {
+            $order->driver->user->notify(new DeliveryCanonicalNotification(
+                canonicalType: 'delivery.dispute.message', templateContext: $context, extraData: $extraData,
+            ));
+        }
+    }
+
     public function notifyOrderStarted(DeliveryOrder $order): void
     {
         $this->notifyOrderLifecycle($order, 'delivery.order.started');

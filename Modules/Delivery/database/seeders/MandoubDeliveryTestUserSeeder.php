@@ -73,6 +73,7 @@ final class MandoubDeliveryTestUserSeeder extends Seeder
 
     public function run(): void
     {
+        DeliverySeedTarget::assertQa();
         $owner = $this->ownerUser();
         $company = $this->company($owner);
         $users = $this->testUsers();
@@ -237,12 +238,36 @@ final class MandoubDeliveryTestUserSeeder extends Seeder
         $completedAt = $status === DeliveryOrderStatus::Completed ? $createdAt->copy()->addMinutes(52) : null;
         $cancelledAt = $status === DeliveryOrderStatus::Cancelled ? $createdAt->copy()->addMinutes(18) : null;
 
+        $sourceNumber = 'RST-'.$number;
+        $source = \Modules\Resturants\Models\Order::query()->where('order_number', $sourceNumber)->first();
+        if ($source === null) {
+            $source = \Modules\Resturants\Models\Order::factory()->create([
+                'order_number' => $sourceNumber,
+                'user_id' => $owner->id,
+                'order_type' => 'delivery',
+                'status' => 'ready_for_pickup',
+            ]);
+        }
+        $source->forceFill([
+            'status' => match ($status) {
+                DeliveryOrderStatus::Completed => 'completed',
+                DeliveryOrderStatus::Cancelled => 'cancelled',
+                default => 'ready_for_pickup',
+            },
+            'ready_for_pickup_at' => $createdAt->copy()->addMinutes(4),
+            'picked_up_at' => $pickedAt,
+            'completed_at' => $completedAt,
+            'cancelled_at' => $cancelledAt,
+        ])->save();
+
         return DeliveryOrder::updateOrCreate(
             ['order_number' => $number],
             [
                 'company_id' => $company->id,
                 'driver_id' => $driver?->id,
                 'created_by_user_id' => $owner->id,
+                'source_type' => 'restaurant_order',
+                'source_id' => $source->id,
                 'customer_name' => $customerName,
                 'customer_phone' => $customerPhone,
                 'customer_notes' => 'بيانات اختبار كاملة لتطبيق المندوب.',

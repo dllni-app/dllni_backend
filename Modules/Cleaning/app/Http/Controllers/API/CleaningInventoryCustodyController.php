@@ -45,7 +45,7 @@ final class CleaningInventoryCustodyController
     {
         $row = $this->assignedSupervisorBooking($request, $booking);
 
-        return response()->json(['data' => $this->inventory($row, showMaterialPrices: true)]);
+        return response()->json(['data' => $this->inventory($row)]);
     }
 
     public function receiveSupervisorKit(Request $request, int $booking, CleaningMaterialInventoryService $materials): JsonResponse

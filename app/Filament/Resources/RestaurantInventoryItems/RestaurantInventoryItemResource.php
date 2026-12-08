@@ -64,11 +64,11 @@ final class RestaurantInventoryItemResource extends Resource
                     ->label('الوحدة')
                     ->badge()
                     ->formatStateUsing(fn ($state): string => AdminRestaurantLabels::inventoryUnit($state)),
-                TextColumn::make('minimum_limit')->label('الحد الأدنى')->numeric(decimalPlaces: 2)->sortable(),
+                TextColumn::make('minimum_limit')->label('الحد الأدنى')->numeric(decimalPlaces: 2)->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('stock_state')->label('الحالة')
                     ->state(fn (InventoryItem $record): string => (float) $record->quantity <= (float) $record->minimum_limit ? 'مخزون منخفض' : 'طبيعي')
                     ->badge()->color(fn (string $state): string => $state === 'طبيعي' ? 'success' : 'warning'),
-                TextColumn::make('unit_cost')->label('تكلفة الوحدة')->money(config('app.currency', 'SYP'))->placeholder('—')->toggleable(),
+                TextColumn::make('unit_cost')->label('تكلفة الوحدة')->money(config('app.currency', 'SYP'))->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('products_count')->counts('products')->label('منتجات مرتبطة')->sortable(),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('restaurant')->withCount('products'))
@@ -91,11 +91,13 @@ final class RestaurantInventoryItemResource extends Resource
                 TextEntry::make('unit')
                     ->label('الوحدة')
                     ->formatStateUsing(fn ($state): string => AdminRestaurantLabels::inventoryUnit($state)),
-                TextEntry::make('minimum_limit')->label('الحد الأدنى'),
-                TextEntry::make('unit_cost')->label('تكلفة الوحدة')->money(config('app.currency', 'SYP'))->placeholder('—'),
                 TextEntry::make('stock_state')->label('الحالة')
                     ->state(fn (InventoryItem $record): string => (float) $record->quantity <= (float) $record->minimum_limit ? 'مخزون منخفض' : 'طبيعي')->badge(),
             ])->columns(3),
+            Section::make('التكلفة وحد المخزون')->schema([
+                TextEntry::make('minimum_limit')->label('الحد الأدنى'),
+                TextEntry::make('unit_cost')->label('تكلفة الوحدة')->money(config('app.currency', 'SYP'))->placeholder('—'),
+            ])->columns(2)->collapsible()->collapsed(),
             Section::make('المنتجات التي تستخدم هذه المادة')->schema([
                 RepeatableEntry::make('products')->label('')
                     ->schema([

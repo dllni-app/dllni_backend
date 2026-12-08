@@ -14,7 +14,7 @@ it('flags historically settled visits whose worker entitlement exceeds the recor
     Filament::setCurrentPanel(Filament::getPanel('admin'));
     $admin = User::factory()->create(['is_active' => true]);
     $admin->assignRole(Role::findOrCreate('admin', 'web'));
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard', 'number_of_workers' => 1,
         'status' => 'completed', 'total_price' => 150,
     ]);
@@ -49,7 +49,7 @@ it('flags historically settled visits whose worker entitlement exceeds the recor
 });
 
 it('does not flag a settled solo visit whose worker obligations fit the recorded quote', function (): void {
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard', 'number_of_workers' => 1,
     ]);
     $visit = $booking->sessions()->create([
@@ -66,7 +66,7 @@ it('does not flag a settled solo visit whose worker obligations fit the recorded
 });
 
 it('never treats unconfigured group supervisor compensation as a proven zero obligation', function (): void {
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard', 'number_of_workers' => 2,
     ]);
     $visit = $booking->sessions()->create([

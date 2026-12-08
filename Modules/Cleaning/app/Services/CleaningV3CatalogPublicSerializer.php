@@ -22,6 +22,7 @@ final class CleaningV3CatalogPublicSerializer
         $version->loadMissing('items.presets', 'items.tariffRules');
         $items = $version->items
             ->where('is_enabled', true)
+            ->where('source_type', '!=', 'equipment')
             ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
             ->map(fn ($item): array => $this->item($item, $locale))
             ->values()
@@ -67,7 +68,7 @@ final class CleaningV3CatalogPublicSerializer
         $component = (string) ($rules['componentId'] ?? $defaultComponent);
         // Unknown/conditional rules must NOT silently disappear from a public
         // schema and turn a mandatory control into an unvalidated answer.
-        $knownRuleKeys = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode'];
+        $knownRuleKeys = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode', 'materialServiceQuantities'];
         $costOnlyMaterial = app(CleaningV3MaterialSupply::class)->isCostOnly($item);
         if ($costOnlyMaterial) {
             $component = 'addons';
@@ -92,12 +93,7 @@ final class CleaningV3CatalogPublicSerializer
             $constraints['maxSelections'] = max(0, $rules['maxSelections']);
         }
 
-        $isEquipment = $item->source_type === 'equipment';
-        if ($isEquipment) {
-            $equipment = app(CleaningV3EquipmentPreviewService::class)->configuration($item);
-            $unsupportedRules = $unsupportedRules || $equipment === null;
-            $constraints = ['min' => $item->required ? 1 : 0, 'max' => count($equipment['assetIds'] ?? []), 'step' => 1];
-        } elseif (array_intersect(array_keys($rules), ['equipmentAssetIds', 'equipmentUnitPriceSyp']) !== []) {
+        if (array_intersect(array_keys($rules), ['equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys']) !== []) {
             $unsupportedRules = true;
         }
 
@@ -117,7 +113,7 @@ final class CleaningV3CatalogPublicSerializer
             'description' => is_string($description) ? $description : null,
             'sourceType' => (string) $item->source_type,
             ...($costOnlyMaterial ? ['costOnlyMaterial' => true] : []),
-            'sourceId' => $isEquipment ? null : (int) $item->source_id,
+            'sourceId' => (int) $item->source_id,
             'propertyScopeConfigured' => array_key_exists('propertyKeys', $rules),
             'propertyKeys' => app(CleaningV3PropertyFormSelector::class)->validKeys($rules['propertyKeys'] ?? null)
                 ? $rules['propertyKeys'] : [],
@@ -125,12 +121,12 @@ final class CleaningV3CatalogPublicSerializer
             'measurementMode' => (string) $item->measurement_mode,
             'constraints' => $constraints,
             'choices' => $options,
-            'wholePreviewModes' => ! $isEquipment && ! $unsupportedRules && in_array($component, ['numeric', 'stepper'], true)
+            'wholePreviewModes' => ! $unsupportedRules && in_array($component, ['numeric', 'stepper'], true)
                 ? $item->tariffRules->where('is_enabled', true)->where('scope_key', 'whole')
                     ->pluck('cleaning_mode')->filter(fn ($mode) => in_array($mode, ['regular', 'deep'], true))
                     ->unique()->sort()->values()->all()
                 : [],
-            'deepScopeChoices' => ! $isEquipment && ! $unsupportedRules && in_array($component, ['numeric', 'stepper'], true)
+            'deepScopeChoices' => ! $unsupportedRules && in_array($component, ['numeric', 'stepper'], true)
                 ? $scopeCatalog->choices($item) : [],
             'mediaUrl' => null,
             'supportedByServer' => in_array($component, self::SUPPORTED_COMPONENT_IDS, true) && ! $unsupportedRules,

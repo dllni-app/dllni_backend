@@ -13,7 +13,7 @@ final class ViewDeliveryOrder extends ViewRecord
 
     protected function getHeaderActions(): array
     {
-        return [\App\Filament\Company\Support\RecoverDeliveryAssignmentAction::make(fn () => DeliveryOrderResource::getEloquentQuery())];
+        return DeliveryOrderResource::operationalActions();
     }
 
     public function getTitle(): string

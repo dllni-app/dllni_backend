@@ -82,6 +82,7 @@ return [
         'quote_fee_mismatch' => 'اختلاف رسوم التوصيل عن عرض السعر',
         'refund_review' => 'استرداد إلغاء التوصيل يحتاج إلى مراجعة',
         'refund_unresolved' => 'استرداد غير محسوم',
+        'legacy_collection_evidence_missing' => 'تحصيل تاريخي بلا دليل مسجل — مراجعة يدوية',
         'legacy_driver_financial_hold' => 'إيقاف مالي تاريخي للسائق — مراجعة يدوية',
     ],
     'metrics' => [
@@ -176,7 +177,7 @@ return [
         'sources' => [
             'restaurant' => 'طلب مطعم',
             'supermarket' => 'طلب سوبرماركت',
-            'manual' => 'طلب يدوي',
+            'unknown' => 'مصدر تاريخي غير مؤكد — يحتاج مراجعة',
         ],
         'stats' => [
             'total' => 'إجمالي الطلبات',

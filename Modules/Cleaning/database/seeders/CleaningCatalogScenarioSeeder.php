@@ -8,6 +8,10 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\Cleaning\Models\CleaningMaterialType;
+use Modules\Cleaning\Models\CleaningHomeType;
+use Modules\Cleaning\Models\CleaningSpecialService;
+use Modules\Cleaning\Models\CleaningSpecialServiceEquipment;
+use Modules\Cleaning\Models\CleaningEventType;
 use Modules\Cleaning\Models\CleaningRoomType;
 use Modules\Cleaning\Models\CleaningV3CatalogVersion;
 use Modules\Cleaning\Services\CleaningV3AdminCatalogPublication;
@@ -46,15 +50,16 @@ final class CleaningCatalogScenarioSeeder extends Seeder
         $unitIds = DB::table('cleaning_material_units')->pluck('id', 'code');
 
         $types = [
-            ['name' => 'منظف أرضيات', 'unit' => 'pack', 'price' => 150, 'category' => 'cleaners'],
-            ['name' => 'مطهر أسطح', 'unit' => 'liter', 'price' => 550, 'category' => 'disinfectants'],
-            ['name' => 'منظف زجاج', 'unit' => 'liter', 'price' => 450, 'category' => 'cleaners'],
-            ['name' => 'مزيل دهون', 'unit' => 'liter', 'price' => 700, 'category' => 'cleaners'],
-            ['name' => 'مبيض كلور', 'unit' => 'liter', 'price' => 350, 'category' => 'disinfectants'],
-            ['name' => 'أكياس نفايات', 'unit' => 'pack', 'price' => 75, 'category' => 'supplies'],
-            ['name' => 'قماش مايكروفايبر', 'unit' => 'piece', 'price' => 65, 'category' => 'supplies'],
-            ['name' => 'إسفنج تنظيف', 'unit' => 'piece', 'price' => 30, 'category' => 'supplies'],
-            ['name' => 'قفازات تنظيف', 'unit' => 'pack', 'price' => 85, 'category' => 'supplies'],
+            ['name' => 'منظف أرضيات', 'unit' => 'pack', 'price' => 12000, 'category' => 'cleaners'],
+            ['name' => 'مطهر أسطح', 'unit' => 'liter', 'price' => 18000, 'category' => 'disinfectants'],
+            ['name' => 'منظف زجاج', 'unit' => 'liter', 'price' => 14000, 'category' => 'cleaners'],
+            ['name' => 'مزيل دهون', 'unit' => 'liter', 'price' => 22000, 'category' => 'cleaners'],
+            ['name' => 'مبيض كلور', 'unit' => 'liter', 'price' => 9000, 'category' => 'disinfectants'],
+            ['name' => 'أكياس نفايات', 'unit' => 'pack', 'price' => 6500, 'category' => 'supplies'],
+            ['name' => 'قماش مايكروفايبر', 'unit' => 'piece', 'price' => 4500, 'category' => 'supplies'],
+            ['name' => 'إسفنج تنظيف', 'unit' => 'piece', 'price' => 2500, 'category' => 'supplies'],
+            ['name' => 'قفازات تنظيف', 'unit' => 'pack', 'price' => 16000, 'category' => 'supplies'],
+            ['name' => 'منظف سجاد ومفروشات', 'unit' => 'liter', 'price' => 18000, 'category' => 'cleaners'],
         ];
 
         foreach ($types as $type) {
@@ -89,6 +94,8 @@ final class CleaningCatalogScenarioSeeder extends Seeder
             ['مطهر أسطح احتياطي', 'مطهر أسطح', 2, 3],
             ['منظف زجاج احتياطي', 'منظف زجاج', 0, 2],
             ['مزيل دهون احتياطي', 'مزيل دهون', 12, 3],
+            ['شامبو السجاد والمفروشات 5 لتر', 'منظف سجاد ومفروشات', 40, 8],
+            ['شامبو مفروشات احتياطي', 'منظف سجاد ومفروشات', 6, 5],
         ];
 
         foreach ($materials as [$name, $typeName, $stock, $threshold]) {
@@ -164,53 +171,33 @@ final class CleaningCatalogScenarioSeeder extends Seeder
         DB::transaction(function (): void {
             $key = 'a1aad1a0-0000-4000-8000-000000000004';
             $existing = CleaningV3CatalogVersion::query()->where('version_key', $key)->lockForUpdate()->first();
-            $legacyNote = 'Local seed review only; room prices are derived from existing room rates and explicit sizes. Material prices come from material types. One-minute material effort is a legacy V3 fixture constraint, not the target cost-only contract. Not approved for publication.';
-            $note = 'Local seed review only; room prices are derived from existing room rates and explicit sizes. Material requirements use the canonical type rules and prices without workload effort. Not approved for publication.';
+            $note = 'Local demo only: complete V3 cleaning catalog; not approved for commercial publication.';
             if ($existing !== null) {
-                if ($existing->status === CleaningV3CatalogVersion::DRAFT && $existing->notes === $note) {
-                    $this->seedHourlyReviewItem($existing);
-                    return;
-                }
-                if ($existing->status !== CleaningV3CatalogVersion::DRAFT || $existing->notes !== $legacyNote) {
-                    return;
-                }
-                // Upgrade only the known local fixture, preserving room prices and all stock.
-                foreach ($existing->items()->with('tariffRules')->get() as $item) {
-                    if ($item->source_type === 'room') {
-                        $room = CleaningRoomType::findOrFail($item->source_id);
-                        $size = substr($item->item_key, strlen('room.'.$room->code.'.'));
-                        if (! in_array($size, ['small', 'medium', 'large'], true)
-                            || $item->item_key !== 'room.'.$room->code.'.'.$size) {
-                            throw new \RuntimeException('Unexpected room fixture; review manually.');
-                        }
-                        $item->update(['input_rules' => array_merge($item->input_rules ?? [], ['materialRoomSize' => $size])]);
-                    } elseif ($item->source_type === 'material') {
-                        if ($item->item_key !== 'material.type-'.$item->source_id
-                            || $item->tariffRules->contains(fn ($rule) => (float) $rule->unit_effort_minutes !== 1.0)) {
-                            throw new \RuntimeException('Unexpected material fixture; review manually.');
-                        }
-                        $item->tariffRules()->delete();
-                        $item->update(['measurement_mode' => 'fixed', 'required' => false, 'input_rules' => ['materialSupply' => true]]);
-                    } else {
-                        throw new \RuntimeException('Unexpected item in legacy material fixture; review manually.');
-                    }
-                }
-                $existing->update(['notes' => $note]);
-                $this->seedHourlyReviewItem($existing);
-                $issues = app(CleaningV3AdminCatalogPublication::class)->issues($existing->fresh());
-                if ($issues !== []) {
-                    throw new \RuntimeException('Invalid upgraded V3 demo catalog: '.implode(', ', $issues));
-                }
+                // Never overwrite an edited or published catalog in a normal seed.
                 return;
             }
             $draft = new CleaningV3CatalogVersion([
-                'title' => 'مواد التنظيف — مسودة بيانات الاختبار V3',
+                'title' => 'كتالوج التنظيف — بيانات العرض V3',
                 'notes' => $note,
             ]);
             $draft->version_key = $key;
             $draft->save();
 
             $order = 0;
+            $propertyKeys = [];
+            foreach (CleaningHomeType::query()->active()->forSection(CleaningHomeType::SECTION_PROPERTY)
+                ->orderBy('sort_order')->get() as $property) {
+                $key = 'property.'.$property->code;
+                $propertyKeys[] = $key;
+                $draft->items()->create([
+                    'item_key' => $key, 'source_type' => 'property', 'source_id' => $property->id,
+                    'label_ar' => $property->title, 'measurement_mode' => 'fixed',
+                    'required' => false, 'is_enabled' => true, 'sort_order' => ++$order,
+                ]);
+            }
+            if ($propertyKeys === []) {
+                throw new \RuntimeException('Cleaning demo property definitions are missing.');
+            }
             foreach (CleaningRoomType::query()->where('is_active', true)->orderBy('sort_order')->orderBy('id')->get() as $room) {
                 foreach (['small' => 'صغيرة', 'medium' => 'متوسطة', 'large' => 'كبيرة'] as $size => $label) {
                     $tariffs = [];
@@ -227,7 +214,7 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                         'source_type' => 'room', 'source_id' => $room->id,
                         'label_ar' => $room->name.' - '.$label,
                         'measurement_mode' => 'count', 'required' => false, 'is_enabled' => true,
-                        'input_rules' => ['min' => 1, 'max' => 10, 'step' => 1, 'materialRoomSize' => $size],
+                        'input_rules' => ['min' => 1, 'max' => 10, 'step' => 1, 'materialRoomSize' => $size, 'propertyKeys' => $propertyKeys],
                         'sort_order' => ++$order,
                     ]);
                     foreach ($tariffs as $mode => [$price, $minutes]) {
@@ -250,12 +237,101 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                 ]);
             }
 
+            $this->seedSpecialServicesAndEquipment($draft, $propertyKeys, $order);
+            $this->seedEventReviewItems($draft, $propertyKeys, $order);
             $this->seedHourlyReviewItem($draft);
             $issues = app(CleaningV3AdminCatalogPublication::class)->issues($draft);
             if ($issues !== []) {
                 throw new \RuntimeException('Invalid V3 demo catalog: '.implode(', ', $issues));
             }
         }, 3);
+    }
+
+    private function seedSpecialServicesAndEquipment(CleaningV3CatalogVersion $draft, array $propertyKeys, int &$order): void
+    {
+        // Demo tariff amounts in SYP; equipment fee is calculated independently
+        // by the server and included in the prepaid total.
+        $prices = ['oven-interior' => 35000, 'fridge-interior' => 30000,
+            'sofa-steam' => 18000, 'carpet-wash' => 9000,
+            'window-cleaning' => 12000, 'post-renovation' => 15000];
+        $quantities = [
+            'oven-interior' => ['مزيل دهون' => 0.250, 'إسفنج تنظيف' => 1],
+            'fridge-interior' => ['مطهر أسطح' => 0.150, 'قماش مايكروفايبر' => 1],
+            'sofa-steam' => ['منظف سجاد ومفروشات' => 0.150],
+            'carpet-wash' => ['منظف سجاد ومفروشات' => 0.080],
+            'window-cleaning' => ['منظف زجاج' => 0.100],
+            'post-renovation' => ['منظف أرضيات' => 0.025, 'أكياس نفايات' => 0.050],
+        ];
+        $typeIds = CleaningMaterialType::query()->pluck('id', 'name');
+        foreach (CleaningSpecialService::query()->where('is_active', true)->orderBy('id')->get() as $service) {
+            $price = $prices[$service->slug] ?? null;
+            if ($price === null) {
+                continue;
+            }
+            $materialRows = [];
+            foreach ($quantities[$service->slug] as $typeName => $quantity) {
+                $materialRows[] = ['materialTypeId' => (int) $typeIds[$typeName], 'quantityPerUnit' => $quantity];
+            }
+            $area = $service->pricing_unit === 'sqm';
+            $max = $area ? 120 : 20;
+            $item = $draft->items()->create([
+                'item_key' => 'service.'.$service->slug, 'source_type' => 'special_service',
+                'source_id' => $service->id, 'label_ar' => $service->name,
+                'measurement_mode' => $area ? 'sqm' : 'piece', 'required' => false,
+                'is_enabled' => true, 'sort_order' => ++$order,
+                'input_rules' => ['componentId' => $area ? 'numeric' : 'stepper',
+                    'min' => 1, 'max' => $max, 'step' => 1, 'propertyKeys' => $propertyKeys,
+                    'materialServiceQuantities' => $materialRows],
+            ]);
+            foreach (['regular', 'deep'] as $mode) {
+                $item->tariffRules()->create([
+                    'rule_key' => $mode, 'cleaning_mode' => $mode, 'scope_key' => 'whole',
+                    'quantity_min' => 1, 'quantity_max' => $max + 1,
+                    'unit_price' => $mode === 'deep' ? $price * 1.25 : $price,
+                    'unit_effort_minutes' => max(1, $service->estimated_duration_minutes),
+                    'is_enabled' => true,
+                ]);
+            }
+        }
+        $pools = [
+            ['STEAM', 'ماكينة بخار احترافية', 15000, ['service.sofa-steam']],
+            ['CARPET', 'ماكينة غسيل السجاد', 18000, ['service.carpet-wash']],
+            ['LADDER', 'سلم ألمنيوم', 5000, ['service.window-cleaning']],
+            ['WDV', 'مكنسة رطب وجاف', 10000, ['service.post-renovation']],
+        ];
+        foreach ($pools as [$code, $label, $price, $services]) {
+            $assets = CleaningSpecialServiceEquipment::query()->where('asset_code', 'like', 'EQ-'.$code.'-%')
+                ->where('is_active', true)->orderBy('asset_code')->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if ($assets === []) {
+                throw new \RuntimeException('Missing demo equipment pool: '.$code);
+            }
+            $primary = array_shift($assets);
+            $draft->items()->create([
+                'item_key' => 'equipment.'.strtolower($code), 'source_type' => 'equipment',
+                'source_id' => $primary, 'label_ar' => $label, 'measurement_mode' => 'piece',
+                'required' => false, 'is_enabled' => true, 'sort_order' => ++$order,
+                'input_rules' => ['componentId' => 'stepper', 'equipmentAssetIds' => $assets,
+                    'equipmentUnitPriceSyp' => (string) $price, 'equipmentServiceKeys' => $services],
+            ]);
+        }
+    }
+
+    private function seedEventReviewItems(CleaningV3CatalogVersion $draft, array $propertyKeys, int &$order): void
+    {
+        foreach (CleaningEventType::query()->where('is_active', true)->orderBy('id')->get() as $event) {
+            $item = $draft->items()->create([
+                'item_key' => 'event.'.$event->slug, 'source_type' => 'event_type', 'source_id' => $event->id,
+                'label_ar' => $event->name, 'measurement_mode' => 'hour', 'required' => false,
+                'is_enabled' => true, 'sort_order' => ++$order,
+                'input_rules' => ['componentId' => 'numeric', 'min' => 1, 'max' => 470, 'step' => 0.5,
+                    'propertyKeys' => $propertyKeys],
+            ]);
+            $item->tariffRules()->create([
+                'rule_key' => 'regular', 'cleaning_mode' => 'regular', 'scope_key' => 'whole',
+                'quantity_min' => 1, 'quantity_max' => 471, 'unit_price' => 30000,
+                'unit_effort_minutes' => 60, 'is_enabled' => true,
+            ]);
+        }
     }
 
     private function seedHourlyReviewItem(CleaningV3CatalogVersion $draft): void
@@ -358,12 +434,22 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                     'updated_at' => now(),
                 ],
             );
-        }        if (Schema::hasTable('cleaning_special_service_equipment')) {
+        }
+
+        if (Schema::hasTable('cleaning_special_service_equipment')) {
             $equipment = [
                 ['ماكينة بخار احترافية', 'EQ-STEAM-001'],
                 ['مكنسة رطب وجاف', 'EQ-WDV-001'],
                 ['ماكينة غسيل سجاد ومفروشات', 'EQ-CARPET-001'],
                 ['سلم ألمنيوم 4 درجات', 'EQ-LADDER-001'],
+                ['ماكينة بخار احترافية', 'EQ-STEAM-002'],
+                ['ماكينة بخار احترافية', 'EQ-STEAM-003'],
+                ['مكنسة رطب وجاف', 'EQ-WDV-002'],
+                ['مكنسة رطب وجاف', 'EQ-WDV-003'],
+                ['ماكينة غسيل سجاد ومفروشات', 'EQ-CARPET-002'],
+                ['ماكينة غسيل سجاد ومفروشات', 'EQ-CARPET-003'],
+                ['سلم ألمنيوم 4 درجات', 'EQ-LADDER-002'],
+                ['سلم ألمنيوم 4 درجات', 'EQ-LADDER-003'],
             ];
 
             foreach ($equipment as [$name, $code]) {
@@ -371,7 +457,11 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                     ['asset_code' => $code],
                     [
                         'name' => $name,
-                        'status' => 'available',
+                        'status' => match ($code) {
+                            'EQ-WDV-003' => 'maintenance',
+                            'EQ-STEAM-003' => 'broken',
+                            default => 'available',
+                        },
                         'buffer_before_minutes' => 15,
                         'buffer_after_minutes' => 20,
                         'is_active' => true,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningRoomTypes;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningCatalogCluster;
 use App\Filament\Resources\CleaningRoomTypes\Pages\CreateCleaningRoomType;
 use App\Filament\Resources\CleaningRoomTypes\Pages\EditCleaningRoomType;
@@ -21,7 +22,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
@@ -137,7 +137,7 @@ final class CleaningRoomTypeResource extends Resource
             TextColumn::make('name')->label('الغرفة')->searchable()->sortable(),
             TextColumn::make('regular_hourly_rate')->label('ساعة الحوسة')->numeric(decimalPlaces: 2)->sortable(),
             TextColumn::make('deep_hourly_rate')->label('ساعة التعزيل')->numeric(decimalPlaces: 2)->sortable(),
-            IconColumn::make('is_active')->label('متاح')->boolean()->sortable(),
+            AdminBooleanStatus::column('is_active', 'is_available')->label('متاح')->sortable(),
         ])->filters([
             TernaryFilter::make('is_active')
                 ->label('ظهور النوع في تطبيق المستخدم')

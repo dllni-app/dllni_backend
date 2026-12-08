@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Cleaning\Jobs\EvaluateWorkerComplianceSamples;
+use Modules\Cleaning\Services\WorkerComplianceCollectionPolicy;
 
 final class WorkerComplianceController
 {
@@ -83,6 +84,9 @@ final class WorkerComplianceController
                 'lease_expires_at' => $leaseExpiresAt,
                 'revoked_at' => null,
                 'last_contact_at' => now(),
+                'last_usable_fix_at' => null,
+                'last_reported_permission_state' => null,
+                'last_reported_location_services_enabled' => null,
                 'updated_at' => now(),
             ]);
 
@@ -138,9 +142,21 @@ final class WorkerComplianceController
             $latestUsableFix = $state->last_usable_fix_at === null
                 ? null
                 : CarbonImmutable::parse($state->last_usable_fix_at);
+            $mayStoreLocation = WorkerComplianceCollectionPolicy::hasLocationPermission(
+                $validated['permissionState'],
+                (bool) $validated['locationServicesEnabled'],
+            );
+            if (! $mayStoreLocation) {
+                $latestUsableFix = null;
+            }
             foreach ($validated['samples'] as $sample) {
-                $capturedAt = CarbonImmutable::parse($sample['capturedAt']);
                 $clientId = $sample['id'];
+                if (! $mayStoreLocation) {
+                    $rejected[] = ['id' => $clientId, 'reason' => 'location_permission_unavailable'];
+
+                    continue;
+                }
+                $capturedAt = CarbonImmutable::parse($sample['capturedAt']);
 
                 if ($capturedAt->greaterThan($now->addMinutes((int) config('cleaning.worker_compliance.maximum_future_skew_minutes', 5)))) {
                     $rejected[] = ['id' => $clientId, 'reason' => 'future_timestamp'];
@@ -215,7 +231,7 @@ final class WorkerComplianceController
             return response()->json(['message' => $message], $status);
         }
 
-        if ($result['acceptedIds'] !== [] && config('cleaning.worker_compliance.matching_enabled', false)) {
+        if ($result['acceptedIds'] !== []) {
             EvaluateWorkerComplianceSamples::dispatch((int) $worker->id)
                 ->delay(now()->addSeconds((int) config('cleaning.worker_compliance.matching_reorder_buffer_seconds', 120)));
         }
@@ -272,23 +288,7 @@ final class WorkerComplianceController
 
     private function featureEnabledFor(?string $platform, ?string $build): bool
     {
-        if (! (bool) config('cleaning.worker_compliance.enabled', false) || $platform === null || $build === null) {
-            return false;
-        }
-
-        // Privacy notice must be accessible before any location collection.
-        // Disabling or withdrawing the approved URL immediately revokes active
-        // sessions through hasCurrentSession(), without deleting their audit.
-        $policyUrl = (string) config('cleaning.worker_compliance.privacy_policy_url', '');
-        if (filter_var($policyUrl, FILTER_VALIDATE_URL) === false
-            || strtolower((string) parse_url($policyUrl, PHP_URL_SCHEME)) !== 'https') {
-            return false;
-        }
-
-        $minimumBuild = (string) config('cleaning.worker_compliance.minimum_supported_build', '0');
-
-        return in_array($platform, config('cleaning.worker_compliance.enabled_platforms', []), true)
-            && version_compare($build, $minimumBuild, '>=');
+        return WorkerComplianceCollectionPolicy::allows($platform, $build);
     }
 
     private function hasCurrentSession(Request $request, ?object $state, string $epoch): bool

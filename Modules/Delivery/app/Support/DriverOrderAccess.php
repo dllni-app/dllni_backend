@@ -40,6 +40,7 @@ final class DriverOrderAccess
             && $driver->availability_status === DeliveryDriverAvailabilityStatus::Available->value
             && $order->driver_id === null && $order->status === DeliveryOrderStatus::Offered->value
             && $attempt?->status === DeliveryAssignmentAttemptStatus::Open->value
-            && $attempt->expires_at?->isFuture() === true;
+            && $attempt->expires_at?->isFuture() === true
+            && app(\Modules\Delivery\Services\DeliveryOrderService::class)->canDispatchSource($order);
     }
 }

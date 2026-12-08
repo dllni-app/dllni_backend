@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\SmStores\RelationManagers;
 
+use App\Filament\Support\AdminBooleanStatus;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
@@ -11,7 +12,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Actions\CreateAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -44,8 +44,8 @@ final class CommissionRulesRelationManager extends RelationManager
                 TextColumn::make('max_commission_amount')->label('سقف العمولة')->money(config('app.currency', 'SYP'))->placeholder('—'),
                 TextColumn::make('starts_at')->label('يبدأ')->dateTime('Y-m-d H:i')->placeholder('فوراً'),
                 TextColumn::make('ends_at')->label('ينتهي')->dateTime('Y-m-d H:i')->placeholder('مفتوح'),
-                IconColumn::make('is_default')->label('افتراضية')->boolean(),
-                IconColumn::make('is_active')->label('فعالة')->boolean(),
+                AdminBooleanStatus::column('is_default')->label('افتراضية'),
+                AdminBooleanStatus::column('is_active')->label('فعالة'),
             ])
             ->headerActions([
                 CreateAction::make()

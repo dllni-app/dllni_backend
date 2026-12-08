@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningSpecialServiceCategories;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningCatalogCluster;
 use App\Filament\Resources\CleaningSpecialServiceCategories\Pages\CreateCleaningSpecialServiceCategory;
 use App\Filament\Resources\CleaningSpecialServiceCategories\Pages\EditCleaningSpecialServiceCategory;
@@ -14,7 +15,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -63,7 +63,7 @@ final class CleaningSpecialServiceCategoryResource extends Resource
         return $table->columns([
             TextColumn::make('name')->label(__('cleaning_catalog.materials.fields.name'))->searchable()->sortable(),
             TextColumn::make('services_count')->counts('services')->label(__('cleaning_catalog.materials.fields.services')),
-            IconColumn::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->boolean(),
+            AdminBooleanStatus::column('is_active', 'is_available')->label(__('cleaning_catalog.materials.fields.is_active')),
         ])->defaultSort('sort_order')->reorderable('sort_order');
     }
 

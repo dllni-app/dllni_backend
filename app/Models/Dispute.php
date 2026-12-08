@@ -53,6 +53,16 @@ final class Dispute extends Model implements HasMedia
         return $this->belongsTo(CleaningBookingSession::class, 'cleaning_booking_session_id');
     }
 
+    public function deliveryIncidentDriver(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\Delivery\Models\DeliveryDriver::class, 'delivery_incident_driver_id');
+    }
+
+    public function deliveryIncidentCompany(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\Delivery\Models\DeliveryCompany::class, 'delivery_incident_company_id');
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(DisputeMessage::class);

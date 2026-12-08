@@ -54,12 +54,12 @@ final class DocumentsRelationManager extends RelationManager
                         return $verificationLabels[$value ?? ''] ?? (string) $value;
                     })
                     ->badge(),
-                TextColumn::make('file_path')->label('الملف')->limit(40)->placeholder('—')->toggleable(),
+                TextColumn::make('file_reference')->label('الملف')->state(fn ($record): string => filled($record->file_path) ? 'مرجع ملف مسجل' : 'لا يوجد ملف')->badge(),
                 TextColumn::make('expires_at')->label('تاريخ الانتهاء')->dateTime('Y-m-d')->placeholder('بدون انتهاء'),
-                TextColumn::make('verified_at')->label('تم التحقق في')->dateTime('Y-m-d H:i')->placeholder('—'),
-                TextColumn::make('verifiedBy.name')->label('راجعها')->placeholder('—'),
-                TextColumn::make('rejection_reason')->label('سبب الرفض')->limit(50)->placeholder('—')->toggleable(),
-                TextColumn::make('created_at')->label('أضيفت')->dateTime('Y-m-d H:i'),
+                TextColumn::make('verified_at')->label('تم التحقق في')->dateTime('Y-m-d H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('verifiedBy.name')->label('راجعها')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('rejection_reason')->label('سبب الرفض')->limit(50)->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('created_at')->label('أضيفت')->dateTime('Y-m-d H:i')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('verification_status')->label('حالة التحقق')->options($verificationLabels),
@@ -71,12 +71,13 @@ final class DocumentsRelationManager extends RelationManager
                 ),
             ])
             ->recordActions([
-                EditAction::make()
+                EditAction::make()->label('مراجعة الوثيقة')
+                    ->visible(fn (): bool => \App\Filament\Resources\Restaurants\RestaurantResource::canManageGovernance())
                     ->form([
                         Select::make('verification_status')
                             ->label('حالة التحقق')
                             ->options($verificationLabels)
-                            ->required(),
+                            ->required()->live(),
                         DateTimePicker::make('expires_at')
                             ->label('تاريخ انتهاء الوثيقة')
                             ->nullable(),
@@ -84,9 +85,11 @@ final class DocumentsRelationManager extends RelationManager
                             ->label('سبب الرفض')
                             ->rows(3)
                             ->maxLength(1000)
-                            ->nullable(),
+                            ->required(fn ($get): bool => $get('verification_status') === DocumentVerificationStatus::Rejected->value)
+                            ->visible(fn ($get): bool => $get('verification_status') === DocumentVerificationStatus::Rejected->value),
                     ])
                     ->mutateFormDataUsing(function (array $data): array {
+                        abort_unless(\App\Filament\Resources\Restaurants\RestaurantResource::canManageGovernance(), 403);
                         $status = $data['verification_status'] ?? null;
                         $reason = mb_trim((string) ($data['rejection_reason'] ?? ''));
 

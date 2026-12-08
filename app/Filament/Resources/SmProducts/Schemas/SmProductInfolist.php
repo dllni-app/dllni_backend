@@ -24,6 +24,9 @@ final class SmProductInfolist
                             ->getStateUsing(fn (SmProduct $record): ?string => $record->getFirstMediaUrl(SmProduct::IMAGE_COLLECTION) ?: null),
                         TextEntry::make('store.name')->label(__('supermarket_admin.infolist.name'))->placeholder('-'),
                         TextEntry::make('name')->label(__('supermarket_admin.infolist.product_name')),
+                        TextEntry::make('category.name')->label('تصنيف المتجر')->placeholder('—'),
+                        TextEntry::make('masterProduct.name')->label('المنتج المرجعي')->placeholder('—'),
+                        TextEntry::make('effective_price')->label('السعر الحالي')->state(fn ($record) => $record->effectivePrice())->money(config('app.currency', 'SYP')),
                         TextEntry::make('source_type')
                             ->label(__('supermarket_admin.form.product_source'))
                             ->formatStateUsing(fn ($state) => $state ? __('supermarket_admin.enums.product_source.'.$state->value) : '-'),

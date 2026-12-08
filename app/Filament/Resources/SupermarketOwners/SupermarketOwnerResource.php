@@ -13,7 +13,9 @@ use App\Filament\Resources\SupermarketOwners\Pages\ViewSupermarketOwner;
 use App\Filament\Resources\SupermarketOwners\RelationManagers\StoresRelationManager;
 use App\Filament\Resources\SupermarketOwners\Schemas\SupermarketOwnerForm;
 use App\Filament\Resources\SupermarketOwners\Schemas\SupermarketOwnerInfolist;
-use App\Filament\Resources\Users\Tables\UsersTable;
+use Filament\Actions\ViewAction;
+use Filament\Actions\EditAction;
+use Filament\Tables\Columns\TextColumn;
 use App\Models\User;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -65,7 +67,14 @@ final class SupermarketOwnerResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return UsersTable::configure($table);
+        return $table->columns([
+            TextColumn::make('name')->label('المالك')->searchable()->sortable(),
+            TextColumn::make('phone')->label('الهاتف')->searchable()->placeholder('—'),
+            TextColumn::make('sm_stores_count')->label('عدد المتاجر')->counts('smStores')->sortable(),
+            TextColumn::make('phone_verified_at')->label('توثيق الهاتف')
+                ->state(fn (User $record): string => $record->phone_verified_at ? 'موثق' : 'غير موثق')->badge(),
+            TextColumn::make('email')->label('البريد الإلكتروني')->searchable()->toggleable(isToggledHiddenByDefault: true),
+        ])->recordActions([ViewAction::make(), EditAction::make()])->defaultSort('name');
     }
 
     public static function getEloquentQuery(): Builder

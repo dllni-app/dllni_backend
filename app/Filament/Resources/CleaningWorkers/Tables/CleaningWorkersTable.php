@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningWorkers\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Enums\UserModuleType;
 use App\Filament\Resources\CleaningWorkers\CleaningWorkerResource;
 use App\Filament\Resources\Workers\WorkerResource;
@@ -19,7 +20,6 @@ use App\Filament\Support\ArabicDashboardLabels;
 use App\Models\Worker;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -81,17 +81,17 @@ final class CleaningWorkersTable
                         \App\Models\WorkerCustomerRating::query()->selectRaw('AVG(rating)')
                             ->whereColumn('worker_id', 'workers.id')->where('rating_type', WorkerCustomerRatingType::CustomerToWorker->value)
                             ->whereBetween('rating', [1, 5]), $direction))
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('completed_work_records')->label(__('cleaning_admin.worker_workspace.completed_records'))
                     ->state(fn (Worker $record): int => History::completedCount($record))
-                    ->visible(fn (): bool => CleaningBookingResource::canViewAny())->toggleable(),
+                    ->visible(fn (): bool => CleaningBookingResource::canViewAny())->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('total_completed_jobs')->label(__('cleaning_admin.worker_workspace.stored_completed'))->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('deposit.current_balance')
                     ->label('رصيد الإيداع')
                     ->getStateUsing(fn (Worker $record): mixed => ! $unified || self::isCleaning($record) ? ($record->deposit?->current_balance ?? 0) : null)
                     ->formatStateUsing(fn ($state): string => ArabicDashboardLabels::money(max(0, (float) ($state ?? 0))))
                     ->alignEnd()
-                    ->sortable(),
+                    ->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('deposit.debt_balance')
                     ->label('المديونية الحالية')
                     ->getStateUsing(fn (Worker $record): mixed => ! $unified || self::isCleaning($record) ? ($record->deposit?->debt_balance ?? 0) : null)
@@ -99,7 +99,7 @@ final class CleaningWorkersTable
                     ->badge()
                     ->color(fn ($state): string => (float) ($state ?? 0) > 0 ? 'danger' : 'success')
                     ->alignEnd()
-                    ->sortable(),
+                    ->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('deposit.max_negative_balance')
                     ->label('حد السماح للعامل')
                     ->getStateUsing(fn (Worker $record): mixed => ! $unified || self::isCleaning($record) ? ($record->deposit?->max_negative_balance ?? 0) : null)
@@ -127,10 +127,9 @@ final class CleaningWorkersTable
                     ->formatStateUsing(fn (?string $state): string => self::depositStatusLabel($state))
                     ->badge()
                     ->color(fn (?string $state): string => self::depositStatusColor($state))
-                    ->toggleable(isToggledHiddenByDefault: true),
-                IconColumn::make('is_suspended')
-                    ->label(__('cleaning_admin.workers.fields.suspended'))
-                    ->boolean()->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(),
+                AdminBooleanStatus::column('is_suspended')
+                    ->label(__('cleaning_admin.workers.fields.suspended'))->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 SelectFilter::make('preferred_work_types')

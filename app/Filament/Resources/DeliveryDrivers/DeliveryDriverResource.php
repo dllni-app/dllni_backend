@@ -28,7 +28,7 @@ final class DeliveryDriverResource extends Resource
 
     protected static ?string $navigationLabel = 'مندوبي التوصيل';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 4;
 
     public static function getNavigationGroup(): ?string
     {
@@ -66,6 +66,10 @@ final class DeliveryDriverResource extends Resource
             'company',
             'user',
             'latestLocation',
+            'orders' => fn ($orders) => $orders->activeAssignment()->latest('updated_at')->latest('id'),
+        ])->withExists([
+            'company as company_accepts_work' => fn (Builder $company) => \Modules\Delivery\Support\DeliveryWorkEligibility::companyAcceptsWorkQuery($company),
+            'orders as has_active_assignment' => fn (Builder $orders) => $orders->activeAssignment(),
         ])->withCount([
             'orders',
             'trustLogs',
@@ -74,12 +78,12 @@ final class DeliveryDriverResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view');
+        return \App\Filament\Support\AdminDeliveryAccess::allows('platform_delivery_operations.view');
     }
 
     public static function canView(Model $record): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view');
+        return \App\Filament\Support\AdminDeliveryAccess::allows('platform_delivery_operations.view');
     }
 
     public static function canCreate(): bool
@@ -95,6 +99,14 @@ final class DeliveryDriverResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return false;
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            RelationManagers\DriverOrdersRelationManager::class,
+            RelationManagers\DriverTrustLogsRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

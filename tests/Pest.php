@@ -34,6 +34,21 @@ pest()->extend(TestCase::class)
 
 expect()->extend('toBeOne', fn () => $this->toBe(1));
 
+/** A positive dispatch fixture always uses an existing merchant delivery order. */
+function createLinkedDeliveryFixture(\Modules\Delivery\Models\DeliveryCompany $company, array $payload): \Modules\Delivery\Models\DeliveryOrder
+{
+    $source = \Modules\Resturants\Models\Order::factory()->create([
+        'order_type' => 'delivery',
+        'status' => 'ready_for_pickup',
+        'ready_for_pickup_at' => now(),
+    ]);
+
+    return app(\Modules\Delivery\Services\DeliveryOrderService::class)->create($company, $payload + [
+        'sourceType' => 'restaurant_order',
+        'sourceId' => (int) $source->id,
+    ], (int) $source->user_id);
+}
+
 function actingAsSupermarketSeller(): object
 {
     $user = User::factory()->create([

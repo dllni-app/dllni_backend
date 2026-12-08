@@ -9,9 +9,9 @@ use Modules\Supermarket\Models\SmStore;
 
 final class SmStoreHoursSeeder extends Seeder
 {
-    public function run(): void
+    public function run(?string $onlyStore = null): void
     {
-        $stores = SmStore::all();
+        $stores = SmStore::query()->when($onlyStore !== null, fn ($q) => $q->where('slug', $onlyStore))->get();
         $schedule = [
             ['day_of_week' => 'monday', 'open_time' => '08:00', 'close_time' => '22:00'],
             ['day_of_week' => 'tuesday', 'open_time' => '08:00', 'close_time' => '22:00'],

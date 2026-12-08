@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\RestaurantFoodCategories;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Resources\RestaurantFoodCategories\Pages\CreateRestaurantFoodCategory;
 use App\Filament\Resources\RestaurantFoodCategories\Pages\EditRestaurantFoodCategory;
@@ -16,7 +17,6 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +30,7 @@ final class RestaurantFoodCategoryResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
     protected static ?string $navigationLabel = 'أصناف الطعام العامة';
     protected static ?int $navigationSort = 6;
+    protected static bool $shouldRegisterNavigation = false;
 
     public static function getNavigationGroup(): ?string
     {
@@ -52,13 +53,9 @@ final class RestaurantFoodCategoryResource extends Resource
             Section::make('صنف الطعام')
                 ->description('هذه الأصناف مشتركة بين المطاعم وليست تصنيفات المنيو المحلية.')
                 ->schema([
-                    TextInput::make('slug')->label('الرمز الثابت')->required()->maxLength(80)
-                        ->unique(ignoreRecord: true)
-                        ->disabled(fn (?Model $record): bool => $record !== null),
                     TextInput::make('name_ar')->label('الاسم بالعربية')->required()->maxLength(120),
                     TextInput::make('name_en')->label('الاسم بالإنجليزية')->maxLength(120),
                     \Filament\Forms\Components\TagsInput::make('aliases')->label('مرادفات البحث')->nestedRecursiveRules(['string', 'max:80']),
-                    TextInput::make('sort_order')->label('ترتيب العرض')->numeric()->default(0)->minValue(0)->required(),
                     Toggle::make('is_active')->label('فعال للاكتشاف')->default(true),
                 ])->columns(2),
         ]);
@@ -68,12 +65,23 @@ final class RestaurantFoodCategoryResource extends Resource
     {
         return $table->columns([
             TextColumn::make('name_ar')->label('الصنف')->searchable()->sortable(),
-            TextColumn::make('name_en')->label('الاسم بالإنجليزية')->toggleable(),
-            TextColumn::make('slug')->label('الرمز الثابت')->searchable(),
+            TextColumn::make('name_en')->label('الاسم بالإنجليزية')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('slug')->label('الرمز الثابت')->searchable()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('products_count')->counts('products')->label('المنتجات')->sortable(),
-            TextColumn::make('sort_order')->label('الترتيب')->sortable(),
-            IconColumn::make('is_active')->label('فعال')->boolean(),
-        ])->recordActions([EditAction::make()])->defaultSort('sort_order');
+            TextColumn::make('sort_order')->label('الترتيب')->sortable()->toggleable(isToggledHiddenByDefault: true),
+            AdminBooleanStatus::column('is_active')->label('فعال'),
+        ])->recordActions([EditAction::make()])->defaultSort('sort_order')
+            ->reorderable('sort_order', fn (): bool => self::dashboardAllowed('restaurant_catalog.update'))
+            ->authorizeReorder(fn (): bool => self::dashboardAllowed('restaurant_catalog.update'))
+            ->beforeReordering(function (array $order): void {
+                abort_unless(self::dashboardAllowed('restaurant_catalog.update'), 403);
+                // Global ordering requires the full set, never a filtered subset.
+                $actual = FoodDiscoveryCategory::query()->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all();
+                $submitted = collect($order)->map(fn ($id): string => (string) $id)->sort()->values()->all();
+                if ($actual !== $submitted) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['order' => 'امسح البحث واعرض جميع الأصناف قبل إعادة الترتيب.']);
+                }
+            });
     }
 
     public static function canViewAny(): bool

@@ -4,6 +4,7 @@
     'items' => [],
     'emptyMessage',
     'tone' => 'neutral',
+    'url' => null,
 ])
 
 @php
@@ -39,5 +40,8 @@
                 />
             @endforeach
         </div>
+    @endif
+    @if (filled($url))
+        <a class="mt-3 inline-block text-sm font-medium text-primary-600 dark:text-primary-400" href="{{ $url }}">عرض الكل</a>
     @endif
 </div>

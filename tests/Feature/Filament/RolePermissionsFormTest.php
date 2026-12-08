@@ -67,20 +67,20 @@ it('renders role permissions under the four operational dashboard sections', fun
     $this->get(RoleResource::getUrl('view', ['record' => $role], isAbsolute: false))
         ->assertSuccessful()
         ->assertSee('بيانات الدور')
-        ->assertSee('قسم المطاعم')
+        ->assertSee('المطاعم')
         ->assertSee('إدارة طلبات المطعم')
-        ->assertSee('قسم المتاجر')
+        ->assertSee('السوبرماركت')
         ->assertSee('عرض المتاجر')
-        ->assertSee('عمليات التنظيف')
+        ->assertSee('التنظيفات')
         ->assertSee('عرض حجوزات التنظيف')
         ->assertSee('التوصيل')
         ->assertSee('عرض طلبات التوصيل');
 
     $this->get(RoleResource::getUrl('edit', ['record' => $role], isAbsolute: false))
         ->assertSuccessful()
-        ->assertSee('قسم المطاعم')
-        ->assertSee('قسم المتاجر')
-        ->assertSee('عمليات التنظيف')
+        ->assertSee('المطاعم')
+        ->assertSee('السوبرماركت')
+        ->assertSee('التنظيفات')
         ->assertSee('التوصيل');
 });
 
@@ -97,17 +97,17 @@ it('shows Arabic permission labels grouped by translated resource sections', fun
     );
 
     Livewire::test(CreateRole::class)
-        ->assertSee('عمليات التنظيف')
+        ->assertSee('التنظيفات')
         ->assertSee('التسعير')
         ->assertSee('عرض التسعير')
         ->assertSee('إنشاء التسعير')
-        ->assertSee('قسم المطاعم')
+        ->assertSee('المطاعم')
         ->assertSee('إدارة المطاعم')
         ->assertSee('إدارة طلبات المطعم');
 
     expect(ArabicDashboardLabels::permissionName('pricing.create'))->toBe('إنشاء التسعير')
         ->and(ArabicDashboardLabels::permissionSectionName('pricing.create'))->toBe('التسعير')
-        ->and(ArabicDashboardLabels::permissionMainSectionName('pricing.create'))->toBe('عمليات التنظيف')
+        ->and(ArabicDashboardLabels::permissionMainSectionName('pricing.create'))->toBe('التنظيفات')
         ->and(ArabicDashboardLabels::permissionSectionName('ro.orders', 'restaurant_owner'))->toBe('إدارة المطاعم')
-        ->and(ArabicDashboardLabels::permissionMainSectionName('ro.orders', 'restaurant_owner'))->toBe('قسم المطاعم');
+        ->and(ArabicDashboardLabels::permissionMainSectionName('ro.orders', 'restaurant_owner'))->toBe('المطاعم');
 });

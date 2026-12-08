@@ -6,7 +6,6 @@ namespace App\Filament\Company\Resources\DeliveryOrders\Pages;
 
 use App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Company\Support\OperationalOrders;
-use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,11 +45,4 @@ final class ListDeliveryOrders extends ListRecords
         return $tabs;
     }
 
-    protected function getHeaderActions(): array
-    {
-        return [
-            CreateAction::make()
-                ->label(__('delivery_company.orders.actions.create')),
-        ];
-    }
 }

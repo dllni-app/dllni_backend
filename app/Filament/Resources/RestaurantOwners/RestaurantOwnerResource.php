@@ -11,8 +11,10 @@ use App\Filament\Resources\RestaurantOwners\Pages\EditRestaurantOwner;
 use App\Filament\Resources\RestaurantOwners\Pages\ListRestaurantOwners;
 use App\Filament\Resources\RestaurantOwners\Pages\ViewRestaurantOwner;
 use App\Filament\Resources\RestaurantOwners\Schemas\RestaurantOwnerForm;
-use App\Filament\Resources\Users\Schemas\UserInfolist;
-use App\Filament\Resources\Users\Tables\UsersTable;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\Section;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Actions\ViewAction;
 use App\Models\User;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -31,6 +33,8 @@ final class RestaurantOwnerResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingStorefront;
 
     protected static ?int $navigationSort = 31;
+
+    protected static bool $shouldRegisterNavigation = false;
 
     public static function getNavigationGroup(): ?string
     {
@@ -59,17 +63,29 @@ final class RestaurantOwnerResource extends Resource
 
     public static function infolist(Schema $schema): Schema
     {
-        return UserInfolist::configure($schema);
+        return $schema->components([
+            Section::make('بيانات مالك المطعم')->schema([
+                TextEntry::make('name')->label('الاسم'),
+                TextEntry::make('phone')->label('الهاتف')->placeholder('—'),
+                TextEntry::make('email')->label('البريد الإلكتروني')->placeholder('—'),
+                TextEntry::make('restaurants.name')->label('المطاعم المرتبطة')->listWithLineBreaks()->placeholder('لا توجد مطاعم مرتبطة'),
+            ])->columns(2),
+        ]);
     }
 
     public static function table(Table $table): Table
     {
-        return UsersTable::configure($table);
+        return $table->columns([
+            TextColumn::make('name')->label('الاسم')->searchable()->sortable(),
+            TextColumn::make('phone')->label('الهاتف')->searchable()->placeholder('—'),
+            TextColumn::make('email')->label('البريد الإلكتروني')->searchable()->toggleable(),
+            TextColumn::make('restaurants.name')->label('المطاعم المرتبطة')->listWithLineBreaks()->placeholder('—'),
+        ])->recordActions([ViewAction::make()])->defaultSort('name');
     }
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('module_type', UserModuleType::RestaurantSeller);
+        return parent::getEloquentQuery()->where('module_type', UserModuleType::RestaurantSeller)->with('restaurants');
     }
 
     public static function canViewAny(): bool

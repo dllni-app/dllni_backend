@@ -16,7 +16,6 @@ uses(RefreshDatabase::class);
 beforeEach(function (): void {
     Cache::flush();
     config()->set('cleaning.worker_compliance.enabled', true);
-    config()->set('cleaning.worker_compliance.notifications_enabled', true);
 });
 
 function enrolledPilotSession(bool $activeSession = true): Worker
@@ -75,6 +74,6 @@ it('does not notify for declined, disabled, or recovered telemetry', function ()
     $service = app(WorkerComplianceHealthAlertService::class);
 
     expect($service->notifyIfNeeded())->toBe(0);
-    config()->set('cleaning.worker_compliance.notifications_enabled', false);
+    config()->set('cleaning.worker_compliance.enabled', false);
     expect($service->notifyIfNeeded())->toBe(0);
 });

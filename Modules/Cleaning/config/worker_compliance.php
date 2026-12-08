@@ -5,14 +5,13 @@ declare(strict_types=1);
 // The dev pilot is available only on explicitly non-production Laravel
 // environments. A configured HTTPS notice, individual enrollment and device
 // consent are still required before a single sample can be collected.
-// Environment variables always override these safe staging defaults.
+// Retain one deployment safety interlock. Matching and reviewer notifications
+// are intrinsic to an authorized pilot, not independently gated features.
 $devPilotDefaults = in_array((string) env('APP_ENV', 'production'), ['local', 'development', 'staging'], true);
 
 return [
     'enabled' => (bool) env('CLEANING_WORKER_COMPLIANCE_ENABLED', $devPilotDefaults),
-    'matching_enabled' => (bool) env('CLEANING_WORKER_COMPLIANCE_MATCHING_ENABLED', $devPilotDefaults),
-    // Staff notification rollout is independent of collection and matching.
-    'notifications_enabled' => (bool) env('CLEANING_WORKER_COMPLIANCE_NOTIFICATIONS_ENABLED', $devPilotDefaults),
+
     'enabled_platforms' => array_values(array_filter(array_map(
         static fn (string $platform): string => mb_strtolower(mb_trim($platform)),
         explode(',', (string) env('CLEANING_WORKER_COMPLIANCE_ENABLED_PLATFORMS', $devPilotDefaults ? 'android' : '')),

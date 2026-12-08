@@ -43,7 +43,7 @@ final class CleaningV3OperationalApprovalService
                 return $this->result($bookingId, $prior, true);
             }
 
-            if (! config('cleaning_v3_catalog.operational_approval_enabled', false)) {
+            if ($booking->payment_checkout_id === null && ! config('cleaning_v3_catalog.operational_approval_enabled', false)) {
                 return ['bookingId' => $bookingId, 'approved' => false, 'replayed' => false,
                     'blockers' => ['V3_OPERATIONAL_APPROVAL_DISABLED']];
             }

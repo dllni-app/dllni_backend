@@ -110,6 +110,8 @@ it('records a dispute penalty debit when configured and dispute resolves with wo
 
 it('aggregates delivery report metrics for a company', function (): void {
     $company = DeliveryCompany::factory()->create();
+    // A report reads an existing ledger; it must not provision one.
+    app(\Modules\Delivery\Services\FinancialLedgerService::class)->ensureAccount($company);
     DeliveryDriver::factory()->available()->create(['company_id' => $company->id]);
     DeliveryDriver::factory()->create([
         'company_id' => $company->id,

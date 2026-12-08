@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\MasterProducts\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Enums\MasterProductUnit;
 use App\Models\MasterProduct;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -39,10 +39,10 @@ final class MasterProductsTable
                     ->formatStateUsing(fn (?MasterProductUnit $state): string => $state
                         ? __('supermarket_admin.enums.master_product_unit.'.$state->value)
                         : '—'),
-                TextColumn::make('aliases_count')->counts('aliases')->label('أسماء بديلة')->sortable(),
+                TextColumn::make('aliases_count')->counts('aliases')->label('أسماء بديلة')->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('store_products_count')->counts('storeProducts')->label('منتجات متاجر مرتبطة')->sortable(),
                 TextColumn::make('openfoodfacts_imported_at')->label('آخر استيراد')->dateTime('Y-m-d')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
-                IconColumn::make('is_active')->label('فعال')->boolean(),
+                AdminBooleanStatus::column('is_active')->label('فعال'),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['category', 'media'])->withCount(['aliases', 'storeProducts']))
             ->filters([

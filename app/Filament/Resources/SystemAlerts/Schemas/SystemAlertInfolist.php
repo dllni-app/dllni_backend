@@ -11,7 +11,7 @@ use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\SmOrders\SmOrderResource;
 use App\Models\SystemAlert;
 use App\Support\BookingMorphTypeLabel;
-use Filament\Infolists\Components\Section;
+use Filament\Schemas\Components\Section;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Schema;
 use Modules\Cleaning\Models\CleaningBooking;
@@ -27,10 +27,10 @@ final class SystemAlertInfolist
         return $schema->components([
             Section::make('التنبيه')
                 ->schema([
-                    TextEntry::make('alert_type')->label('النوع')->badge()->formatStateUsing(fn ($s) => $s?->label() ?? '—'),
-                    TextEntry::make('severity')->label('الخطورة')->badge()->formatStateUsing(fn ($s) => $s?->label() ?? '—'),
-                    TextEntry::make('status')->label('الحالة')->badge()->formatStateUsing(fn ($s) => $s?->label() ?? '—'),
-                    TextEntry::make('booking_type')->label('القسم')->formatStateUsing(fn (?string $s): string => BookingMorphTypeLabel::resolve($s)),
+                    TextEntry::make('alert_type')->label('النوع')->badge()->state(fn (SystemAlert $record): string => $record->alert_type?->label() ?? '—'),
+                    TextEntry::make('severity')->label('الخطورة')->badge()->state(fn (SystemAlert $record): string => $record->severity?->label() ?? '—'),
+                    TextEntry::make('status')->label('الحالة')->badge()->state(fn (SystemAlert $record): string => $record->status?->label() ?? '—'),
+                    TextEntry::make('booking_type')->label('القسم')->state(fn (SystemAlert $record): string => BookingMorphTypeLabel::resolve($record->booking_type)),
                     TextEntry::make('reference')->label('المرجع')->state(fn (SystemAlert $r): string => self::reference($r))->url(fn (SystemAlert $r): ?string => self::url($r)),
                     TextEntry::make('party')->label('العميل/الطرف')->state(fn (SystemAlert $r): string => self::party($r)),
                     TextEntry::make('payload.message')->label('الرسالة')->placeholder('—')->columnSpanFull(),
@@ -68,11 +68,11 @@ final class SystemAlertInfolist
     private static function url(SystemAlert $r): ?string
     {
         return match (true) {
-            $r->booking instanceof Order => OrderResource::getUrl('view', ['record'=>$r->booking]),
-            $r->booking instanceof SmOrder => SmOrderResource::getUrl('view', ['record'=>$r->booking]),
-            $r->booking instanceof DeliveryOrder => DeliveryOrderResource::getUrl('view', ['record'=>$r->booking]),
-            $r->booking instanceof CleaningBooking => CleaningBookingResource::getUrl('view', ['record'=>$r->booking]),
-            $r->booking instanceof EventBooking => EventBookingResource::getUrl('view', ['record'=>$r->booking]),
+            $r->booking instanceof Order && OrderResource::canView($r->booking) => OrderResource::getUrl('view', ['record'=>$r->booking]),
+            $r->booking instanceof SmOrder && SmOrderResource::canView($r->booking) => SmOrderResource::getUrl('view', ['record'=>$r->booking]),
+            $r->booking instanceof DeliveryOrder && DeliveryOrderResource::canView($r->booking) => DeliveryOrderResource::getUrl('view', ['record'=>$r->booking]),
+            $r->booking instanceof CleaningBooking && CleaningBookingResource::canView($r->booking) => CleaningBookingResource::getUrl('view', ['record'=>$r->booking]),
+            $r->booking instanceof EventBooking && EventBookingResource::canView($r->booking) => EventBookingResource::getUrl('view', ['record'=>$r->booking]),
             default => null,
         };
     }

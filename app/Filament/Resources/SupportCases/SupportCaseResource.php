@@ -30,7 +30,7 @@ final class SupportCaseResource extends Resource
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::general();
+        return \App\Filament\Support\AdminNavigationGroup::support();
     }
 
     public static function getNavigationLabel(): string

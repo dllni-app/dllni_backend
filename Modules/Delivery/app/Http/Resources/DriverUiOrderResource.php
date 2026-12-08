@@ -30,6 +30,8 @@ final class DriverUiOrderResource extends JsonResource
         }
         $arrivedPickup = $assigned && $this->resource->currentAssignmentActionAt('ARRIVED_PICKUP') !== null;
         $arrivedDropoff = $assigned && $this->resource->currentAssignmentActionAt('ARRIVED_DROPOFF') !== null;
+        $validPrePickup = $assigned && in_array($this->status, ['accepted', 'in_progress'], true)
+            && app(\Modules\Delivery\Services\DeliveryOrderService::class)->canDispatchSource($this->resource);
 
         return [
             'order_id' => $this->order_number,
@@ -72,7 +74,12 @@ final class DriverUiOrderResource extends JsonResource
             'merchant_preparation' => $routeVisible && in_array($this->source_type, ['restaurant_order', 'supermarket_order'], true) ? MerchantPreparationPayload::forOrder($this->resource) : null,
             'next_allowed_actions' => $assigned ? array_values(array_filter(
                 $this->nextActions((string) $this->status, $arrivedPickup, $arrivedDropoff),
-                fn (string $action): bool => $action !== 'PICKUP_CONFIRMED' || ! in_array($this->source_type, ['restaurant_order', 'supermarket_order'], true) || $this->merchant_ready_at !== null,
+                fn (string $action): bool => match ($action) {
+                    'GO_TO_PICKUP', 'ARRIVED_PICKUP' => $validPrePickup,
+                    'PICKUP_CONFIRMED' => $this->merchant_ready_at !== null
+                        && app(\Modules\Delivery\Services\DeliveryOrderService::class)->canPickupSource($this->resource),
+                    default => true,
+                },
             )) : [],
             'arrived_pickup' => $arrivedPickup,
             'arrived_dropoff' => $arrivedDropoff,

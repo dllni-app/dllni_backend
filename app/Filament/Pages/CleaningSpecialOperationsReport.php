@@ -16,6 +16,9 @@ final class CleaningSpecialOperationsReport extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedChartBar;
     protected static ?int $navigationSort = 23;
+
+    // Retain direct access for historical records; operational work belongs in inventory.
+    protected static bool $shouldRegisterNavigation = false;
     protected string $view = 'filament.cleaning-admin.pages.special-operations-report';
 
     public static function getNavigationGroup(): ?string

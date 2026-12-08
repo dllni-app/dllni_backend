@@ -45,10 +45,10 @@ it('filters cleaning bookings by the selected customer', function (): void {
     $selectedCustomer = User::factory()->create();
     $otherCustomer = User::factory()->create();
 
-    $selectedCustomerBooking = CleaningBooking::factory()->create([
+    $selectedCustomerBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $selectedCustomer->id,
     ]);
-    $otherCustomerBooking = CleaningBooking::factory()->create([
+    $otherCustomerBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $otherCustomer->id,
     ]);
 
@@ -59,10 +59,10 @@ it('filters cleaning bookings by the selected customer', function (): void {
 });
 
 it('filters exact scheduled execution dates without using another booking day', function (): void {
-    $selected = CleaningBooking::factory()->create([
+    $selected = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'scheduled_date' => now()->addDays(8)->toDateString(),
     ]);
-    $other = CleaningBooking::factory()->create([
+    $other = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'scheduled_date' => now()->addDays(9)->toDateString(),
     ]);
     $selected->sessions()->create([
@@ -84,11 +84,11 @@ it('filters exact scheduled execution dates without using another booking day', 
 });
 
 it('distinguishes persisted operational holds from cancelled and legacy records', function (): void {
-    $held = CleaningBooking::factory()->create(['status' => 'pending']);
+    $held = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'pending']);
     $held->forceFill(['contract_version' => 'v3', 'property_details' => ['v3_admission_hold' => true]])->saveQuietly();
-    $cancelled = CleaningBooking::factory()->create(['status' => 'cancelled']);
+    $cancelled = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'cancelled']);
     $cancelled->forceFill(['contract_version' => 'v3', 'property_details' => ['v3_admission_hold' => true]])->saveQuietly();
-    $legacy = CleaningBooking::factory()->create(['status' => 'pending']);
+    $legacy = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'pending']);
 
     Livewire::test(ListCleaningBookings::class)
         ->filterTable('operational_hold')
@@ -103,8 +103,8 @@ it('distinguishes persisted operational holds from cancelled and legacy records'
 it('matches workers on exact booking executions and current supervisors without matching released assignments', function (): void {
     $worker = Worker::factory()->create();
     $supervisor = User::factory()->create();
-    $selected = CleaningBooking::factory()->create(['number_of_workers' => 2]);
-    $other = CleaningBooking::factory()->create(['number_of_workers' => 2]);
+    $selected = \Tests\Support\HistoricalCleaningBookingFixture::create(['number_of_workers' => 2]);
+    $other = \Tests\Support\HistoricalCleaningBookingFixture::create(['number_of_workers' => 2]);
     foreach ([$selected, $other] as $index => $booking) {
         $session = $booking->sessions()->create([
             'sequence' => 1, 'scheduled_date' => now()->addDays($index + 1)->toDateString(),
@@ -133,7 +133,7 @@ it('matches workers on exact booking executions and current supervisors without 
 
 it('uses exact V3 execution rosters instead of parent statuses for team filters', function (): void {
     $bookings = collect([0, 1, 2])->map(function (int $count): CleaningBooking {
-        $booking = CleaningBooking::factory()->create([
+        $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
             'status' => 'pending', 'property_type' => 'apartment', 'number_of_workers' => 2,
         ]);
         $booking->forceFill(['contract_version' => 'v3', 'property_details' => ['v3_admission_hold' => true]])->saveQuietly();
@@ -162,12 +162,12 @@ it('uses exact V3 execution rosters instead of parent statuses for team filters'
 });
 
 it('uses the booking workspace for supervisor and financial review conditions', function (): void {
-    $supervised = CleaningBooking::factory()->create([
+    $supervised = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard', 'status' => 'worker_assigned', 'number_of_workers' => 2,
         'scheduled_date' => now()->addDays(5)->toDateString(), 'scheduled_time' => '10:00', 'estimated_hours' => 2,
     ]);
-    $single = CleaningBooking::factory()->create(['booking_kind' => 'standard', 'status' => 'worker_assigned', 'number_of_workers' => 1]);
-    $assigned = CleaningBooking::factory()->create([
+    $single = \Tests\Support\HistoricalCleaningBookingFixture::create(['booking_kind' => 'standard', 'status' => 'worker_assigned', 'number_of_workers' => 1]);
+    $assigned = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard', 'status' => 'worker_assigned', 'number_of_workers' => 2,
         'scheduled_date' => now()->addDays(5)->toDateString(), 'scheduled_time' => '12:00', 'estimated_hours' => 2,
     ]);
@@ -179,7 +179,7 @@ it('uses the booking workspace for supervisor and financial review conditions', 
     Livewire::test(ListCleaningBookings::class)->set('activeTab', 'supervisor_review')
         ->assertCanSeeTableRecords([$supervised])
         ->assertCanNotSeeTableRecords([$single, $assigned]);
-    $unsettled = CleaningBooking::factory()->create(['status' => 'completed', 'number_of_workers' => 1]);
+    $unsettled = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'completed', 'number_of_workers' => 1]);
     $unsettled->forceFill(['contract_version' => 'v3'])->saveQuietly();
     $unsettled->sessions()->create([
         'sequence' => 1, 'scheduled_date' => now()->toDateString(), 'scheduled_time' => '09:00',
@@ -194,8 +194,8 @@ it('uses the booking workspace for supervisor and financial review conditions', 
 });
 
 it('filters related review records in one booking table and presents the source records in booking details', function (): void {
-    $booking = CleaningBooking::factory()->create(['status' => 'in_progress']);
-    $other = CleaningBooking::factory()->create(['status' => 'in_progress']);
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'in_progress']);
+    $other = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'in_progress']);
     $worker = Worker::factory()->create();
     $booking->scheduleChangeRequests()->create([
         'customer_id' => $booking->customer_id, 'change_type' => 'schedule', 'status' => 'pending',

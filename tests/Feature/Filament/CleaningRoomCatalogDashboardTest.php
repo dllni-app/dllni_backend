@@ -186,7 +186,7 @@ it('permits deleting never-used room types but protects those referenced by book
 
     expect(CleaningRoomTypeResource::canDelete($room))->toBeTrue();
 
-    CleaningBooking::factory()->create([
+    \Tests\Support\HistoricalCleaningBookingFixture::create([
         'property_details' => [
             'room_size_breakdown' => [
                 'qa_supply_room' => ['small' => 1, 'medium' => 0, 'large' => 0],

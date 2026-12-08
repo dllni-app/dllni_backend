@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\PlatformCoupons\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Jobs\DispatchPlatformCouponNotifications;
 use App\Models\PlatformCoupon;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -61,7 +61,7 @@ final class PlatformCouponsTable
                     ->toggleable(),
                 TextColumn::make('expires_at')->label('تاريخ الانتهاء')->dateTime('Y-m-d H:i')->placeholder('بدون انتهاء')->sortable(),
                 TextColumn::make('notification_sent_at')->label('آخر إرسال')->dateTime('Y-m-d H:i')->placeholder('لم يرسل')->toggleable(),
-                IconColumn::make('is_active')->label('فعال')->boolean(),
+                AdminBooleanStatus::column('is_active')->label('فعال'),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->withSum([

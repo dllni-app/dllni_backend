@@ -21,7 +21,7 @@ final class DeliveryOrderInfolist
             ->components([
                 Section::make(__('delivery_company.workspace.order_summary'))
                     ->schema([
-                        TextEntry::make('source_type')->label(__('delivery_company.orders.fields.source_type'))->state(fn (DeliveryOrder $record): string => $record->source_type ?? 'manual')->formatStateUsing(fn (?string $state): string => match ($state) { 'restaurant_order' => __('delivery_company.orders.sources.restaurant'), 'supermarket_order' => __('delivery_company.orders.sources.supermarket'), default => __('delivery_company.orders.sources.manual') }),
+                        TextEntry::make('source_type')->label(__('delivery_company.orders.fields.source_type'))->state(fn (DeliveryOrder $record): string => $record->source_type ?? 'unknown')->formatStateUsing(fn (?string $state): string => match ($state) { 'restaurant_order' => __('delivery_company.orders.sources.restaurant'), 'supermarket_order' => __('delivery_company.orders.sources.supermarket'), default => __('delivery_company.orders.sources.unknown') }),
                         TextEntry::make('order_number')
                             ->label(__('delivery_company.orders.fields.order_number')),
                         TextEntry::make('merchant_reference')

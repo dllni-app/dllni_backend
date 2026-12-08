@@ -67,7 +67,9 @@ final class CleaningScheduleChangeApprovalService
             $this->conflicts->forgetWorker($worker);
             return ! $booking->excludesWorker((int) $worker->id) && ! $this->conflicts->hasConflictForDefinitions($worker, $definitions, (int) $booking->id);
         });
-        $ordered = $services->isNotEmpty()
+        $ordered = ($booking->contract_version === 'v3'
+            ? $booking->sessions()->where('status', '!=', 'superseded')->where('special_services_total', '>', 0)->exists()
+            : $services->isNotEmpty())
             ? $this->fairnessRanking->rank($eligible)
             : $eligible->sortByDesc('average_rating')->values();
 

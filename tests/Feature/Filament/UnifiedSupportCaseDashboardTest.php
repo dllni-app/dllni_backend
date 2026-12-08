@@ -51,12 +51,14 @@ it('renders participant phones and OpenStreetMap for an emergency case', functio
         'user_id' => $workerUser->id,
         'first_name' => 'رنا العامل',
     ]);
-    $booking = CleaningBooking::factory()->create([
+    // Presentation fixture represents an already persisted historical
+    // booking, not a new checkout. Keep the prepaid creation guard intact.
+    $booking = CleaningBooking::withoutEvents(fn () => CleaningBooking::factory()->create([
         'customer_id' => $customer->id,
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::InProgress,
         'booking_number' => 'CLN-SUPPORT-001',
-    ]);
+    ]));
     $supportCase = SupportCase::query()->create([
         'case_number' => 'SOS-SUPPORT-001',
         'kind' => SupportCaseKind::Emergency,

@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Enums\DisputeStatus;
+use App\Filament\Company\Support\OperationalOrders;
+use App\Filament\Support\AdminDeliveryAccess;
+use App\Filament\Support\DeliveryCompanyFilter;
+use Modules\Delivery\Support\DeliveryWorkEligibility;
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Resources\DeliveryCompanies\DeliveryCompanyResource;
 use App\Filament\Resources\DeliveryDisputes\DeliveryDisputeResource;
@@ -31,6 +35,10 @@ final class DeliveryOperationsHub extends Page
 
     protected string $view = 'filament.pages.delivery-operations-hub';
 
+    public string $companyFilter = '';
+
+    public string $companySearch = '';
+
     public static function getNavigationGroup(): ?string
     {
         return \App\Filament\Support\AdminNavigationGroup::delivery();
@@ -38,7 +46,7 @@ final class DeliveryOperationsHub extends Page
 
     public static function canAccess(): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view');
+        return AdminDeliveryAccess::allows('platform_delivery_operations.view');
     }
 
     public function getTitle(): string
@@ -53,150 +61,73 @@ final class DeliveryOperationsHub extends Page
 
     public function getViewData(): array
     {
-        $activeStatuses = [
-            DeliveryOrderStatus::Dispatching->value,
-            DeliveryOrderStatus::Offered->value,
-            DeliveryOrderStatus::Accepted->value,
-            DeliveryOrderStatus::InProgress->value,
-            DeliveryOrderStatus::PickedUp->value,
+        abort_unless(self::canAccess(), 403);
+
+        $company = DeliveryCompanyFilter::resolve($this->companyFilter);
+        $companyFilters = $company ? ['company_id' => ['value' => (string) $company->id]] : [];
+        $orders = DeliveryOrder::query()->when($company, fn ($query) => $query->where('company_id', $company->id));
+        $drivers = DeliveryDriver::query()->when($company, fn ($query) => $query->where('company_id', $company->id));
+        $orderUrl = fn (string $bucket): ?string => DeliveryOrderResource::canViewAny() ? DeliveryOrderResource::getUrl('index', [
+            'filters' => ['operation' => ['value' => $bucket], ...$companyFilters],
+        ]) : null;
+        $metrics = [
+            ['label' => 'تحتاج انتباه', 'value' => OperationalOrders::query(clone $orders, 'attention')->count(), 'tone' => 'danger', 'url' => $orderUrl('attention')],
+            ['label' => 'طلبات نشطة', 'value' => OperationalOrders::query(clone $orders, 'active')->count(), 'tone' => 'primary', 'url' => $orderUrl('active')],
+            ['label' => 'مندوبون متاحون', 'value' => DeliveryWorkEligibility::availableAcrossCompanies($drivers)->count(), 'tone' => 'success',
+                'url' => DeliveryDriverResource::canViewAny() ? DeliveryDriverResource::getUrl('index', ['filters' => ['effective_available' => ['value' => '1'], ...$companyFilters]]) : null],
         ];
 
-        $activeCount = DeliveryOrder::query()->whereIn('status', $activeStatuses)->count();
-        $stoppedCount = DeliveryOrder::query()->where('status', DeliveryOrderStatus::Stopped->value)->count();
-        $noDriverCount = DeliveryOrder::query()
-            ->whereIn('status', [
-                DeliveryOrderStatus::Dispatching->value,
-                DeliveryOrderStatus::Offered->value,
-            ])
-            ->whereNull('driver_id')
-            ->count();
-        $suspendedDriversCount = DeliveryDriver::query()->where('is_suspended', true)->count();
-        $staleDriversCount = DeliveryDriver::query()
-            ->where('is_active', true)
-            ->whereIn('availability_status', ['online', 'busy'])
-            ->where(function ($query): void {
-                $query->whereNull('last_seen_at')
-                    ->orWhere('last_seen_at', '<=', now()->subMinutes(15));
-            })
-            ->count();
-        $openDisputesCount = Dispute::query()
-            ->where('booking_type', 'delivery_order')
-            ->whereIn('status', [
-                DisputeStatus::Open->value,
-                DisputeStatus::UnderReview->value,
-            ])
-            ->count();
+        $queues = [];
+        if (DeliveryOrderResource::canViewAny()) {
+            $query = OperationalOrders::query(clone $orders, 'attention');
+            $queues[] = [
+                'title' => 'الطلبات التي تحتاج انتباه',
+                'count' => (clone $query)->count(),
+                'items' => OperationalOrders::withAttentionReason($query, $company?->id)->with('company:id,name')->orderBy('attention_priority')->orderBy('updated_at')->orderBy('id')->limit(8)->get()
+                    ->map(fn (DeliveryOrder $order): array => [
+                        'label' => $order->order_number.' — '.($order->company?->name ?? '—'),
+                        'meta' => OperationalOrders::reason($order).' · '.$order->updated_at?->diffForHumans(),
+                        'url' => DeliveryOrderResource::getUrl('view', ['record' => $order]),
+                        'tone' => (int) $order->attention_priority <= 3 ? 'danger' : 'warning',
+                    ])->all(),
+                'url' => $orderUrl('attention'),
+                'emptyMessage' => 'لا توجد حالات حالياً.',
+            ];
+        }
 
-        $stoppedOrders = DeliveryOrder::query()
-            ->where('status', DeliveryOrderStatus::Stopped->value)
-            ->with(['company', 'driver'])
-            ->latest('stopped_at')
-            ->limit(6)
-            ->get()
-            ->map(fn (DeliveryOrder $order): array => [
-                'label' => $order->order_number.' — '.($order->company?->name ?? 'بدون شركة'),
-                'meta' => $order->stop_reason ?: 'توقف الإسناد',
-                'url' => DeliveryOrderResource::getUrl('view', ['record' => $order]),
-                'tone' => 'danger',
-            ])
-            ->all();
+        $followUps = [];
+        if (DeliveryCompanyResource::canViewAny()) {
+            $restricted = \Modules\Delivery\Models\DeliveryCompany::query()
+                ->when($company, fn ($query) => $query->whereKey($company->id))
+                ->whereNotIn('id', DeliveryWorkEligibility::companyAcceptsWorkQuery(\Modules\Delivery\Models\DeliveryCompany::query())->select('id'));
+            $followUps[] = [
+                'title' => 'شركات غير مؤهلة لاستقبال عمل جديد',
+                'count' => (clone $restricted)->count(),
+                'url' => DeliveryCompanyResource::getUrl('index', ['filters' => ['eligible' => ['value' => '0'], ...$companyFilters]]),
+            ];
+        }
 
-        $noDriverOrders = DeliveryOrder::query()
-            ->whereIn('status', [
-                DeliveryOrderStatus::Dispatching->value,
-                DeliveryOrderStatus::Offered->value,
-            ])
-            ->whereNull('driver_id')
-            ->with('company')
-            ->latest('created_at')
-            ->limit(6)
-            ->get()
-            ->map(fn (DeliveryOrder $order): array => [
-                'label' => $order->order_number.' — '.($order->company?->name ?? 'بدون شركة'),
-                'meta' => 'مرحلة الإسناد: '.AdminDeliveryLabels::dispatchPhase($order->dispatch_phase),
-                'url' => DeliveryOrderResource::getUrl('view', ['record' => $order]),
-                'tone' => 'warning',
-            ])
-            ->all();
-
-        $openDisputes = Dispute::query()
-            ->where('booking_type', 'delivery_order')
-            ->whereIn('status', [
-                DisputeStatus::Open->value,
-                DisputeStatus::UnderReview->value,
-            ])
-            ->with(['booking.company', 'booking.driver'])
-            ->latest('created_at')
-            ->limit(6)
-            ->get()
-            ->map(fn (Dispute $dispute): array => [
-                'label' => $dispute->ticket_number.' — '.($dispute->booking?->order_number ?? '—'),
-                'meta' => ($dispute->booking?->company?->name ?? '—').' — '.($dispute->booking?->driver?->first_name ?? 'بدون مندوب'),
-                'url' => DeliveryDisputeResource::getUrl('view', ['record' => $dispute]),
-                'tone' => 'danger',
-            ])
-            ->all();
-
-        $staleDrivers = DeliveryDriver::query()
-            ->where('is_active', true)
-            ->whereIn('availability_status', ['online', 'busy'])
-            ->where(function ($query): void {
-                $query->whereNull('last_seen_at')
-                    ->orWhere('last_seen_at', '<=', now()->subMinutes(15));
-            })
-            ->with('company')
-            ->orderBy('last_seen_at')
-            ->limit(6)
-            ->get()
-            ->map(fn (DeliveryDriver $driver): array => [
-                'label' => ($driver->first_name ?: '#'.$driver->id).' — '.($driver->company?->name ?? '—'),
-                'meta' => $driver->last_seen_at?->diffForHumans() ?? 'لا يوجد آخر ظهور',
-                'url' => DeliveryDriverResource::getUrl('view', ['record' => $driver]),
-                'tone' => 'warning',
-            ])
-            ->all();
+        if (DeliveryDisputeResource::canViewAny()) {
+            $disputes = Dispute::query()->where('booking_type', 'delivery_order')
+                ->whereIn('status', [DisputeStatus::Open->value, DisputeStatus::UnderReview->value])
+                ->when($company, fn ($query) => $query->whereHas('booking', fn ($order) => $order->where('company_id', $company->id)));
+            $followUps[] = [
+                'title' => 'نزاعات توصيل مفتوحة',
+                'count' => (clone $disputes)->count(),
+                'url' => DeliveryDisputeResource::getUrl('index', ['filters' => ['open_cases' => ['value' => '1'], ...($company ? ['company_id' => ['company_id' => (string) $company->id]] : [])]]),
+            ];
+        }
 
         return [
-            'overviewKpis' => [
-                ['label' => 'طلبات نشطة', 'value' => $activeCount, 'tone' => 'primary'],
-                ['label' => 'طلبات متوقفة', 'value' => $stoppedCount, 'tone' => 'danger'],
-                ['label' => 'بانتظار مندوب', 'value' => $noDriverCount, 'tone' => 'warning'],
-                ['label' => 'مندوبيـن موقوفين', 'value' => $suspendedDriversCount, 'tone' => 'danger'],
-                ['label' => 'موقع/ظهور قديم', 'value' => $staleDriversCount, 'tone' => 'warning'],
-                ['label' => 'نزاعات توصيل مفتوحة', 'value' => $openDisputesCount, 'tone' => 'danger'],
-            ],
-            'workflowLinks' => [
-                ['label' => 'طلبات التوصيل', 'url' => DeliveryOrderResource::getUrl('index'), 'tone' => 'primary'],
-                ['label' => 'مندوبي التوصيل', 'url' => DeliveryDriverResource::getUrl('index'), 'tone' => 'info'],
-                ['label' => 'شركات التوصيل', 'url' => DeliveryCompanyResource::getUrl('index'), 'tone' => 'neutral'],
-                ['label' => 'نزاعات التوصيل', 'url' => DeliveryDisputeResource::getUrl('index'), 'tone' => 'danger'],
-            ],
-            'attentionQueues' => [
-                [
-                    'title' => 'طلبات متوقفة',
-                    'count' => $stoppedCount,
-                    'items' => $stoppedOrders,
-                    'emptyMessage' => 'لا توجد طلبات متوقفة حالياً.',
-                ],
-                [
-                    'title' => 'إسناد بدون مندوب',
-                    'count' => $noDriverCount,
-                    'items' => $noDriverOrders,
-                    'emptyMessage' => 'لا توجد طلبات تنتظر تعيين مندوب.',
-                ],
-                [
-                    'title' => 'مندوبيـن بآخر ظهور قديم',
-                    'count' => $staleDriversCount,
-                    'items' => $staleDrivers,
-                    'emptyMessage' => 'لا توجد حالات موقع أو ظهور قديم.',
-                ],
-                [
-                    'title' => 'نزاعات توصيل مفتوحة',
-                    'count' => $openDisputesCount,
-                    'items' => $openDisputes,
-                    'emptyMessage' => 'لا توجد نزاعات توصيل مفتوحة.',
-                ],
-            ],
+            'companyOptions' => DeliveryCompanyFilter::options($this->companySearch, $company),
+            'overviewKpis' => $metrics,
+            'attentionQueues' => $queues,
+            'followUps' => $followUps,
+            'asOf' => now()->format('Y-m-d H:i:s'),
+            'workflowLinks' => array_values(array_filter([
+                \App\Filament\Pages\PlatformFinancialOperations::canAccess() ? ['label' => 'ماليات التوصيل', 'url' => \App\Filament\Pages\PlatformFinancialOperations::getUrl(['focus' => 'delivery', ...($company ? ['company' => (string) $company->id, 'owner' => 'company'] : [])]), 'tone' => 'neutral'] : null,
+                \App\Filament\Resources\SystemAlerts\SystemAlertResource::canViewAny() ? ['label' => 'تنبيهات النظام', 'url' => \App\Filament\Resources\SystemAlerts\SystemAlertResource::getUrl('index', ['filters' => ['booking_type' => ['value' => 'delivery_order']]]), 'tone' => 'neutral'] : null,
+            ])),
         ];
     }
 }

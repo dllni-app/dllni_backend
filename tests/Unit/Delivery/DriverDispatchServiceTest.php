@@ -29,7 +29,7 @@ it('ranks nearer drivers ahead of farther drivers', function (): void {
         'recorded_at' => now(),
     ]);
 
-    $order = app(DeliveryOrderService::class)->create($company, [
+    $order = createLinkedDeliveryFixture($company, [
         'customerName' => 'Customer',
         'pickupAddress' => 'Pickup',
         'pickupLatitude' => 33.5138,
@@ -57,7 +57,7 @@ it('is idempotent when dispatch is called for a non-dispatching order', function
         'recorded_at' => now(),
     ]);
 
-    $order = app(DeliveryOrderService::class)->create($company, [
+    $order = createLinkedDeliveryFixture($company, [
         'customerName' => 'Customer',
         'pickupAddress' => 'Pickup',
         'pickupLatitude' => 33.5138,
@@ -85,7 +85,7 @@ it('prevents a driver with an active order from accepting another offer', functi
         'recorded_at' => now(),
     ]);
 
-    $activeOrder = app(DeliveryOrderService::class)->create($company, [
+    $activeOrder = createLinkedDeliveryFixture($company, [
         'customerName' => 'Active Customer',
         'pickupAddress' => 'Pickup A',
         'pickupLatitude' => 33.5138,
@@ -101,7 +101,7 @@ it('prevents a driver with an active order from accepting another offer', functi
         'started_at' => now(),
     ])->save();
 
-    $pendingOrder = app(DeliveryOrderService::class)->create($company, [
+    $pendingOrder = createLinkedDeliveryFixture($company, [
         'customerName' => 'Pending Customer',
         'pickupAddress' => 'Pickup B',
         'pickupLatitude' => 33.5138,

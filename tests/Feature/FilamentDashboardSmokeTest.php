@@ -14,7 +14,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-it('renders the five admin business sections and the localized cleaning special services page', function (): void {
+it('renders the operational and administrative navigation sections and the localized cleaning special services page', function (): void {
+    // Dashboard rendering must not send seed data to an external search index.
+    config(['services.dallelni_search.meal_index_enabled' => false]);
     $this->seed(DatabaseSeeder::class);
     app()->setLocale('ar');
 
@@ -38,7 +40,10 @@ it('renders the five admin business sections and the localized cleaning special 
             ->assertSee('المطاعم')
             ->assertSee('السوبرماركت')
             ->assertSee('التنظيفات')
-            ->assertSee('الأقسام العامة');
+            ->assertSee('إدارة النظام')
+            ->assertSee('الرئيسية')
+            ->assertSee('المالية')
+            ->assertSee('الدعم والمتابعة');
 
         if ($name === 'cleaning_special_services') {
             $response

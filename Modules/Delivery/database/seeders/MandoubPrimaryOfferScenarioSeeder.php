@@ -20,6 +20,7 @@ final class MandoubPrimaryOfferScenarioSeeder extends Seeder
 {
     public function run(): void
     {
+        DeliverySeedTarget::assertQa();
         $primaryDriver = $this->driverFor('+963900000001', 'mandoub.test@dllni.sy');
         $nearbyDriver = $this->driverFor('+963900000002', 'mandoub.nearby@dllni.sy');
 

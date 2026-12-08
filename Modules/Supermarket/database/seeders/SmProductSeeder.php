@@ -15,7 +15,7 @@ use Modules\Supermarket\Models\SmStore;
 
 final class SmProductSeeder extends Seeder
 {
-    public function run(): void
+    public function run(?string $onlyStore = null): void
     {
         $catalog = SmDemoCatalog::load();
         $stores = SmStore::query()
@@ -27,6 +27,9 @@ final class SmProductSeeder extends Seeder
             ->orWhere('slug', 'like', 'seller-supermarket-%')
             ->get()
             ->keyBy('slug');
+        if ($onlyStore !== null) {
+            $stores = $stores->filter(fn (SmStore $store): bool => $store->slug === $onlyStore);
+        }
 
         if ($stores->isEmpty()) {
             return;
@@ -100,7 +103,14 @@ final class SmProductSeeder extends Seeder
             }
 
             // Append new SKUs after the legacy fixtures to preserve their identifiers.
-            foreach ($catalog['products'] as $row) {
+            $catalogProducts = $catalog['products'];
+            if ($store->slug === SmStoreSeeder::DELIVERY_DEMO_STORE_SLUG) {
+                // Small independent neighborhood assortment, drawn from the
+                // shared master catalogue with actual stock and pack prices.
+                $catalogProducts = collect($catalogProducts)->groupBy('category')
+                    ->flatMap(fn ($rows) => $rows->take(2))->values()->all();
+            }
+            foreach ($catalogProducts as $row) {
                 $slug = SmDemoCatalog::categorySlug($store->slug, $row['category']);
                 $category = $categoryMap->get($slug);
                 if ($category === null) {

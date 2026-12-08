@@ -63,9 +63,9 @@ final class OperationalCustomerPayment
 
     public static function delivery(DeliveryOrder $delivery): array
     {
-        // Standalone delivery accounts do not belong to customer checkout.
+        // Unsupported historical source records require review, not collection.
         if (! in_array($delivery->source_type, ['restaurant_order', 'supermarket_order'], true)) {
-            return self::label(['method' => 'not_applicable', 'status' => 'not_applicable', 'requiresCustomerCollection' => null]);
+            return self::label(['method' => 'unknown', 'status' => 'review_required', 'requiresCustomerCollection' => false]);
         }
         $source = $delivery->source;
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Cleaning\Services;
 
+use App\Models\Worker;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -18,9 +19,7 @@ final class WorkerComplianceVisitMatcher
 
     public function evaluateWorker(int $workerId): int
     {
-        if ($workerId <= 0
-            || ! (bool) config('cleaning.worker_compliance.enabled', false)
-            || ! (bool) config('cleaning.worker_compliance.matching_enabled', false)) {
+        if ($workerId <= 0 || ! (bool) config('cleaning.worker_compliance.enabled', false)) {
             return 0;
         }
 
@@ -52,6 +51,7 @@ final class WorkerComplianceVisitMatcher
         $storedSamples = DB::table('worker_compliance_samples')
             ->where('worker_id', $workerId)
             ->where('epoch', $state->epoch)
+            ->where('expires_at', '>', now())
             ->where('captured_at', '>=', now()->subSeconds($sampleLookbackSeconds))
             ->where('captured_at', '<=', $reorderCutoff)
             ->orderBy('captured_at')
@@ -260,19 +260,17 @@ final class WorkerComplianceVisitMatcher
             // This is an investigative lead, not evidence of misconduct.
             // Notify only authorized admin reviewers, after durable commit.
             // Do not include a customer identity, site, or raw location.
-            if ((bool) config('cleaning.worker_compliance.notifications_enabled', false)) {
-                DB::afterCommit(static function () use ($caseReference): void {
-                    try {
-                        app(WorkerComplianceReviewerNotificationService::class)
-                            ->notifyForNewCase($caseReference);
-                    } catch (\Throwable $exception) {
-                        \Illuminate\Support\Facades\Log::warning(
-                            'Worker compliance reviewer notification failed.',
-                            ['exception_type' => $exception::class],
-                        );
-                    }
-                });
-            }
+            DB::afterCommit(static function () use ($caseReference): void {
+                try {
+                    app(WorkerComplianceReviewerNotificationService::class)
+                        ->notifyForNewCase($caseReference);
+                } catch (\Throwable $exception) {
+                    \Illuminate\Support\Facades\Log::warning(
+                        'Worker compliance reviewer notification failed.',
+                        ['exception_type' => $exception::class],
+                    );
+                }
+            });
 
             return true;
         }, 3);
@@ -334,11 +332,13 @@ final class WorkerComplianceVisitMatcher
             && $state->revoked_at === null
             && $state->lease_expires_at !== null
             && CarbonImmutable::parse($state->lease_expires_at)->isFuture()
-            && in_array($state->platform, config('cleaning.worker_compliance.enabled_platforms', []), true)
-            && version_compare(
-                (string) $state->build,
-                (string) config('cleaning.worker_compliance.minimum_supported_build', '0'),
-                '>=',
-            );
+            && $state->notice_version === config('cleaning.worker_compliance.notice_version')
+            && WorkerComplianceCollectionPolicy::allows($state->platform, $state->build)
+            && WorkerComplianceCollectionPolicy::hasLocationPermission(
+                $state->last_reported_permission_state,
+                (bool) $state->last_reported_location_services_enabled,
+            )
+            && Worker::query()->whereKey($state->worker_id)
+                ->where('is_active', true)->where('is_suspended', false)->exists();
     }
 }

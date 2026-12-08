@@ -20,7 +20,7 @@ final class RestaurantRolesRelationManager extends RelationManager
         return $table
             ->columns([
                 TextColumn::make('name')->label('الاسم')->searchable(),
-                TextColumn::make('slug')->label('المعرّف')->searchable(),
+                TextColumn::make('slug')->label('المعرّف')->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('staff_count')
                     ->label('عدد الموظفين')
                     ->getStateUsing(fn (Model $record): int => $record->staff()->count()),

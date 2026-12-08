@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningHomeTypes\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Resources\CleaningHomeTypes\CleaningHomeTypeResource;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -29,9 +29,8 @@ final class CleaningHomeTypesTable
                     ->label('الاسم')
                     ->searchable()
                     ->sortable(),
-                IconColumn::make('is_active')
-                    ->label('ظاهر')
-                    ->boolean(),
+                AdminBooleanStatus::column('is_active')
+                    ->label('ظاهر'),
                 TextColumn::make('updated_at')
                     ->label('آخر تعديل')
                     ->dateTime('Y-m-d H:i')

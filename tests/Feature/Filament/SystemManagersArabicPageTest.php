@@ -22,8 +22,9 @@ beforeEach(function (): void {
     $this->actingAs($admin);
 });
 
-it('hides system alerts from the dashboard navigation', function (): void {
-    expect(SystemAlertResource::shouldRegisterNavigation())->toBeFalse();
+it('exposes system alerts in the support navigation for authorized administrators', function (): void {
+    expect(SystemAlertResource::shouldRegisterNavigation())->toBeTrue()
+        ->and(SystemAlertResource::getNavigationGroup())->toBe(\App\Filament\Support\AdminNavigationGroup::support());
 });
 
 it('shows the system managers page in Arabic with role instead of phone', function (): void {

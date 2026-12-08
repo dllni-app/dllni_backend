@@ -5,10 +5,9 @@ declare(strict_types=1);
 namespace App\Filament\Resources\RestaurantDisputes;
 
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
-use App\Filament\Resources\RestaurantDisputes\Pages\EditRestaurantOrderDispute;
 use App\Filament\Resources\RestaurantDisputes\Pages\ListRestaurantOrderDisputes;
 use App\Filament\Resources\RestaurantDisputes\Pages\ViewRestaurantOrderDispute;
-use App\Filament\Resources\RestaurantDisputes\Schemas\RestaurantOrderDisputeForm;
+use App\Filament\Resources\RestaurantDisputes\RelationManagers\RestaurantDisputeMessagesRelationManager;
 use App\Filament\Resources\RestaurantDisputes\Schemas\RestaurantOrderDisputeInfolist;
 use App\Filament\Resources\RestaurantDisputes\Tables\RestaurantOrderDisputesTable;
 use BackedEnum;
@@ -48,12 +47,7 @@ final class RestaurantOrderDisputeResource extends Resource
 
     public static function getNavigationTooltip(): ?string
     {
-        return 'إدارة النزاعات واتخاذ القرارات المالية وإغلاق الحالات.';
-    }
-
-    public static function form(Schema $schema): Schema
-    {
-        return RestaurantOrderDisputeForm::configure($schema);
+        return 'مراجعة الشكاوى والأدلة وإغلاق الحالات دون تعديل مالي.';
     }
 
     public static function infolist(Schema $schema): Schema
@@ -93,7 +87,7 @@ final class RestaurantOrderDisputeResource extends Resource
 
     public static function getRelations(): array
     {
-        return [];
+        return [RestaurantDisputeMessagesRelationManager::class];
     }
 
     public static function getPages(): array
@@ -101,7 +95,6 @@ final class RestaurantOrderDisputeResource extends Resource
         return [
             'index' => ListRestaurantOrderDisputes::route('/'),
             'view' => ViewRestaurantOrderDispute::route('/{record}'),
-            'edit' => EditRestaurantOrderDispute::route('/{record}/edit'),
         ];
     }
 }

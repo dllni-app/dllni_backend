@@ -17,7 +17,6 @@ it('recovers a lost dispatch and expired offer without executing any queued job'
     $first = DeliveryDriver::factory()->available()->create(['company_id' => $company->id]);
     $order = DeliveryOrder::factory()->create([
         'company_id' => $company->id, 'driver_id' => null, 'status' => 'searching_for_driver',
-        'source_type' => null, 'source_id' => null,
     ]);
 
     $this->artisan('delivery:recover-dispatch')->assertSuccessful();
@@ -48,7 +47,6 @@ it('does not accelerate retries when queued and scheduled dispatch paths overlap
     $company = DeliveryCompany::factory()->create();
     $order = DeliveryOrder::factory()->create([
         'company_id' => $company->id, 'driver_id' => null, 'status' => 'searching_for_driver',
-        'source_type' => null, 'source_id' => null,
     ]);
 
     $this->artisan('delivery:recover-dispatch')->assertSuccessful();

@@ -65,19 +65,31 @@ final class DeliveryOrderResource extends Resource
         return parent::getEloquentQuery()->with([
             'company',
             'driver.user',
-            'driver.latestLocation',
-            'source',
+            'source' => fn (\Illuminate\Database\Eloquent\Relations\MorphTo $source) => $source->morphWith([
+                \Modules\Resturants\Models\Order::class => ['restaurant'],
+                \Modules\Supermarket\Models\SmOrder::class => ['store'],
+            ]),
         ]);
     }
 
     public static function canViewAny(): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view');
+        return \App\Filament\Support\AdminDeliveryAccess::allows('platform_delivery_operations.view');
     }
 
     public static function canView(Model $record): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view');
+        return self::canViewAny();
+    }
+
+    public static function operationalActions(): array
+    {
+        return \App\Filament\Company\Support\DeliveryOrderActions::operations(
+            fn () => self::getEloquentQuery(),
+            fn (string $ability, DeliveryOrder $record): bool => self::canView($record)
+                && \App\Filament\Support\AdminDeliveryAccess::allows('platform_delivery_operations.update')
+                && ($ability !== 'recoverAssignment' || auth()->user()?->can($ability, $record) === true),
+        );
     }
 
     public static function canCreate(): bool
@@ -93,6 +105,16 @@ final class DeliveryOrderResource extends Resource
     public static function canDelete(Model $record): bool
     {
         return false;
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            RelationManagers\OrderEventsRelationManager::class,
+            RelationManagers\OrderAttemptsRelationManager::class,
+            RelationManagers\OrderDisputesRelationManager::class,
+            RelationManagers\OrderSupportCasesRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

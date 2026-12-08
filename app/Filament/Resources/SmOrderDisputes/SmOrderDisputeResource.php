@@ -6,11 +6,9 @@ namespace App\Filament\Resources\SmOrderDisputes;
 
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Concerns\ResolvesSupermarketNavigationGroup;
-use App\Filament\Resources\SmOrderDisputes\Pages\EditSmOrderDispute;
 use App\Filament\Resources\SmOrderDisputes\Pages\ListSmOrderDisputes;
 use App\Filament\Resources\SmOrderDisputes\Pages\ViewSmOrderDispute;
 use App\Filament\Resources\SmOrderDisputes\RelationManagers\SmOrderDisputeMessagesRelationManager;
-use App\Filament\Resources\SmOrderDisputes\Schemas\SmOrderDisputeForm;
 use App\Filament\Resources\SmOrderDisputes\Schemas\SmOrderDisputeInfolist;
 use App\Filament\Resources\SmOrderDisputes\Tables\SmOrderDisputesTable;
 use BackedEnum;
@@ -61,11 +59,6 @@ final class SmOrderDisputeResource extends Resource
         return __('supermarket_admin.tooltips.disputes');
     }
 
-    public static function form(Schema $schema): Schema
-    {
-        return SmOrderDisputeForm::configure($schema);
-    }
-
     public static function infolist(Schema $schema): Schema
     {
         return SmOrderDisputeInfolist::configure($schema);
@@ -113,7 +106,7 @@ final class SmOrderDisputeResource extends Resource
         return [
             'index' => ListSmOrderDisputes::route('/'),
             'view' => ViewSmOrderDispute::route('/{record}'),
-            'edit' => EditSmOrderDispute::route('/{record}/edit'),
+
         ];
     }
 }

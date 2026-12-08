@@ -11,7 +11,7 @@ final class DeliveryFinancialTransaction extends Model
 {
     protected $table = 'delivery_financial_transactions';
 
-    protected $fillable = ['account_id', 'transaction_type', 'direction', 'amount', 'balance_before', 'balance_after', 'reference_type', 'reference_id', 'note', 'metadata', 'created_by_user_id'];
+    protected $fillable = ['account_id', 'transaction_type', 'direction', 'amount', 'balance_before', 'balance_after', 'reference_type', 'reference_id', 'settlement_intent', 'settlement_evidence_reference', 'settlement_evidence_key', 'note', 'metadata', 'created_by_user_id'];
 
     public function account(): BelongsTo
     {

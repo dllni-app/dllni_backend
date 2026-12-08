@@ -14,8 +14,6 @@
 
 ```dotenv
 CLEANING_WORKER_COMPLIANCE_ENABLED=true
-CLEANING_WORKER_COMPLIANCE_MATCHING_ENABLED=true
-CLEANING_WORKER_COMPLIANCE_NOTIFICATIONS_ENABLED=true
 CLEANING_WORKER_COMPLIANCE_ENABLED_PLATFORMS=android
 CLEANING_WORKER_COMPLIANCE_NOTICE_VERSION=2026-11-23-v2
 CLEANING_WORKER_COMPLIANCE_PRIVACY_URL=https://<actual-dev-host>/legal/cleaning-worker-monitoring
@@ -37,3 +35,6 @@ CLEANING_WORKER_COMPLIANCE_PRIVACY_URL=https://<actual-dev-host>/legal/cleaning-
 - **iOS:** لم يُنفَّذ مسار خلفي موثوق ولا توجد اختبارات على جهاز iPhone في هذه الجولة؛ لا تعرض التجربة على أجهزة iOS ولا تُجبر المستخدم على أذونات الموقع لاستخدام التطبيق.
 - يخضع التتبع المستمر خارج المهام لمراجعة قانونية وموافقة سياسات Android وApple، ولا يُستخدم لتوقيع عقوبة آلية. 
 - لا تستخدم سياسة الخصوصية التجريبية كاعتماد قانوني نهائي، بل أكمل بيانات الشركة ووسيلة اتصالها قبل الإطلاق العام.
+
+## 2026-12-08: simplified rollout
+The independent matching and notification flags were retired. Both are part of the authorized Android pilot workflow and stop when the retained collection safety interlock is disabled. This is not an approval for unconditional tracking or a production rollout. The HTTPS privacy notice, voluntary per-worker enrollment/consent and OS permissions remain required. No live settings or enrollment state were changed.

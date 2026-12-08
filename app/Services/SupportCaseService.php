@@ -31,6 +31,17 @@ use Modules\Supermarket\Models\SmOrder;
 
 final class SupportCaseService
 {
+    public static function isDeliveryDisputeMirror(SupportCase $case): bool
+    {
+        return $case->legacy_type === 'dispute'
+            && in_array($case->booking_type, ['delivery_order', DeliveryOrder::class], true);
+    }
+
+    private function guardDeliveryDisputeMirror(SupportCase $case): void
+    {
+        abort_if(self::isDeliveryDisputeMirror($case), 403, 'Use the canonical delivery dispute workflow.');
+    }
+
     /**
      * @param array<string, mixed> $data
      * @param array<int, UploadedFile> $attachments
@@ -162,6 +173,7 @@ final class SupportCaseService
         string $body,
         array $attachments = [],
     ): SupportCaseMessage {
+        $this->guardDeliveryDisputeMirror($supportCase);
         if ($supportCase->status?->isTerminal()) {
             throw ValidationException::withMessages([
                 'supportCase' => ['Cannot add a message to a resolved or closed support case.'],
@@ -202,6 +214,7 @@ final class SupportCaseService
         ?User $actor = null,
         array $metadata = [],
     ): SupportCase {
+        $this->guardDeliveryDisputeMirror($supportCase);
         $fromStatus = $supportCase->status?->value;
 
         DB::transaction(function () use ($supportCase, $status, $actor, $metadata, $fromStatus): void {
@@ -233,6 +246,7 @@ final class SupportCaseService
         ?string $note,
         ?User $actor = null,
     ): SupportCase {
+        $this->guardDeliveryDisputeMirror($supportCase);
         $fromStatus = $supportCase->status?->value;
 
         DB::transaction(function () use ($supportCase, $resolution, $note, $actor, $fromStatus): void {
@@ -265,6 +279,7 @@ final class SupportCaseService
 
     public function releaseWorkerEarnings(SupportCase $supportCase, ?User $actor = null): SupportCase
     {
+        $this->guardDeliveryDisputeMirror($supportCase);
         $supportCase->update(['worker_earnings_frozen' => false]);
 
         SupportCaseEvent::query()->create([

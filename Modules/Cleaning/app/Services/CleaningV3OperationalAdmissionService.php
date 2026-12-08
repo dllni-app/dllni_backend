@@ -37,7 +37,7 @@ final class CleaningV3OperationalAdmissionService
             throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
         }
         $request = app(CleaningV3OperationalFundingService::class)->requirement($booking, $visit);
-        if (! $request['verified'] && ! ($request['cashPricePayable'] ?? false)) {
+        if (! CleaningV3OperationalFundingService::payable($request)) {
             throw new DomainException($request['blocker'] ?? 'V3_FINANCIAL_APPROVAL_REQUIRED');
         }
     }

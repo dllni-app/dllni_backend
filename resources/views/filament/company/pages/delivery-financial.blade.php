@@ -6,6 +6,20 @@
         $utilization = $limit > 0 ? min(100, max(0, 100 * $balance / $limit)) : null;
     @endphp
 
+    <div>
+        <label for="company-statement-currency" class="text-sm font-medium">عملة كشف الحساب</label>
+        <select id="company-statement-currency" wire:model.live="currency" class="mt-1 block w-full rounded-lg border-gray-300 text-sm dark:border-gray-700 dark:bg-gray-900">
+            <option value="">العملة الافتراضية ({{ config('delivery.pricing.default_currency', 'SYP') }})</option>
+            @foreach ($this->currencyOptions() as $value => $label)
+                <option value="{{ $value }}">{{ $label }}</option>
+            @endforeach
+        </select>
+    </div>
+    @if ($this->account === null)
+        <x-filament::section>
+            <p class="text-sm">لم يتم تهيئة حساب مالي للعملة المحددة. العرض لا ينشئ حساباً أو يغير الحدود.</p>
+        </x-filament::section>
+    @else
     @if ($this->account?->is_suspended)
         <x-filament::section>
             <p class="text-sm font-medium text-danger-600 dark:text-danger-400">
@@ -118,6 +132,7 @@
                             <th class="px-3 py-2 font-medium">{{ __('delivery_company.financial.fields.transaction_type') }}</th>
                             <th class="px-3 py-2 font-medium">{{ __('delivery_company.financial.fields.direction') }}</th>
                             <th class="px-3 py-2 font-medium">{{ __('delivery_company.financial.fields.amount') }}</th>
+                            <th class="px-3 py-2 font-medium">{{ __('delivery_company.financial.fields.balance_before') }}</th>
                             <th class="px-3 py-2 font-medium">{{ __('delivery_company.financial.fields.balance_after') }}</th>
                             <th class="px-3 py-2 font-medium">{{ __('delivery_company.financial.fields.note') }}</th>
                         </tr>
@@ -128,8 +143,9 @@
                                 <td class="px-3 py-2 whitespace-nowrap">{{ $transaction->created_at?->format('Y-m-d H:i') }}</td>
                                 <td class="px-3 py-2">{{ $this->transactionTypeLabel((string) $transaction->transaction_type) }}</td>
                                 <td class="px-3 py-2">{{ $this->directionLabel((string) $transaction->direction) }}</td>
-                                <td class="px-3 py-2">{{ number_format((float) $transaction->amount, 2) }}</td>
-                                <td class="px-3 py-2">{{ number_format((float) $transaction->balance_after, 2) }}</td>
+                                <td class="px-3 py-2">{{ $transaction->amount }} {{ $this->account->currency }}</td>
+                                <td class="px-3 py-2">{{ $transaction->balance_before }} {{ $this->account->currency }}</td>
+                                <td class="px-3 py-2">{{ $transaction->balance_after }} {{ $this->account->currency }}</td>
                                 <td class="px-3 py-2">{{ $transaction->note ?? '—' }}</td>
                             </tr>
                         @endforeach
@@ -143,6 +159,7 @@
             @endif
         @endif
     </x-filament::section>
+    @endif
     <x-filament::section :heading="__('delivery_company.workspace.reconciliation')" collapsible collapsed>
         <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
         <x-filament::button wire:click="scanReconciliation" wire:loading.attr="disabled" size="sm" color="gray">

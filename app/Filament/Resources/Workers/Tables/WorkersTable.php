@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Workers\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Resources\SystemUsers\Support\ResetAccountPasswordAction;
 use App\Filament\Resources\Workers\Support\WorkerSuspensionActions;
 use App\Models\Worker;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
@@ -75,10 +75,9 @@ final class WorkersTable
                         __('cleaning_admin.column_descriptions.total_completed_jobs'),
                     ))
                     ->sortable(),
-                IconColumn::make('is_suspended')
+                AdminBooleanStatus::column('is_suspended')
                     ->label(__('cleaning_admin.workers.fields.suspended'))
-                    ->tooltip(__('cleaning_admin.column_descriptions.is_suspended'))
-                    ->boolean(),
+                    ->tooltip(__('cleaning_admin.column_descriptions.is_suspended')),
             ])
             ->filters([
                 TernaryFilter::make('is_suspended')->label(__('cleaning_admin.workers.fields.suspended')),

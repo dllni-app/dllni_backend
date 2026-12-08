@@ -14,18 +14,25 @@ use Modules\Delivery\Models\DeliveryOrder;
 /** Read-only evidence; no repricing, balance repair, or refund approval. */
 final class DeliveryReconciliationService
 {
-    public function scan(?DeliveryCompany $company = null, int $sampleLimit = 50): array
+    public function scan(?DeliveryCompany $company = null, int $sampleLimit = 50, ?string $currency = null, ?string $issue = null): array
     {
         $sampleLimit = max(1, min(200, $sampleLimit));
         $counts = [];
         $samples = [];
-        $record = function (string $code, string $kind, int|string $id) use (&$counts, &$samples, $sampleLimit): void {
+        if ($issue !== null && ! in_array($issue, self::issueCodes(), true)) {
+            throw new \InvalidArgumentException('Unknown reconciliation issue.');
+        }
+        $record = function (string $code, string $kind, int|string $id) use (&$counts, &$samples, $sampleLimit, $issue): void {
+            if ($issue !== null && $issue !== $code) {
+                return;
+            }
             $counts[$code] = ($counts[$code] ?? 0) + 1;
             if (count($samples) < $sampleLimit) {
                 $samples[] = ['code' => $code, 'kind' => $kind, 'id' => $id];
             }
         };
-        $orders = DeliveryOrder::query()->when($company, fn ($query) => $query->where('company_id', $company->id));
+        $orders = DeliveryOrder::query()->when($company, fn ($query) => $query->where('company_id', $company->id))
+            ->when($currency !== null, fn ($query) => $query->where('currency', $currency));
         (clone $orders)->where('status', 'completed')->where('delivery_fee', '>', 0)->chunkById(200, function ($rows) use ($record): void {
             $fees = DeliveryFinancialTransaction::query()->where('transaction_type', 'order_fee_debit')
                 ->where('reference_type', DeliveryOrder::class)->whereIn('reference_id', $rows->pluck('id'))
@@ -48,7 +55,8 @@ final class DeliveryReconciliationService
             }
         });
         $accounts = DeliveryFinancialAccount::query()->where('owner_type', DeliveryCompany::class)
-            ->when($company, fn ($q) => $q->where('owner_id', $company->id));
+            ->when($company, fn ($q) => $q->where('owner_id', $company->id))
+            ->when($currency !== null, fn ($q) => $q->where('currency', $currency));
         foreach ($accounts->cursor() as $account) {
             $prior = null;
             foreach ($account->transactions()->orderBy('id')->cursor() as $transaction) {
@@ -59,6 +67,9 @@ final class DeliveryReconciliationService
                     || ! in_array($transaction->direction, ['credit', 'debit'], true)
                     || $after !== $before + ($transaction->direction === 'debit' ? $amount : -$amount)) {
                     $record('balance_chain', 'transaction', $transaction->id);
+                }
+                if ($transaction->transaction_type === 'collection_credit' && $transaction->settlement_evidence_key === null) {
+                    $record('legacy_collection_evidence_missing', 'transaction', $transaction->id);
                 }
                 $prior = $after;
             }
@@ -74,6 +85,16 @@ final class DeliveryReconciliationService
         }
         // Use the immutable consumed checkout quote, not today's delivery tariff.
         (clone $orders)->whereIn('source_type', ['restaurant_order', 'supermarket_order'])->with('source')->chunkById(200, function ($rows) use ($record): void {
+            // Batch immutable payment evidence for the bounded order chunk.
+            // Keep the original ownership/section/consumed-order validation
+            // below; a matching checkout ID by itself is never proof.
+            $checkoutIds = $rows->map(fn ($order) => $order->source?->payment_checkout_id)->filter()->unique()->values();
+            $checkouts = DB::table('customer_payment_checkouts')->whereIn('id', $checkoutIds)
+                ->get(['id', 'quote_id', 'section', 'user_id', 'exception_code'])->keyBy('id');
+            $quotes = DB::table('commerce_checkout_quotes')->whereIn('id', $checkouts->pluck('quote_id')->unique()->values())
+                ->get(['id', 'section', 'user_id', 'consumed_order_id', 'amounts'])->keyBy('id');
+            $unresolvedRefunds = DB::table('customer_payment_refunds')->whereIn('checkout_id', $checkouts->keys())
+                ->whereIn('state', ['unknown', 'review_required', 'submitted'])->distinct()->pluck('checkout_id')->flip();
             foreach ($rows as $order) {
                 $source = $order->source;
                 if (! $source) {
@@ -83,12 +104,13 @@ final class DeliveryReconciliationService
                 if ($source->payment_checkout_id === null) {
                     continue; // historic, not assumed paid or unpaid
                 }
-                $checkout = DB::table('customer_payment_checkouts')->where('id', $source->payment_checkout_id)->first(['id', 'quote_id', 'section', 'user_id', 'exception_code']);
+                $checkout = $checkouts->get($source->payment_checkout_id);
                 $section = $order->source_type === 'restaurant_order' ? 'restaurant' : 'supermarket';
                 $customerId = $section === 'restaurant' ? $source->user_id : $source->customer_id;
-                $quote = $checkout ? DB::table('commerce_checkout_quotes')->where('id', $checkout->quote_id)
-                    ->where('section', $section)->where('user_id', $customerId)->where('consumed_order_id', $source->id)->first(['amounts']) : null;
-                if (! $checkout || $checkout->section !== $section || (int) $checkout->user_id !== (int) $customerId || ! $quote) {
+                $quote = $checkout ? $quotes->get($checkout->quote_id) : null;
+                if (! $checkout || $checkout->section !== $section || (int) $checkout->user_id !== (int) $customerId
+                    || ! $quote || $quote->section !== $section || (int) $quote->user_id !== (int) $customerId
+                    || (int) $quote->consumed_order_id !== (int) $source->id) {
                     $record('quote_evidence_missing', 'order', $order->id);
                 } else {
                     $amounts = json_decode((string) $quote->amounts, true);
@@ -106,17 +128,29 @@ final class DeliveryReconciliationService
                 }
                 if ($checkout?->exception_code === 'DELIVERY_CANCELLATION_REFUND_REVIEW') {
                     $record('refund_review', 'order', $order->id);
-                } elseif ($checkout && DB::table('customer_payment_refunds')->where('checkout_id', $checkout->id)->whereIn('state', ['unknown', 'review_required', 'submitted'])->exists()) {
+                } elseif ($checkout && $unresolvedRefunds->has($checkout->id)) {
                     $record('refund_unresolved', 'order', $order->id);
                 }
             }
         });
-        foreach (\Modules\Delivery\Models\DeliveryDriver::query()->when($company, fn ($q) => $q->where('company_id', $company->id))
-            ->where('is_suspended', true)->where('suspension_reason', 'financial')->select('id')->cursor() as $driver) {
-            $record('legacy_driver_financial_hold', 'driver', $driver->id);
+        // A legacy driver restriction has no currency attribution.
+        if ($currency === null) {
+            foreach (\Modules\Delivery\Models\DeliveryDriver::query()->when($company, fn ($q) => $q->where('company_id', $company->id))
+                ->where('is_suspended', true)->where('suspension_reason', 'financial')->select('id')->cursor() as $driver) {
+                $record('legacy_driver_financial_hold', 'driver', $driver->id);
+            }
         }
         ksort($counts);
-        return ['counts' => $counts, 'samples' => $samples, 'total' => array_sum($counts), 'sampleLimit' => $sampleLimit, 'asOf' => now()->toIso8601String()];
+        return ['counts' => $counts, 'samples' => $samples, 'total' => array_sum($counts), 'sampleLimit' => $sampleLimit,
+            'scope' => ['company_id' => $company?->id, 'currency' => $currency, 'issue' => $issue],
+            'asOf' => now()->toIso8601String()];
+    }
+
+    public static function issueCodes(): array
+    {
+        return ['missing_fee', 'duplicate_fee', 'fee_mismatch', 'balance_chain', 'account_balance',
+            'limit_restriction_mismatch', 'missing_source', 'quote_evidence_missing', 'quote_fee_mismatch',
+            'refund_review', 'refund_unresolved', 'legacy_driver_financial_hold', 'legacy_collection_evidence_missing'];
     }
 
     private static function minor(string $value): int

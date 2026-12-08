@@ -21,12 +21,18 @@ final class DashboardPermissionsSeeder extends Seeder
 
         foreach (PermissionGroup::cases() as $group) {
             foreach (self::Actions as $action) {
+                if ($group === PermissionGroup::DeliveryOrders && $action === 'create') {
+                    continue;
+                }
                 $name = "{$group->value}.{$action}";
                 Permission::firstOrCreate(
                     ['name' => $name, 'guard_name' => $guardName]
                 );
             }
         }
+
+        Permission::query()->where('name', PermissionGroup::DeliveryOrders->value.'.create')
+            ->where('guard_name', $guardName)->get()->each->delete();
 
         $adminRole = Role::firstOrCreate(
             ['name' => self::AdminRoleName, 'guard_name' => $guardName]

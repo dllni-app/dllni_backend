@@ -6,6 +6,7 @@ namespace App\Filament\Resources\Orders\Schemas;
 
 use App\Filament\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Support\AdminDeliveryLabels;
+use App\Services\Payments\OperationalCustomerPayment;
 use App\Filament\Support\AdminDeliveryTracking;
 use App\Filament\Support\SupportCaseInfolistSection;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -26,6 +27,8 @@ final class OrderInfolist
                         TextEntry::make('order_number')->label('رقم الطلب')->copyable(),
                         TextEntry::make('restaurant.name')->label('المطعم')->placeholder('—'),
                         TextEntry::make('user.name')->label('العميل')->placeholder('—'),
+                        TextEntry::make('payment_summary')->label('الدفع')->state(fn (Order $record): string => OperationalCustomerPayment::merchant($record)['labelAr'])->badge(),
+                        TextEntry::make('total_amount')->label('إجمالي الطلب')->money(config('app.currency', 'SYP')),
                         TextEntry::make('status')
                             ->label('الحالة')
                             ->badge()
@@ -51,7 +54,7 @@ final class OrderInfolist
                             ->state(fn (Order $record): string => self::customerAddress($record))
                             ->columnSpanFull(),
                     ])
-                    ->columns(2),
+                    ->columns(2)->collapsible()->collapsed(),
 
                 Section::make('عناصر الطلب')
                     ->schema([
@@ -69,7 +72,7 @@ final class OrderInfolist
                     ->visible(fn (Order $record): bool => $record->orderItems()->exists()),
 
                 Section::make('الملخص المالي')
-                    ->description('القيم المالية من snapshot محفوظة على الطلب؛ لا يعاد احتساب الطلب القديم بقواعد اليوم.')
+                    ->description('القيم المالية المحفوظة عند إنشاء الطلب؛ لا يعاد احتساب الطلب السابق بقواعد اليوم.')
                     ->schema([
                         TextEntry::make('subtotal')->label('قيمة المنتجات')->money(config('app.currency', 'SYP'))->placeholder('—'),
                         TextEntry::make('discount_amount')->label('خصم العميل')->money(config('app.currency', 'SYP'))->placeholder('—'),
@@ -77,16 +80,16 @@ final class OrderInfolist
                         TextEntry::make('merchant_gross_amount')
                             ->label('قيمة المطعم قبل العمولة')
                             ->money(config('app.currency', 'SYP'))
-                            ->placeholder('طلب تاريخي بدون snapshot'),
+                            ->placeholder('لا تتوفر تفاصيل مالية محفوظة'),
                         TextEntry::make('commission_amount')
                             ->label('عمولة المنصة')
                             ->money(config('app.currency', 'SYP'))
-                            ->placeholder('طلب تاريخي بدون snapshot'),
+                            ->placeholder('لا تتوفر تفاصيل مالية محفوظة'),
                         TextEntry::make('merchant_net_amount')
                             ->label('صافي مستحق المطعم')
                             ->money(config('app.currency', 'SYP'))
                             ->weight('bold')
-                            ->placeholder('طلب تاريخي بدون snapshot'),
+                            ->placeholder('لا تتوفر تفاصيل مالية محفوظة'),
                         TextEntry::make('coupon_platform_funded_amount')
                             ->label('تحمل المنصة من الكوبون')
                             ->money(config('app.currency', 'SYP'))
@@ -116,7 +119,7 @@ final class OrderInfolist
                         TextEntry::make('service_fee')->label('رسوم الخدمة')->money(config('app.currency', 'SYP'))->placeholder('—'),
                         TextEntry::make('cancellation_fee_amount')->label('رسوم الإلغاء')->money(config('app.currency', 'SYP'))->placeholder('—'),
                     ])
-                    ->columns(3),
+                    ->columns(3)->collapsible()->collapsed(),
 
                 Section::make('الكوبون والخصم')
                     ->schema([
@@ -155,7 +158,7 @@ final class OrderInfolist
                             ->visible(fn (Order $record): bool => self::couponUsed($record)),
                     ])
                     ->columns(3)
-                    ->collapsible(),
+                    ->collapsible()->collapsed(),
 
                 Section::make('الخط الزمني')
                     ->schema([
@@ -173,7 +176,7 @@ final class OrderInfolist
                             ])
                             ->columns(4),
                     ])
-                    ->visible(fn (Order $record): bool => $record->orderStatusLogs()->exists()),
+                    ->visible(fn (Order $record): bool => $record->orderStatusLogs()->exists())->collapsible()->collapsed(),
 
                 Section::make('دورة حياة الطلب')
                     ->schema([
@@ -185,7 +188,7 @@ final class OrderInfolist
                         TextEntry::make('cancelled_at')->label('وقت الإلغاء')->dateTime('Y-m-d H:i')->placeholder('—'),
                         TextEntry::make('cancellation_reason')->label('سبب الإلغاء')->placeholder('—')->columnSpanFull(),
                     ])
-                    ->columns(3),
+                    ->columns(3)->collapsible()->collapsed(),
 
                 Section::make('التوصيل والتتبع')
                     ->schema([
@@ -290,7 +293,7 @@ final class OrderInfolist
                             ])
                             ->columns(4),
                     ])
-                    ->visible(fn (Order $record): bool => $record->systemAlerts()->exists()),
+                    ->visible(fn (Order $record): bool => $record->systemAlerts()->exists())->collapsible()->collapsed(),
 
                 SupportCaseInfolistSection::make(),
 
@@ -301,7 +304,7 @@ final class OrderInfolist
                         TextEntry::make('cancellation_fee_amount')->label('رسوم الإلغاء')->money(config('app.currency', 'SYP'))->placeholder('—'),
                     ])
                     ->columns(3)
-                    ->collapsible(),
+                    ->collapsible()->collapsed(),
             ]);
     }
 

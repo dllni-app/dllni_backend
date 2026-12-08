@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Filament\Company\Resources\DeliveryDrivers\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Company\Resources\DeliveryDrivers\DeliveryDriverResource;
 use App\Filament\Company\Support\DriverOperationalStatus;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\SelectFilter;
@@ -41,12 +41,10 @@ final class DeliveryDriversTable
                     ->url(fn (DeliveryDriver $record): ?string => DriverOperationalStatus::orderUrl($record))
                     ->visible(fn (): bool => \App\Filament\Company\Resources\DeliveryOrders\DeliveryOrderResource::canViewAny())
                     ->placeholder('—'),
-                IconColumn::make('is_active')
-                    ->label(__('delivery_company.drivers.fields.is_active'))
-                    ->boolean()->toggleable(isToggledHiddenByDefault: true),
-                IconColumn::make('is_suspended')
-                    ->label(__('delivery_company.drivers.fields.is_suspended'))
-                    ->boolean()->toggleable(isToggledHiddenByDefault: true),
+                AdminBooleanStatus::column('is_active')
+                    ->label(__('delivery_company.drivers.fields.is_active'))->toggleable(isToggledHiddenByDefault: true),
+                AdminBooleanStatus::column('is_suspended')
+                    ->label(__('delivery_company.drivers.fields.is_suspended'))->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('trust_score')
                     ->label(__('delivery_company.drivers.fields.trust_score'))
                     ->sortable()->toggleable(isToggledHiddenByDefault: true),

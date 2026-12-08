@@ -34,7 +34,7 @@ final class MasterProductCategoryResource extends Resource
 
     protected static ?int $navigationSort = 9;
 
-    protected static bool $shouldRegisterNavigation = true;
+    protected static bool $shouldRegisterNavigation = false;
 
     public static function getNavigationGroup(): ?string
     {
@@ -98,7 +98,9 @@ final class MasterProductCategoryResource extends Resource
 
     public static function canDelete(Model $record): bool
     {
-        return self::dashboardAllowed('supermarket_catalog.delete');
+        return self::dashboardAllowed('supermarket_catalog.delete')
+            && $record instanceof MasterProductCategory
+            && ! $record->masterProducts()->exists();
     }
 
     public static function getPages(): array

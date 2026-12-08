@@ -59,7 +59,7 @@ return [
         'payment' => [
             'paid' => 'Paid via Sham Cash', 'no_charge' => 'No customer charge', 'refund_pending' => 'Refund pending',
             'refunded' => 'Refunded', 'partially_refunded' => 'Partially refunded', 'review_required' => 'Payment requires review',
-            'not_applicable' => 'Not applicable to standalone delivery', 'unknown' => 'Historical payment not verified',
+            'not_applicable' => 'No linked customer payment', 'unknown' => 'Historical payment not verified',
         ],
         'diagnostics' => 'Dispatch diagnostics', 'reference' => 'Reference', 'currency' => 'Currency',
         'retry_unavailable' => 'Dispatch cannot be retried until the merchant has accepted the order and the company is eligible.',
@@ -82,6 +82,7 @@ return [
         'quote_fee_mismatch' => 'Quoted delivery fee mismatch',
         'refund_review' => 'Delivery cancellation refund review',
         'refund_unresolved' => 'Unresolved refund',
+        'legacy_collection_evidence_missing' => 'Historical collection without recorded evidence — manual review',
         'legacy_driver_financial_hold' => 'Legacy driver financial hold — manual review',
     ],
     'metrics' => [
@@ -176,7 +177,7 @@ return [
         'sources' => [
             'restaurant' => 'Restaurant order',
             'supermarket' => 'Supermarket order',
-            'manual' => 'Manual order',
+            'unknown' => 'Unverified historical source — review required',
         ],
         'stats' => [
             'total' => 'Total orders',

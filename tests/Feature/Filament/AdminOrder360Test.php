@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Filament\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\SmOrders\SmOrderResource;
 use App\Models\User;
@@ -23,6 +24,7 @@ use Spatie\Permission\Models\Role;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    config(['services.dallelni_search.meal_index_enabled' => false]);
     $role = Role::findOrCreate('admin', 'web');
     $admin = User::factory()->create();
     $admin->assignRole($role);
@@ -32,6 +34,7 @@ beforeEach(function (): void {
 it('renders restaurant order 360 with items timeline and linked delivery tracking', function (): void {
     $order = Order::factory()->create([
         'order_number' => 'REST-360-001',
+        'order_type' => 'delivery',
         'status' => 'preparing',
         'estimated_preparation_minutes' => 30,
         'estimated_ready_at' => now()->addMinutes(20),
@@ -77,6 +80,7 @@ it('renders restaurant order 360 with items timeline and linked delivery trackin
         'driver_id' => $driver->id,
         'source_type' => 'restaurant_order',
         'source_id' => $order->id,
+        'created_by_user_id' => $order->user_id,
         'order_number' => 'DEL-REST-360',
         'pickup_address' => 'Restaurant Pickup Point',
         'pickup_latitude' => 33.5140,
@@ -146,7 +150,7 @@ it('renders supermarket order 360 with items timeline and linked delivery tracki
         'recorded_at' => now(),
     ]);
 
-    DeliveryOrder::factory()->create([
+    $delivery = DeliveryOrder::factory()->create([
         'company_id' => $company->id,
         'driver_id' => $driver->id,
         'source_type' => 'supermarket_order',
@@ -169,9 +173,17 @@ it('renders supermarket order 360 with items timeline and linked delivery tracki
         ->assertSee('DEL-SM-360')
         ->assertSee('SM Delivery Co')
         ->assertSee('SM Driver 360')
+        ->assertSee(DeliveryOrderResource::getUrl('view', ['record' => $delivery]))
+        ->assertSee('Supermarket Dropoff Point')
+        ->assertDontSee('33.5201')
+        ->assertDontSee('Supermarket Pickup Point');
+
+    $this->get(DeliveryOrderResource::getUrl('view', ['record' => $delivery], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertSee('DEL-SM-360')
+        ->assertSee('SM-360-001')
+        ->assertSee('SM Driver 360')
         ->assertSee('33.5201')
         ->assertSee('Supermarket Pickup Point')
-        ->assertSee('Supermarket Dropoff Point')
-        ->assertSee('السائق في الطريق إلى نقطة الاستلام')
-        ->assertSee('المندوب متجه للاستلام');
+        ->assertSee('Supermarket Dropoff Point');
 });

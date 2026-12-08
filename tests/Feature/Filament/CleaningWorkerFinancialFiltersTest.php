@@ -113,13 +113,13 @@ it('filters workers by reserved commissions from active cleaning orders and comb
     $workerWithZeroReservedCommission = createFinancialFilterWorker();
     createFinancialFilterDeposit($workerWithZeroReservedCommission, currentBalance: 100, debtBalance: 0, debtLimit: 50);
 
-    $activeBooking = CleaningBooking::factory()->create([
+    $activeBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::InProgress->value,
     ]);
-    $completedBooking = CleaningBooking::factory()->create([
+    $completedBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
     ]);
-    $zeroCommissionBooking = CleaningBooking::factory()->create([
+    $zeroCommissionBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::InProgress->value,
     ]);
 

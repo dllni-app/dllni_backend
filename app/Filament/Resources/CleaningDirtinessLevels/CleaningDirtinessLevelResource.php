@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningDirtinessLevels;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningCatalogCluster;
 use App\Filament\Resources\CleaningDirtinessLevels\Pages\CreateCleaningDirtinessLevel;
 use App\Filament\Resources\CleaningDirtinessLevels\Pages\EditCleaningDirtinessLevel;
@@ -14,7 +15,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -68,7 +68,7 @@ final class CleaningDirtinessLevelResource extends Resource
             TextColumn::make('slug')->label(__('cleaning_catalog.materials.fields.slug')),
             TextColumn::make('price_multiplier')->label(__('cleaning_catalog.materials.fields.price_multiplier'))->numeric(decimalPlaces: 3)->sortable(),
             TextColumn::make('sort_order')->label(__('cleaning_catalog.materials.fields.sort_order'))->sortable(),
-            IconColumn::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->boolean(),
+            AdminBooleanStatus::column('is_active', 'is_available')->label(__('cleaning_catalog.materials.fields.is_active')),
         ])->defaultSort('sort_order');
     }
 

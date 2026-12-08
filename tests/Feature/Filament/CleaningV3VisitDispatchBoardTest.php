@@ -23,7 +23,7 @@ uses(RefreshDatabase::class);
 function v3BoardFixture(bool $v3 = true): array
 {
     $customer = User::factory()->create(['is_active' => true]);
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => 'pending',
         'number_of_workers' => 3,

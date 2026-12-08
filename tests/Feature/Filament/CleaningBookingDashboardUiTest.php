@@ -32,13 +32,13 @@ beforeEach(function (): void {
 });
 
 it('allows admins to edit active and terminal bookings', function (): void {
-    $pending = CleaningBooking::factory()->create([
+    $pending = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Pending,
     ]);
-    $completed = CleaningBooking::factory()->create([
+    $completed = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed,
     ]);
-    $cancelled = CleaningBooking::factory()->create([
+    $cancelled = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Cancelled,
     ]);
 
@@ -62,7 +62,7 @@ it('allows admins to edit active and terminal bookings', function (): void {
 
 it('lets authorized operations stop open-time billing from the booking detail action', function (): void {
     Notification::fake();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::InProgress,
         'booking_kind' => 'open_time',
         'work_started_at' => now()->subMinutes(80),
@@ -94,7 +94,7 @@ it('shows customer phone mission time and coupon application details', function 
         'phone' => '0991234567',
     ]);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::Pending,
         'scheduled_time' => '14:30:00',
@@ -120,7 +120,7 @@ it('allows an admin to cancel a booking and notifies the customer that administr
     Notification::fake();
 
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::Pending,
         'cancellation_fee' => 75,
@@ -168,7 +168,7 @@ it('updates operational booking fields and selected rooms without changing prici
         ],
     ];
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Pending,
         'number_of_workers' => 1,
         'scheduled_date' => '2026-09-20',
@@ -213,7 +213,7 @@ it('shows multiple preferred workers with Arabic labels and integer values', fun
     $firstWorker = Worker::factory()->financiallyEligible()->create(['first_name' => 'أحمد']);
     $secondWorker = Worker::factory()->financiallyEligible()->create(['first_name' => 'سارة']);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Pending,
         'preferred_worker_id' => $firstWorker->id,
         'worker_scope' => 'specific',
@@ -260,7 +260,7 @@ it('shows multiple preferred workers with Arabic labels and integer values', fun
 });
 
 it('distinguishes event assistance bookings and hides room information', function (): void {
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Pending,
         'property_type' => UserCleaningOrderEstimationService::EVENT_ASSISTANCE_PROPERTY_TYPE,
         'property_details' => [
@@ -311,7 +311,7 @@ it('shows Arabic room names final worker wages and the recorded worker route', f
         'first_name' => 'عامل المسار',
     ]);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'number_of_workers' => 1,
         'status' => CleaningBookingStatus::Completed,
@@ -377,7 +377,7 @@ it('keeps legacy worker tracking readable when booking snapshot columns are not 
         'first_name' => 'عامل قديم',
     ]);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'worker_id' => $worker->id,
         'number_of_workers' => 1,
         'status' => CleaningBookingStatus::WorkerAssigned,

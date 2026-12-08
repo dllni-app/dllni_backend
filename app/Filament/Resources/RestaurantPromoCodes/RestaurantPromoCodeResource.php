@@ -4,17 +4,16 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\RestaurantPromoCodes;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Resources\RestaurantPromoCodes\Pages\ListRestaurantPromoCodes;
 use App\Filament\Resources\RestaurantPromoCodes\Pages\ViewRestaurantPromoCode;
 use BackedEnum;
-use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -59,15 +58,18 @@ final class RestaurantPromoCodeResource extends Resource
             ->columns([
                 TextColumn::make('code')->label('الكود')->searchable()->copyable()->sortable(),
                 TextColumn::make('restaurant.name')->label('المطعم')->searchable()->sortable(),
-                TextColumn::make('discount_type')->label('نوع الخصم')->badge()
-                    ->formatStateUsing(fn ($state): string => self::discountTypeLabel($state)),
-                TextColumn::make('discount_value')->label('قيمة الخصم'),
-                TextColumn::make('min_order_amount')->label('الحد الأدنى للطلب')->money(config('app.currency', 'SYP'))->placeholder('—'),
-                TextColumn::make('usage_count')->label('الاستخدام')->sortable(),
-                TextColumn::make('usage_limit')->label('الحد')->placeholder('∞')->sortable(),
-                TextColumn::make('starts_at')->label('يبدأ')->dateTime('Y-m-d H:i')->placeholder('—')->toggleable(),
+                TextColumn::make('discount_summary')->label('الخصم')->state(fn (PromoCode $record): string => self::discountTypeLabel($record->discount_type).' — '.$record->discount_value),
+                TextColumn::make('min_order_amount')->label('الحد الأدنى للطلب')->money(config('app.currency', 'SYP'))->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('usage_summary')->label('الاستخدام')->state(fn (PromoCode $record): string => $record->usage_count.' / '.($record->usage_limit ?? 'غير محدود')),
+                TextColumn::make('starts_at')->label('يبدأ')->dateTime('Y-m-d H:i')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('ends_at')->label('ينتهي')->dateTime('Y-m-d H:i')->placeholder('—')->sortable(),
-                IconColumn::make('is_active')->label('فعال')->boolean(),
+                TextColumn::make('effective_status')->label('الحالة')->badge()->state(fn (PromoCode $record): string => match (true) {
+                    ! $record->is_active => 'متوقف',
+                    $record->ends_at?->isPast() ?? false => 'منتهي',
+                    $record->starts_at?->isFuture() ?? false => 'مجدول',
+                    $record->usage_limit !== null && $record->usage_count >= $record->usage_limit => 'نفد الاستخدام',
+                    default => 'نشط',
+                }),
             ])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with('restaurant'))
             ->filters([
@@ -92,15 +94,16 @@ final class RestaurantPromoCodeResource extends Resource
                 TextEntry::make('discount_type')->label('نوع الخصم')->formatStateUsing(fn ($state): string => self::discountTypeLabel($state))->badge(),
                 TextEntry::make('discount_value')->label('قيمة الخصم'),
                 TextEntry::make('min_order_amount')->label('الحد الأدنى للطلب')->money(config('app.currency', 'SYP'))->placeholder('—'),
-                TextEntry::make('usage_count')->label('عدد مرات الاستخدام'),
-                TextEntry::make('usage_limit')->label('حد الاستخدام')->placeholder('غير محدود'),
+                TextEntry::make('usage_summary')->label('الاستخدام')->state(fn (PromoCode $record): string => $record->usage_count.' / '.($record->usage_limit ?? 'غير محدود')),
                 TextEntry::make('remaining_usage')->label('المتبقي')
                     ->state(fn (PromoCode $record): string => $record->usage_limit === null ? 'غير محدود' : (string) max(0, $record->usage_limit - $record->usage_count)),
-                IconEntry::make('is_active')->label('فعال')->boolean(),
+                AdminBooleanStatus::entry('is_active')->label('فعال'),
                 TextEntry::make('starts_at')->label('يبدأ')->dateTime('Y-m-d H:i')->placeholder('—'),
                 TextEntry::make('ends_at')->label('ينتهي')->dateTime('Y-m-d H:i')->placeholder('—'),
-                TextEntry::make('orders_count')->label('طلبات استخدمت الكوبون')->state(fn (PromoCode $record): int => $record->orders()->count()),
             ])->columns(3),
+            Section::make('سجل الاستخدام')->schema([
+                TextEntry::make('orders_count')->label('طلبات استخدمت الكوبون')->state(fn (PromoCode $record): int => $record->orders()->count()),
+            ])->collapsible()->collapsed(),
         ]);
     }
 

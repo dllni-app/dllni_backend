@@ -52,7 +52,7 @@ function createLedgerDriver(DeliveryCompany $company): DeliveryDriver
 
 function runOrderToDelivered(DeliveryCompany $company, DeliveryDriver $driver): DeliveryOrder
 {
-    $order = app(DeliveryOrderService::class)->create($company, ledgerOrderPayload());
+    $order = createLinkedDeliveryFixture($company, ledgerOrderPayload());
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = $order->assignmentAttempts()->firstOrFail();
 
@@ -169,12 +169,12 @@ it('reactivates a financially suspended company when balance drops below the lim
     app(FinancialSuspensionService::class)->evaluateCompanyAccount($account->fresh(), $company->fresh());
     expect($company->fresh()->is_suspended)->toBeTrue();
 
-    app(FinancialLedgerService::class)->recordTransaction(
-        owner: $company,
-        transactionType: DeliveryFinancialTransactionType::CollectionCredit->value,
-        direction: 'credit',
-        amount: 10,
-        note: 'Manual collection',
+    $admin = \App\Models\User::factory()->create();
+    $admin->assignRole(\Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
+    $this->actingAs($admin);
+    app(\Modules\Delivery\Services\DeliveryCollectionService::class)->recordManualCollection(
+        $company, '10.00', 'Manual collection', $admin->id, (string) \Illuminate\Support\Str::uuid(),
+        '15.00', (string) config('delivery.pricing.default_currency', 'SYP'), 'QA-ISSUER:REACTIVATION-1', true
     );
 
     app(FinancialSuspensionService::class)->evaluateCompanyAccount($account->fresh(), $company->fresh());

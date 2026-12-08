@@ -10,6 +10,7 @@ use Illuminate\Database\Seeder;
 use Modules\Delivery\Enums\DeliveryDriverAvailabilityStatus;
 use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Models\DeliveryDriver;
+use Modules\Delivery\Database\Seeders\DeliverySeedTarget;
 
 final class RequestedTestUsersSeeder extends Seeder
 {
@@ -54,6 +55,9 @@ final class RequestedTestUsersSeeder extends Seeder
         $users = [];
 
         foreach (self::USERS as $profile) {
+            if ($profile['module_type'] === UserModuleType::DeliveryDriver && DeliverySeedTarget::isDemo()) {
+                continue;
+            }
             $users[$profile['phone']] = User::updateOrCreate(
                 ['phone' => $profile['phone']],
                 [
@@ -68,7 +72,9 @@ final class RequestedTestUsersSeeder extends Seeder
             )->fresh();
         }
 
-        $this->ensureDeliveryDriverProfile($users[self::DELIVERY_PHONE]);
+        if (isset($users[self::DELIVERY_PHONE])) {
+            $this->ensureDeliveryDriverProfile($users[self::DELIVERY_PHONE]);
+        }
     }
 
     private function ensureDeliveryDriverProfile(User $deliveryUser): void

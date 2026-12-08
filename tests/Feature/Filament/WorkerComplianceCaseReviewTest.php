@@ -150,7 +150,7 @@ it('rejects confirmation when the worker response opportunity predates the case'
 });
 
 it('notifies only authorized active administrators without exposing locations', function (): void {
-    config()->set('cleaning.worker_compliance.notifications_enabled', true);
+    config()->set('cleaning.worker_compliance.enabled', true);
     $authorized = complianceReviewer(['cleaning.worker_compliance.cases.view']);
     $unauthorized = complianceReviewer();
     $inactive = complianceReviewer(['cleaning.worker_compliance.cases.view']);
@@ -170,4 +170,79 @@ it('notifies only authorized active administrators without exposing locations', 
         ->not->toContain('latitude')
         ->not->toContain('longitude')
         ->not->toContain('site_key');
+});
+
+
+it('renders the authorized monitoring overview without a lazy placeholder', function (): void {
+    $reviewer = complianceReviewer([
+        'cleaning.worker_compliance.cases.view',
+        'cleaning.worker_compliance.overview.view',
+    ]);
+    $this->actingAs($reviewer);
+
+    // The review workspace is available independently of collection rollout.
+    config()->set('cleaning.worker_compliance.enabled', false);
+
+    $this->get(WorkerComplianceCaseResource::getUrl('index', [], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertSee(__('worker_compliance.overview.enrolled'))
+        ->assertSee(__('worker_compliance.overview.recent_contact'))
+        ->assertSee(__('worker_compliance.overview.unresolved'));
+
+    expect(array_key_exists('matching_enabled', config('cleaning.worker_compliance')))->toBeFalse()
+        ->and(array_key_exists('notifications_enabled', config('cleaning.worker_compliance')))->toBeFalse();
+
+    $this->actingAs(complianceReviewer(['cleaning.worker_compliance.cases.view']));
+    $this->get(WorkerComplianceCaseResource::getUrl('index', [], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertDontSee(__('worker_compliance.overview.enrolled'));
+});
+
+it('does not count revoked expired suspended or unapproved sessions as healthy contact', function (): void {
+    config()->set('cleaning.worker_compliance.enabled', true);
+    config()->set('cleaning.worker_compliance.privacy_policy_url', 'https://example.test/worker-privacy');
+    config()->set('cleaning.worker_compliance.enabled_platforms', ['android']);
+    config()->set('cleaning.worker_compliance.minimum_supported_build', '1');
+    config()->set('cleaning.worker_compliance.notice_version', 'notice-test');
+
+    $createState = function (array $overrides = [], array $workerOverrides = []): void {
+        $user = User::factory()->create(['module_type' => UserModuleType::CleaningWorker->value]);
+        $worker = Worker::factory()->create([
+            'user_id' => $user->id, 'is_active' => true, 'is_suspended' => false,
+            ...$workerOverrides,
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('worker_compliance_states')->insert([
+            'worker_id' => $worker->id,
+            'is_enrolled' => true,
+            'platform' => 'android',
+            'build' => '1',
+            'epoch' => (string) \Illuminate\Support\Str::uuid(),
+            'notice_version' => 'notice-test',
+            'lease_expires_at' => now()->addHour(),
+            'last_contact_at' => now()->subMinute(),
+            'last_reported_permission_state' => 'always',
+            'last_reported_location_services_enabled' => true,
+            ...$overrides,
+        ]);
+    };
+
+    $createState();
+    $createState(['revoked_at' => now()]);
+    $createState(['lease_expires_at' => now()->subMinute()]);
+    $createState(['notice_version' => 'old-notice']);
+    $createState([], ['is_suspended' => true]);
+    $createState(['last_reported_permission_state' => 'denied']);
+    $createState(['last_contact_at' => now()->subHour()]);
+    $createState(['epoch' => null]);
+    $createState(['build' => '0.9']);
+    $createState(['platform' => 'ios']);
+
+    $widget = new \App\Filament\Resources\WorkerComplianceCases\Widgets\WorkerComplianceOverviewStats();
+    $stats = fn () => array_map(fn ($stat) => (int) $stat->getValue(), (new \ReflectionMethod($widget, 'getStats'))->invoke($widget));
+
+    expect($stats())->toBe([10, 1, 2, 7, 0]);
+
+    config()->set('cleaning.worker_compliance.privacy_policy_url', '');
+    expect($stats())->toBe([10, 0, 0, 10, 0]);
 });

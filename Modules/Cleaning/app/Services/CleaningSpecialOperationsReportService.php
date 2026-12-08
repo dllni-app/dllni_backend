@@ -32,7 +32,7 @@ final class CleaningSpecialOperationsReportService
             ->where('execution_status', 'completed')
             ->sum('total_price'), 2);
 
-        $statusGroups = CleaningEquipmentReservation::query()
+        $statusGroups = CleaningEquipmentReservation::query()->whereNull('payment_quote_id')
             ->selectRaw('status, COUNT(*) AS total')
             ->groupBy('status')->pluck('total', 'status')->map(fn ($n): int => (int) $n)->all();
 
@@ -66,6 +66,43 @@ final class CleaningSpecialOperationsReportService
             ?: ($a['workerId'] <=> $b['workerId'])
         )->values()->all();
 
+        // V3 stores the executed special-service quantities and amounts per
+        // visit, not as legacy booking-level add-on rows.
+        $v3 = [];
+        $v3Count = $v3CompletedCount = 0;
+        $v3Amount = $v3CompletedAmount = '0.00';
+        $specialItems = DB::table('cleaning_v3_catalog_items')->where('source_type', 'special_service')
+            ->get(['catalog_version_id', 'item_key', 'source_id'])
+            ->keyBy(fn ($item) => $item->catalog_version_id.'|'.$item->item_key);
+        DB::table('cleaning_booking_sessions as s')->join('cleaning_bookings as b', 'b.id', '=', 's.cleaning_booking_id')
+            ->where('b.contract_version', 'v3')->where('s.status', '!=', 'superseded')
+            ->where('s.special_services_total', '>', 0)
+            ->select('s.id', 's.status', 's.pricing_snapshot', 'b.catalog_version_id')
+            ->chunkById(200, function ($sessions) use ($specialItems, &$v3, &$v3Count, &$v3CompletedCount, &$v3Amount, &$v3CompletedAmount): void {
+                foreach ($sessions as $session) {
+                    $snapshot = json_decode((string) $session->pricing_snapshot, true);
+                    foreach ($snapshot['taskGroups'] ?? [] as $group) {
+                        $item = $specialItems->get($session->catalog_version_id.'|'.($group['itemKey'] ?? ''));
+                        if ($item === null) {
+                            continue;
+                        }
+                        $name = (string) ($group['label'] ?? $item->item_key);
+                        $key = $item->source_id.'|'.$name;
+                        $row = $v3[$key] ?? ['serviceId' => (int) $item->source_id, 'name' => $name, 'lines' => 0, 'recordedCharges' => '0.00'];
+                        $amount = (string) ($group['estimatedBaseAmountSyp'] ?? '0.00');
+                        $row['lines']++;
+                        $row['recordedCharges'] = bcadd($row['recordedCharges'], $amount, 2);
+                        $v3[$key] = $row;
+                        $v3Count++;
+                        $v3Amount = bcadd($v3Amount, $amount, 2);
+                        if ($session->status === 'completed') {
+                            $v3CompletedCount++;
+                            $v3CompletedAmount = bcadd($v3CompletedAmount, $amount, 2);
+                        }
+                    }
+                }
+            }, 's.id', 'id');
+
         $catalogLines = CleaningBookingSpecialService::query()
             ->selectRaw('cleaning_special_service_id, service_name, COUNT(*) as bookings_count, SUM(total_price) as recorded_charges')
             ->groupBy('cleaning_special_service_id', 'service_name')
@@ -76,18 +113,24 @@ final class CleaningSpecialOperationsReportService
                 'recordedCharges' => round((float) $row->recorded_charges, 2),
             ])->all();
 
+        $catalogLines = collect(array_merge($catalogLines, array_values($v3)))
+            ->groupBy(fn ($row) => $row['serviceId'].'|'.$row['name'])
+            ->map(fn ($rows) => [...$rows->first(), 'lines' => (int) $rows->sum('lines'),
+                'recordedCharges' => round((float) $rows->sum('recordedCharges'), 2)])
+            ->sortByDesc('recordedCharges')->take(20)->values()->all();
+
         return [
             'financial' => [
-                'recordedSpecialServiceCharges' => $quoted,
-                'recordedCompletedServiceCharges' => $completed,
+                'recordedSpecialServiceCharges' => round($quoted + (float) $v3Amount, 2),
+                'recordedCompletedServiceCharges' => round($completed + (float) $v3CompletedAmount, 2),
                 'itemizedChargeTotal' => $itemTotals,
                 'lineItemReconciliationDifference' => round($itemizedLineTotal - $itemTotals, 2),
                 'unitemizedLineCount' => (clone $lines)->whereDoesntHave('items')->count(),
             ],
             'specialServices' => [
-                'lines' => (int) CleaningBookingSpecialService::query()->count(),
+                'lines' => (int) CleaningBookingSpecialService::query()->count() + $v3Count,
                 'completedLines' => (int) CleaningBookingSpecialService::query()
-                    ->where('execution_status', 'completed')->count(),
+                    ->where('execution_status', 'completed')->count() + $v3CompletedCount,
                 'byService' => $catalogLines,
             ],
             'workerOpportunities' => [
@@ -156,7 +199,14 @@ final class CleaningSpecialOperationsReportService
 
         $specialBookingIds = DB::table('cleaning_booking_special_services')
             ->whereIn('cleaning_booking_id', array_keys($candidates))
-            ->distinct()->pluck('cleaning_booking_id')->all();
+            ->select('cleaning_booking_id')
+            ->union(DB::table('cleaning_booking_sessions as s')
+                ->join('cleaning_bookings as b', 'b.id', '=', 's.cleaning_booking_id')
+                ->where('b.contract_version', 'v3')->where('s.status', '!=', 'superseded')
+                ->where('s.special_services_total', '>', 0)
+                ->whereIn('s.cleaning_booking_id', array_keys($candidates))
+                ->select('s.cleaning_booking_id'))
+            ->pluck('cleaning_booking_id')->unique()->all();
 
         $result = [];
         foreach ($specialBookingIds as $bookingId) {

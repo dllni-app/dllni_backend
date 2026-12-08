@@ -24,8 +24,8 @@ it('shows cleaning requests from users and cleaning workers in one interface', f
     $customer = User::factory()->create(['module_type' => null]);
     $workerUser = User::factory()->create(['module_type' => UserModuleType::CleaningWorker->value]);
 
-    $customerBooking = CleaningBooking::factory()->create(['customer_id' => $customer->id]);
-    $workerBooking = CleaningBooking::factory()->create();
+    $customerBooking = \Tests\Support\HistoricalCleaningBookingFixture::create(['customer_id' => $customer->id]);
+    $workerBooking = \Tests\Support\HistoricalCleaningBookingFixture::create();
 
     $customerRequest = SosAlert::query()->create([
         'user_id' => $customer->id,

@@ -14,8 +14,8 @@ use Modules\Cleaning\Services\WorkerComplianceVisitMatcher;
 
 beforeEach(function (): void {
     config()->set('cleaning.worker_compliance.enabled', true);
-    config()->set('cleaning.worker_compliance.matching_enabled', true);
     config()->set('cleaning.worker_compliance.enabled_platforms', ['android']);
+    config()->set('cleaning.worker_compliance.privacy_policy_url', 'https://example.test/worker-location-privacy');
     config()->set('cleaning.worker_compliance.maximum_accuracy_m', 50);
     config()->set('cleaning.worker_compliance.proximity_radius_m', 100);
     config()->set('cleaning.worker_compliance.minimum_sample_count', 4);
@@ -71,7 +71,7 @@ function createComplianceSampleBatch(
 
 it('captures an encrypted site only for an accepted assignment and enables it only after verified service', function (): void {
     $worker = Worker::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'address_latitude' => 33.5138,
         'address_longitude' => 36.2765,
         'number_of_workers' => 1,
@@ -106,7 +106,7 @@ it('captures an encrypted site only for an accepted assignment and enables it on
 
 it('does not mark a multi-worker site eligible without verified attendance evidence', function (): void {
     $worker = Worker::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'address_latitude' => 33.5138,
         'address_longitude' => 36.2765,
         'number_of_workers' => 2,
@@ -135,7 +135,7 @@ it('does not mark a multi-worker site eligible without verified attendance evide
 
 it('does not create an actionable case when a sample run qualifies and no official job overlaps', function (): void {
     $worker = Worker::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
         'address_latitude' => 33.5138,
         'address_longitude' => 36.2765,
@@ -150,13 +150,33 @@ it('does not create an actionable case when a sample run qualifies and no offici
         'build' => '1',
         'epoch' => $epoch,
         'lease_expires_at' => now()->addHour(),
+        'notice_version' => config('cleaning.worker_compliance.notice_version'),
+        'last_reported_permission_state' => 'always',
+        'last_reported_location_services_enabled' => true,
         'created_at' => now(),
         'updated_at' => now(),
     ]);
     createComplianceEligibleSite($worker, $booking);
     createComplianceSampleBatch($worker, $epoch, 33.5138, 36.2765);
 
-    expect(app(WorkerComplianceVisitMatcher::class)->evaluateWorker((int) $worker->id))->toBe(1);
+    // Previously accepted samples must not be processed after permission or notice withdrawal.
+    $matcher = app(WorkerComplianceVisitMatcher::class);
+    DB::table('worker_compliance_states')->where('worker_id', $worker->id)->update([
+        'last_reported_permission_state' => 'denied',
+    ]);
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+    DB::table('worker_compliance_states')->where('worker_id', $worker->id)->update([
+        'last_reported_permission_state' => 'always',
+    ]);
+    $policyUrl = config('cleaning.worker_compliance.privacy_policy_url');
+    config()->set('cleaning.worker_compliance.privacy_policy_url', '');
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+    config()->set('cleaning.worker_compliance.privacy_policy_url', $policyUrl);
+    config()->set('cleaning.worker_compliance.notice_version', 'new-notice');
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+    config()->set('cleaning.worker_compliance.notice_version', DB::table('worker_compliance_states')->where('worker_id', $worker->id)->value('notice_version'));
+    expect(DB::table('worker_compliance_review_cases')->count())->toBe(0);
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(1);
 
     $case = DB::table('worker_compliance_review_cases')->where('worker_id', $worker->id)->first();
     expect($case)->not->toBeNull()
@@ -173,14 +193,14 @@ it('does not create an actionable case when a sample run qualifies and no offici
 
 it('suppresses proximity when an official active same-site booking overlaps the observation', function (): void {
     $worker = Worker::factory()->create();
-    $historicalBooking = CleaningBooking::factory()->create([
+    $historicalBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
         'address_latitude' => 33.5138,
         'address_longitude' => 36.2765,
         'scheduled_date' => now()->subDays(2)->toDateString(),
         'scheduled_time' => '10:00:00',
     ]);
-    $activeBooking = CleaningBooking::factory()->create([
+    $activeBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Cancelled->value,
         'number_of_workers' => 1,
         'address_latitude' => 33.5138,
@@ -197,6 +217,9 @@ it('suppresses proximity when an official active same-site booking overlaps the 
         'build' => '1',
         'epoch' => $epoch,
         'lease_expires_at' => now()->addHour(),
+        'notice_version' => config('cleaning.worker_compliance.notice_version'),
+        'last_reported_permission_state' => 'always',
+        'last_reported_location_services_enabled' => true,
         'created_at' => now(),
         'updated_at' => now(),
     ]);
@@ -218,14 +241,14 @@ it('suppresses proximity when an official active same-site booking overlaps the 
 
 it('fails closed when an overlapping official assignment has no verifiable site coordinates', function (): void {
     $worker = Worker::factory()->create();
-    $historicalBooking = CleaningBooking::factory()->create([
+    $historicalBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
         'address_latitude' => 33.5138,
         'address_longitude' => 36.2765,
         'scheduled_date' => now()->subDays(2)->toDateString(),
         'scheduled_time' => '10:00:00',
     ]);
-    $activeBooking = CleaningBooking::factory()->create([
+    $activeBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::InProgress->value,
         'number_of_workers' => 1,
         'address_latitude' => null,
@@ -241,6 +264,9 @@ it('fails closed when an overlapping official assignment has no verifiable site 
         'build' => '1',
         'epoch' => $epoch,
         'lease_expires_at' => now()->addHour(),
+        'notice_version' => config('cleaning.worker_compliance.notice_version'),
+        'last_reported_permission_state' => 'always',
+        'last_reported_location_services_enabled' => true,
         'created_at' => now(),
         'updated_at' => now(),
     ]);
@@ -262,14 +288,14 @@ it('fails closed when an overlapping official assignment has no verifiable site 
 
 it('suppresses ambiguous proximity to two distinct eligible sites', function (): void {
     $worker = Worker::factory()->create();
-    $firstBooking = CleaningBooking::factory()->create([
+    $firstBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
         'address_latitude' => 33.5138,
         'address_longitude' => 36.2765,
         'scheduled_date' => now()->subDays(2)->toDateString(),
         'scheduled_time' => '10:00:00',
     ]);
-    $secondBooking = CleaningBooking::factory()->create([
+    $secondBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
         'address_latitude' => 33.5139,
         'address_longitude' => 36.2765,
@@ -284,6 +310,9 @@ it('suppresses ambiguous proximity to two distinct eligible sites', function ():
         'build' => '1',
         'epoch' => $epoch,
         'lease_expires_at' => now()->addHour(),
+        'notice_version' => config('cleaning.worker_compliance.notice_version'),
+        'last_reported_permission_state' => 'always',
+        'last_reported_location_services_enabled' => true,
         'created_at' => now(),
         'updated_at' => now(),
     ]);

@@ -81,6 +81,7 @@ it('allows travel before restaurant readiness but rejects pickup until ready', f
     $order = Order::factory()->create([
         'restaurant_id' => $restaurant->id,
         'status' => OrderStatus::Pending,
+        'order_type' => 'delivery',
     ]);
     $company = DeliveryCompany::factory()->create();
     $deliveryOrder = linkedMerchantDelivery($order, $company);

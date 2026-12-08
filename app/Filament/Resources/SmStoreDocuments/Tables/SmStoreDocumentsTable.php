@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\SmStoreDocuments\Tables;
 
-use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Modules\Supermarket\Enums\SmDocumentType;
 
 final class SmStoreDocumentsTable
@@ -54,10 +55,12 @@ final class SmStoreDocumentsTable
                     ->preload(),
                 SelectFilter::make('document_type')->label(__('supermarket_admin.form.document_type'))->options($documentTypeOptions),
                 SelectFilter::make('verification_status')->label(__('supermarket_admin.form.verification_status'))->options($verificationOptions),
+                Filter::make('expiring_documents')
+                    ->label(__('supermarket_admin.queues.expiring_documents'))
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('expires_at')->where('expires_at', '<=', now()->addDays(30))),
             ])
             ->recordActions([
                 ViewAction::make(),
-                EditAction::make(),
             ]);
     }
 }

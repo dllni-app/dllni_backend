@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\MasterProductCategories\Tables;
 
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
+use App\Filament\Support\AdminBooleanStatus;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -26,18 +24,19 @@ final class MasterProductCategoriesTable
                 TextColumn::make('slug')
                     ->label(__('supermarket_admin.form.master_category_slug'))
                     ->searchable()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('sort_order')
                     ->label(__('supermarket_admin.form.sort_order'))
                     ->numeric()
-                    ->sortable(),
+                    ->sortable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('master_products_count')
                     ->label(__('supermarket_admin.infolist.master_products_count'))
                     ->counts('masterProducts')
                     ->sortable(),
-                IconColumn::make('is_active')
-                    ->label(__('supermarket_admin.form.is_active'))
-                    ->boolean(),
+                AdminBooleanStatus::column('is_active')
+                    ->label(__('supermarket_admin.form.is_active')),
                 TextColumn::make('created_at')
                     ->label(__('supermarket_admin.infolist.created_at'))
                     ->dateTime()
@@ -61,10 +60,6 @@ final class MasterProductCategoriesTable
                 ViewAction::make(),
                 EditAction::make(),
             ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
-            ]);
+            ->defaultSort('sort_order')->reorderable('sort_order', condition: fn (): bool => \App\Filament\Resources\MasterProductCategories\MasterProductCategoryResource::canEdit(new \App\Models\MasterProductCategory()));
     }
 }

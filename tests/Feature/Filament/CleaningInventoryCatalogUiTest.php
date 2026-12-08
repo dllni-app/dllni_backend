@@ -35,8 +35,8 @@ beforeEach(function (): void {
 });
 
 it('shows direct and legacy equipment booking references, actual custodians and return-review filters', function (): void {
-    $booking = CleaningBooking::factory()->create();
-    $legacy = CleaningBooking::factory()->create();
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create();
+    $legacy = \Tests\Support\HistoricalCleaningBookingFixture::create();
     $supervisor = User::factory()->create(['name' => 'Demo Supervisor']);
     $worker = Worker::factory()->create();
     $service = CleaningSpecialService::query()->create([
@@ -82,7 +82,7 @@ it('filters actual stock thresholds and shows business references on inventory m
     $other = CleaningMaterial::query()->create(['name' => 'Enough stock', 'cleaning_material_type_id' => $type->id, 'stock_quantity' => 10, 'low_stock_threshold' => 2, 'is_active' => true]);
     Livewire::test(ListCleaningMaterials::class)->filterTable('low_stock', true)
         ->assertCanSeeTableRecords([$material])->assertCanNotSeeTableRecords([$other]);
-    $booking = CleaningBooking::factory()->create();
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create();
     $line = CleaningBookingMaterial::query()->create([
         'cleaning_booking_id' => $booking->id, 'cleaning_material_id' => $material->id,
         'cleaning_material_type_id' => $type->id, 'cleaning_material_unit_id' => $unit->id,

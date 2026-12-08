@@ -133,7 +133,18 @@ final class DeliveryOrder extends Model
 
     protected static function booted(): void
     {
+        self::creating(function (DeliveryOrder $order): void {
+            $order->assertMerchantSource();
+        });
         self::updating(function (DeliveryOrder $order): void {
+            // Old malformed records remain readable for reconciliation. Never
+            // permit a new malformed link or silent retargeting of a delivery.
+            if ($order->isDirty(['source_type', 'source_id', 'created_by_user_id'])) {
+                if ($order->isDirty(['source_type', 'source_id'])) {
+                    throw new \InvalidArgumentException('Delivery merchant source is immutable.');
+                }
+                $order->assertMerchantSource();
+            }
             if (! $order->isDirty('status')) {
                 return;
             }
@@ -150,6 +161,20 @@ final class DeliveryOrder extends Model
             $order->stopped_at = $order->getOriginal('stopped_at');
             $order->stop_reason = $order->getOriginal('stop_reason');
         });
+    }
+
+    private function assertMerchantSource(): void
+    {
+        $source = match ($this->source_type) {
+            'restaurant_order' => RestaurantOrder::query()->find($this->source_id),
+            'supermarket_order' => SmOrder::query()->find($this->source_id),
+            default => null,
+        };
+        if ($source === null || (int) $this->source_id <= 0
+            || ($source instanceof RestaurantOrder && $source->order_type !== \Modules\Resturants\Enums\OrderType::Delivery)
+            || ($this->created_by_user_id !== null && (int) $this->created_by_user_id !== (int) ($source instanceof RestaurantOrder ? $source->user_id : $source->customer_id))) {
+            throw new \InvalidArgumentException('A valid matching merchant delivery source is required.');
+        }
     }
 
     protected static function newFactory(): DeliveryOrderFactory

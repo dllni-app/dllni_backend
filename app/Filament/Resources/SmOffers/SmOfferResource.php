@@ -6,10 +6,8 @@ namespace App\Filament\Resources\SmOffers;
 
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Concerns\ResolvesSupermarketNavigationGroup;
-use App\Filament\Resources\SmOffers\Pages\EditSmOffer;
 use App\Filament\Resources\SmOffers\Pages\ListSmOffers;
 use App\Filament\Resources\SmOffers\Pages\ViewSmOffer;
-use App\Filament\Resources\SmOffers\Schemas\SmOfferForm;
 use App\Filament\Resources\SmOffers\Schemas\SmOfferInfolist;
 use App\Filament\Resources\SmOffers\Tables\SmOffersTable;
 use BackedEnum;
@@ -60,11 +58,6 @@ final class SmOfferResource extends Resource
         return __('supermarket_admin.tooltips.offers');
     }
 
-    public static function form(Schema $schema): Schema
-    {
-        return SmOfferForm::configure($schema);
-    }
-
     public static function infolist(Schema $schema): Schema
     {
         return SmOfferInfolist::configure($schema);
@@ -110,7 +103,7 @@ final class SmOfferResource extends Resource
         return [
             'index' => ListSmOffers::route('/'),
             'view' => ViewSmOffer::route('/{record}'),
-            'edit' => EditSmOffer::route('/{record}/edit'),
+
         ];
     }
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\SmCoupons\Tables;
 
-use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -19,7 +18,8 @@ final class SmCouponsTable
             ->columns([
                 TextColumn::make('store.name')->label(__('supermarket_admin.stores'))->searchable()->sortable()->placeholder('—'),
                 TextColumn::make('code')->label(__('supermarket_admin.form.code'))->searchable()->sortable(),
-                IconColumn::make('is_active')->label(__('supermarket_admin.form.is_active'))->boolean(),
+                TextColumn::make('effective_status')->label('الحالة')->badge()->state(fn ($record) => ! $record->is_active ? 'متوقف' : ($record->ends_at?->isPast() ? 'منتهٍ' : ($record->starts_at?->isFuture() ? 'مجدول' : 'نشط'))),
+                TextColumn::make('discount_display')->label('الخصم')->state(fn ($record) => $record->type === 'percentage' ? ($record->percent ?? $record->value).'%' : \App\Filament\Support\ArabicDashboardLabels::money($record->value)),
                 TextColumn::make('starts_at')->label(__('supermarket_admin.form.starts_at'))->dateTime('Y-m-d H:i')->placeholder('—')->sortable(),
                 TextColumn::make('ends_at')->label(__('supermarket_admin.form.ends_at'))->dateTime('Y-m-d H:i')->placeholder('—')->sortable(),
             ])
@@ -33,7 +33,6 @@ final class SmCouponsTable
             ])
             ->recordActions([
                 ViewAction::make(),
-                EditAction::make(),
             ]);
     }
 }

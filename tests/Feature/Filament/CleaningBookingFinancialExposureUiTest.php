@@ -30,7 +30,7 @@ beforeEach(function (): void {
 });
 
 it('distinguishes missing, empty, zero and exact V3 assignment amounts without legacy fallback', function (): void {
-    $booking = CleaningBooking::factory()->create(['status' => 'pending', 'property_type' => 'apartment']);
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'pending', 'property_type' => 'apartment']);
     $booking->forceFill(['contract_version' => 'v3'])->saveQuietly();
     $service = app(CleaningBookingFinancialExposureService::class);
     expect($service->v3AssignmentAmounts($booking))->toBeNull();
@@ -58,9 +58,9 @@ it('distinguishes missing, empty, zero and exact V3 assignment amounts without l
     expect($service->v3AssignmentAmounts($booking)['total'])->toBeNull();
 });
 
-it('shows only applicable booking financial actions and selects the real scheduled execution', function (): void {
+it('selects the real execution and never restores retired cash collection actions', function (): void {
     config(['cleaning_v3_catalog.cash_settlement_enabled' => true]);
-    $booking = CleaningBooking::factory()->create(['status' => 'pending', 'property_type' => 'apartment']);
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'pending', 'property_type' => 'apartment']);
     $booking->forceFill(['contract_version' => 'v3'])->saveQuietly();
     $session = $booking->sessions()->create([
         'sequence' => 1, 'scheduled_date' => now()->addDay()->toDateString(), 'scheduled_time' => '09:00',
@@ -81,12 +81,12 @@ it('shows only applicable booking financial actions and selects the real schedul
     $booking->forceFill(['status' => 'completed'])->saveQuietly();
     Livewire::test(ViewCleaningBooking::class, ['record' => $booking->id])
         ->assertActionVisible('reviewV3CashSettlement')
-        ->assertActionVisible('recordV3CashMovement')
+        ->assertActionHidden('recordV3CashMovement')
         ->assertActionHidden('receiveV3SupervisorCash')
         ->assertActionHidden('verifyV3SupervisorPresence');
     $session->forceFill(['supervision_mode' => 'supervisor'])->saveQuietly();
     Livewire::test(ViewCleaningBooking::class, ['record' => $booking->id])
-        ->assertActionVisible('receiveV3SupervisorCash')
+        ->assertActionHidden('receiveV3SupervisorCash')
         ->assertActionVisible('verifyV3SupervisorPresence');
 
     $reader = User::factory()->create(['is_active' => true]);
@@ -135,7 +135,7 @@ it('uses a single financial report with an authorized supervisor cash section', 
 });
 
 it('shows the exact V2 financial gap on the real booking detail page', function (): void {
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::WorkerAssigned->value,
         'number_of_workers' => 1,
     ]);
@@ -165,7 +165,7 @@ it('shows the exact V2 financial gap on the real booking detail page', function 
 });
 
 it('shows only recorded execution assignment amounts in the V3 booking finance tab', function (): void {
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => 'pending', 'property_type' => 'apartment', 'total_price' => 175000,
     ]);
     $booking->forceFill(['contract_version' => 'v3'])->saveQuietly();
@@ -191,4 +191,18 @@ it('shows only recorded execution assignment amounts in the V3 booking finance t
         ->assertSee('12,345')
         ->assertDontSee('999,999')
         ->assertDontSee('صافي مستحق العامل (بعد الهامش، يشمل التنقل)');
+});
+
+
+it('keeps historical UI fixtures unpaid without relaxing new booking admission', function (): void {
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create();
+    expect($booking->payment_checkout_id)->toBeNull()
+        ->and($booking->seed_reference)->toStartWith('HIST-')
+        ->and(config('shamcash.cleaning_required'))->toBeTrue();
+
+    $before = CleaningBooking::query()->count();
+    expect(fn () => CleaningBooking::factory()->create())
+        ->toThrow(\Symfony\Component\HttpKernel\Exception\ConflictHttpException::class, 'PAYMENT_REQUIRED');
+    expect(CleaningBooking::query()->count())->toBe($before);
+    \Illuminate\Support\Facades\Http::assertNothingSent();
 });

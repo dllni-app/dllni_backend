@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Company\Pages;
 
 use App\Enums\PermissionGroup;
+use App\Filament\Support\DeliveryStatement;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -18,7 +19,6 @@ use Modules\Delivery\Enums\DeliveryFinancialTransactionType;
 use Modules\Delivery\Models\DeliveryFinancialAccount;
 use Modules\Delivery\Models\DeliveryFinancialTransaction;
 use Modules\Delivery\Services\DeliveryCompanyContextService;
-use Modules\Delivery\Services\FinancialLedgerService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class DeliveryFinancialPage extends Page
@@ -29,6 +29,8 @@ final class DeliveryFinancialPage extends Page
     public ?DeliveryFinancialAccount $account = null;
 
     public string $transactionType = 'all';
+
+    public string $currency = '';
 
     public int $periodDays = 30;
 
@@ -41,7 +43,7 @@ final class DeliveryFinancialPage extends Page
     {
         abort_unless(self::canAccess(), 403);
         $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
-        $this->reconciliation = app(\Modules\Delivery\Services\DeliveryReconciliationService::class)->scan($company);
+        $this->reconciliation = app(\Modules\Delivery\Services\DeliveryReconciliationService::class)->scan($company, 50, $this->currency ?: null);
     }
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
@@ -79,12 +81,28 @@ final class DeliveryFinancialPage extends Page
         }
     }
 
-    private function refreshAccount(): DeliveryFinancialAccount
+    public function currencyOptions(): array
+    {
+        abort_unless(self::canAccess(), 403);
+        $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
+        return $company->financialAccounts()->orderBy('currency')->pluck('currency', 'currency')->all();
+    }
+
+    public function updatedCurrency(): void
+    {
+        $this->refreshAccount();
+        $this->reconciliation = null;
+        $this->resetPage();
+    }
+
+    private function refreshAccount(): ?DeliveryFinancialAccount
     {
         abort_unless(self::canAccess(), 403);
         $company = app(DeliveryCompanyContextService::class)->resolveFromUser(auth()->user());
 
-        return $this->account = app(FinancialLedgerService::class)->accountForCompany($company);
+        $currency = $this->currency === '' ? (string) config('delivery.pricing.default_currency', 'SYP') : $this->currency;
+        abort_unless(preg_match('/^[A-Z]{3}$/D', $currency) === 1, 422);
+        return $this->account = $company->financialAccounts()->where('currency', $currency)->first();
     }
 
     public function updatedTransactionType(): void
@@ -189,7 +207,7 @@ final class DeliveryFinancialPage extends Page
 
     public function exportCsv(): StreamedResponse
     {
-        $this->refreshAccount();
+        abort_unless($this->refreshAccount() !== null, 404);
         $fileName = 'delivery-financial-'.now()->format('Y-m-d-His').'.csv';
 
         return response()->streamDownload(function (): void {
@@ -218,10 +236,10 @@ final class DeliveryFinancialPage extends Page
                     $this->directionLabel((string) $transaction->direction),
                     (string) $transaction->amount,
                     (string) $this->account->currency,
-                    $this->safeCsvText((string) ($transaction->reference_id ?? '')),
+                    DeliveryStatement::safeCsvText((string) ($transaction->reference_id ?? '')),
                     (string) $transaction->balance_before,
                     (string) $transaction->balance_after,
-                    $this->safeCsvText((string) ($transaction->note ?? '')),
+                    DeliveryStatement::safeCsvText((string) ($transaction->note ?? '')),
                 ]);
             }
 
@@ -235,7 +253,7 @@ final class DeliveryFinancialPage extends Page
         $from = today()->subDays(max(7, min($this->periodDays, 90)) - 1);
 
         return DeliveryFinancialTransaction::query()
-            ->where('account_id', $account->id)
+            ->where('account_id', $account?->id ?? 0)
             ->where('created_at', '>=', $from)
             ->where('created_at', '<', today()->addDay())
             ->when(
@@ -244,8 +262,4 @@ final class DeliveryFinancialPage extends Page
             );
     }
 
-    private function safeCsvText(string $value): string
-    {
-        return preg_match('/^[\\s\\x00-\\x1f]*[=+@-]/u', $value) === 1 || preg_match('/^[\\t\\r\\n]/', $value) === 1 ? "'".$value : $value;
-    }
 }

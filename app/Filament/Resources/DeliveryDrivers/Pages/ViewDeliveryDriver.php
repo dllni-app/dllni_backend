@@ -13,6 +13,6 @@ final class ViewDeliveryDriver extends ViewRecord
 
     public function getTitle(): string
     {
-        return 'تفاصيل المندوب '.($this->record->first_name ?: '#'.$this->record->id);
+        return (string) $this->record->first_name;
     }
 }

@@ -54,7 +54,7 @@ final class CleaningV3DailyBookingProjection
         $actions = [];
         $clock = null;
         $customer = $access->isCustomer($actor, $booking);
-        if ($customer && $this->canCancelHeld($booking, $visit)) {
+        if ($customer && $this->canCancelBeforeWork($booking, $visit)) {
             $actions[] = 'cancel_booking';
         }
         if ($admitted && $access->canRead($actor, $booking, $visit)) {
@@ -193,18 +193,27 @@ final class CleaningV3DailyBookingProjection
         ];
     }
 
-    public function canCancelHeld(CleaningBooking $booking, CleaningBookingSession $visit): bool
+    public function canCancelBeforeWork(CleaningBooking $booking, CleaningBookingSession $visit): bool
     {
-        return $booking->status->value === 'pending'
+        $held = data_get($booking->property_details, 'v3_admission_hold') === true;
+        $paidSearch = $booking->payment_checkout_id !== null
+            && app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visit);
+        return (int) $visit->cleaning_booking_id === (int) $booking->id
+            && $booking->status->value === 'pending'
             && $booking->payment_change_hold_id === null
-            && data_get($booking->property_details, 'v3_admission_hold') === true
+            && ($held || $paidSearch)
+            && $booking->worker_id === null
+            && ! $booking->workerAssignments()->exists()
+            && ! $booking->supervisorAssignments()->exists()
             && $visit->status->value === 'scheduled'
             && ! $visit->workerAssignments()->exists()
             && ! DB::table('cleaning_v3_cash_movements')->where('cleaning_booking_session_id', $visit->id)->exists()
             && ! DB::table('cleaning_work_intervals')->where('cleaning_booking_session_id', $visit->id)->exists()
-            && ! DB::table('cleaning_v3_visit_dispatches')->where('cleaning_booking_session_id', $visit->id)->exists()
+            && ($paidSearch || ! DB::table('cleaning_v3_visit_dispatches')->where('cleaning_booking_session_id', $visit->id)->exists())
             && ! DB::table('cleaning_equipment_reservations')->where('cleaning_booking_id', $booking->id)
                 ->whereNotIn('status', ['reserved', 'released'])->exists()
+            && ! $booking->materialKit()->where(fn ($query) => $query->where('status', 'received')->orWhereNotNull('received_at'))->exists()
+            && ! $booking->materials()->whereNotIn('inventory_status', ['reserved', 'released'])->exists()
             && ! DB::table('cleaning_visit_funding_reservations')->where('active_visit_id', $visit->id)->exists();
     }
 }

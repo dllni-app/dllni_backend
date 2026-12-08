@@ -32,7 +32,6 @@ final class CleaningV3ScheduledWorkloadPreviewService
         $prepared = $this->workload->prepareForm($catalog, $digest, $answers, $mode, $scopes, $propertyKey);
         $materialRequirements = app(CleaningV3MaterialSupply::class)->select($prepared['materialsPreview'] ?? null, $materialSelection);
         $tasks = $prepared['tasks'];
-        $equipment = app(CleaningV3EquipmentPreviewService::class)->scheduled($prepared['equipmentRequests'], $appointments);
         $labels = $catalog->items->pluck('label_ar', 'item_key');
         $cache = [];
         $capacityCache = [];
@@ -109,6 +108,11 @@ final class CleaningV3ScheduledWorkloadPreviewService
                 );
             }
         }
+
+        $equipmentService = app(CleaningV3EquipmentPreviewService::class);
+        $equipment = $equipmentService->scheduled(
+            $equipmentService->forVisits($prepared['equipmentRequests'], $visits), $appointments,
+        );
 
         return [
             'checked' => true,

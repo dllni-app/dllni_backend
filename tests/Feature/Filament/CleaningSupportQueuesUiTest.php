@@ -26,14 +26,14 @@ beforeEach(function (): void {
 it('shows customer reports by booking and person rather than raw record IDs', function (): void {
     $customer = User::factory()->create(['name' => 'Demo Customer']);
     $worker = User::factory()->create(['name' => 'Demo Reporter']);
-    $booking = CleaningBooking::factory()->create(['customer_id' => $customer->id]);
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create(['customer_id' => $customer->id]);
     $report = CleaningCustomerIncident::query()->create([
         'booking_id' => $booking->id, 'visit_key' => 0, 'customer_id' => $customer->id,
         'reporter_user_id' => $worker->id, 'reporter_role' => 'worker',
         'categories' => ['payment_problem', 'mistreatment'], 'description' => 'The customer reported a payment issue.',
     ]);
     $other = CleaningCustomerIncident::query()->create([
-        'booking_id' => CleaningBooking::factory()->create(['customer_id' => $customer->id])->id,
+        'booking_id' => \Tests\Support\HistoricalCleaningBookingFixture::create(['customer_id' => $customer->id])->id,
         'visit_key' => 0, 'customer_id' => $customer->id,
         'reporter_user_id' => $worker->id, 'reporter_role' => 'supervisor',
         'categories' => ['scope_violation'], 'description' => 'Different report.',
@@ -50,7 +50,7 @@ it('shows customer reports by booking and person rather than raw record IDs', fu
 });
 
 it('shows persisted attendance reports regardless of execution type and excludes unreported assignments', function (): void {
-    $booking = CleaningBooking::factory()->create();
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create();
     $worker = Worker::factory()->create();
     $session = $booking->sessions()->create([
         'sequence' => 1, 'session_type' => 'standard', 'scheduled_date' => now()->toDateString(),
@@ -72,7 +72,7 @@ it('shows persisted attendance reports regardless of execution type and excludes
 });
 
 it('shows proposed and original dates and actual worker responses on the existing schedule change list', function (): void {
-    $booking = CleaningBooking::factory()->create();
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create();
     $change = $booking->scheduleChangeRequests()->create([
         'customer_id' => $booking->customer_id, 'change_type' => 'schedule', 'status' => 'pending',
         'revision_token' => (string) Str::uuid(), 'affected_session_ids' => [],

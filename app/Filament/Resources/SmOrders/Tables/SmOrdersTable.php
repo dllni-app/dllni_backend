@@ -14,6 +14,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Supermarket\Enums\SmOrderStatus;
+use Modules\Supermarket\Enums\SmDisputeStatus;
+use App\Services\Payments\OperationalCustomerPayment;
 use Modules\Supermarket\Models\SmOrder;
 
 final class SmOrdersTable
@@ -31,7 +33,7 @@ final class SmOrdersTable
             ->columns([
                 TextColumn::make('order_number')->label('رقم الطلب')->searchable()->sortable(),
                 TextColumn::make('customer.name')->label('العميل')->searchable()->placeholder('—'),
-                TextColumn::make('customer.phone')->label('هاتف العميل')->searchable()->copyable()->placeholder('—')->toggleable(),
+                TextColumn::make('customer.phone')->label('هاتف العميل')->searchable()->copyable()->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('store.name')->label('المتجر')->searchable()->sortable()->placeholder('—'),
                 TextColumn::make('status')
                     ->label('الحالة')
@@ -43,7 +45,7 @@ final class SmOrdersTable
                 TextColumn::make('fulfillment')
                     ->label('نوع التنفيذ')
                     ->state(fn (SmOrder $record): string => $record->deliveryOrder !== null ? 'توصيل' : 'استلام')
-                    ->badge(),
+                    ->badge()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('deliveryOrder.status')
                     ->label('حالة التوصيل')
                     ->badge()
@@ -51,18 +53,22 @@ final class SmOrdersTable
                     ->formatStateUsing(fn (?string $state): string => $state
                         ? __('delivery_company.orders.enums.status.'.$state)
                         : '—')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('attention')
                     ->label('الانتباه')
                     ->state(fn (SmOrder $record): string => self::attentionLabel($record))
                     ->badge()
-                    ->color(fn (string $state): string => $state === 'طبيعي' ? 'success' : 'danger'),
+                    ->color(fn (string $state): string => $state === '—' ? 'gray' : 'danger'),
+                TextColumn::make('customer_payment')
+                    ->label('حالة الدفع')
+                    ->state(fn (SmOrder $record): string => OperationalCustomerPayment::merchant($record)['labelAr'])
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('estimated_ready_at')
                     ->label('الجاهزية المتوقعة')
                     ->dateTime('d/m/Y H:i')
                     ->placeholder('—')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('ready_for_pickup_at')
                     ->label('جاهز منذ')
                     ->dateTime('d/m/Y H:i')
@@ -80,7 +86,7 @@ final class SmOrdersTable
                 'customer',
                 'store',
                 'deliveryOrder',
-                'disputes',
+                'disputes' => fn ($query) => $query->whereIn('status', [SmDisputeStatus::Open->value, SmDisputeStatus::UnderReview->value]),
             ]))
             ->filters([
                 SelectFilter::make('status')->label('الحالة')->options($statusOptions),
@@ -89,12 +95,14 @@ final class SmOrdersTable
                     ->label('المتجر')
                     ->searchable()
                     ->preload(),
-                Filter::make('delivery')
-                    ->label('طلبات التوصيل')
-                    ->query(fn (Builder $query): Builder => $query->whereHas('deliveryOrder')),
-                Filter::make('pickup')
-                    ->label('استلام من المتجر')
-                    ->query(fn (Builder $query): Builder => $query->whereDoesntHave('deliveryOrder')),
+                SelectFilter::make('fulfillment')
+                    ->label('نوع التنفيذ')
+                    ->options(['delivery' => 'توصيل', 'pickup' => 'استلام من المتجر'])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'delivery' => $query->whereHas('deliveryOrder'),
+                        'pickup' => $query->whereDoesntHave('deliveryOrder'),
+                        default => $query,
+                    }),
                 Filter::make('created_today')
                     ->label('طلبات اليوم')
                     ->query(fn (Builder $query): Builder => $query->whereDate('created_at', today())),
@@ -114,24 +122,12 @@ final class SmOrdersTable
                         ->whereNotNull('ready_for_pickup_at')),
                 Filter::make('has_dispute')
                     ->label('يوجد نزاع')
-                    ->query(fn (Builder $query): Builder => $query->whereHas('disputes')),
+                    ->query(fn (Builder $query): Builder => $query->whereHas('disputes', fn (Builder $dispute): Builder => $dispute->whereIn('status', [SmDisputeStatus::Open->value, SmDisputeStatus::UnderReview->value]))),
                 Filter::make('has_delivery_issue')
                     ->label('مشكلة توصيل')
-                    ->query(fn (Builder $query): Builder => $query->whereHas(
-                        'deliveryOrder',
-                        fn (Builder $delivery): Builder => $delivery->where(function (Builder $problem): void {
-                            $problem
-                                ->whereIn('status', [
-                                    DeliveryOrderStatus::Stopped->value,
-                                    DeliveryOrderStatus::Cancelled->value,
-                                ])
-                                ->orWhere(function (Builder $dispatching): void {
-                                    $dispatching
-                                        ->where('status', DeliveryOrderStatus::Dispatching->value)
-                                        ->whereNull('driver_id');
-                                });
-                        }),
-                    )),
+                    ->query(fn (Builder $query): Builder => $query
+                        ->whereNotIn('status', [SmOrderStatus::Completed->value, SmOrderStatus::Cancelled->value])
+                        ->whereHas('deliveryOrder', fn (Builder $delivery): Builder => $delivery->whereIn('status', [DeliveryOrderStatus::Stopped->value, DeliveryOrderStatus::Cancelled->value]))),
                 Filter::make('created_at')
                     ->label('نطاق التاريخ')
                     ->form([
@@ -148,7 +144,15 @@ final class SmOrdersTable
             ->defaultSort('created_at', 'desc');
     }
 
-    private static function attentionLabel(SmOrder $record): string
+    public static function attentionQuery(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $attention): Builder => $attention
+            ->where(fn (Builder $late): Builder => $late->whereIn('status', [SmOrderStatus::Accepted->value, SmOrderStatus::Preparing->value])->whereNotNull('estimated_ready_at')->where('estimated_ready_at', '<', now()))
+            ->orWhereHas('disputes', fn (Builder $disputes): Builder => $disputes->whereIn('status', [SmDisputeStatus::Open->value, SmDisputeStatus::UnderReview->value]))
+            ->orWhere(fn (Builder $failed): Builder => $failed->whereNotIn('status', [SmOrderStatus::Completed->value, SmOrderStatus::Cancelled->value])->whereHas('deliveryOrder', fn (Builder $delivery): Builder => $delivery->whereIn('status', [DeliveryOrderStatus::Stopped->value, DeliveryOrderStatus::Cancelled->value]))));
+    }
+
+    public static function attentionLabel(SmOrder $record): string
     {
         $status = $record->status?->value ?? $record->status;
 
@@ -159,12 +163,12 @@ final class SmOrdersTable
             return 'تحضير متأخر';
         }
 
-        if ($record->disputes->isNotEmpty()) {
+        if ($record->disputes->contains(fn ($dispute): bool => in_array($dispute->status, [SmDisputeStatus::Open, SmDisputeStatus::UnderReview], true))) {
             return 'نزاع';
         }
 
         $delivery = $record->deliveryOrder;
-        if ($delivery !== null) {
+        if ($delivery !== null && ! in_array($status, [SmOrderStatus::Completed->value, SmOrderStatus::Cancelled->value], true)) {
             if (in_array($delivery->status, [
                 DeliveryOrderStatus::Stopped->value,
                 DeliveryOrderStatus::Cancelled->value,
@@ -172,15 +176,8 @@ final class SmOrdersTable
                 return 'مشكلة توصيل';
             }
 
-            if ($delivery->status === DeliveryOrderStatus::Dispatching->value && $delivery->driver_id === null) {
-                return 'بانتظار مندوب';
-            }
         }
 
-        if ($status === SmOrderStatus::ReadyForPickup->value && $record->ready_for_pickup_at !== null) {
-            return 'جاهز للاستلام';
-        }
-
-        return 'طبيعي';
+        return '—';
     }
 }

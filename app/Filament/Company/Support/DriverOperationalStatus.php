@@ -45,7 +45,7 @@ final class DriverOperationalStatus
         $acceptsWork = DeliveryWorkEligibility::mayReceiveWork($company);
         $financialOnly = ! $acceptsWork && $company->is_active
             && (! $company->is_suspended || $company->suspension_reason === 'financial')
-            && DeliveryWorkEligibility::financiallyRestricted($company);
+            && (DeliveryWorkEligibility::financiallyRestricted($company) || $company->platform_dispatch_paused_at !== null);
         if ($query->getQuery()->columns === null) {
             $query->select('delivery_drivers.*');
         }

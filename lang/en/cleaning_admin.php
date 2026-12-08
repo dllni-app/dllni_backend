@@ -585,6 +585,8 @@ return [
         'cleaning' => 'Cleaning booking',
         'event' => 'Event booking',
         'restaurant_order' => 'Restaurant order',
+        'supermarket_order' => 'Supermarket order',
+        'delivery_order' => 'Delivery order',
         'unknown' => 'Other (:type)',
     ],
 

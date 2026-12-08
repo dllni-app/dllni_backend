@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Company\Resources\DeliveryCompanyStaff\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use Filament\Actions\EditAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -29,9 +29,8 @@ final class DeliveryCompanyStaffTable
                     ->formatStateUsing(fn (?string $state): string => $state
                         ? __('delivery_company.staff.roles.'.$state)
                         : '—'),
-                IconColumn::make('is_active')
-                    ->label(__('delivery_company.staff.fields.is_active'))
-                    ->boolean(),
+                AdminBooleanStatus::column('is_active')
+                    ->label(__('delivery_company.staff.fields.is_active')),
                 TextColumn::make('created_at')
                     ->label(__('delivery_company.staff.fields.created_at'))
                     ->dateTime('Y-m-d H:i'),

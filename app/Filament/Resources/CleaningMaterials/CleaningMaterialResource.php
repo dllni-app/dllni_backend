@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningMaterials;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningMaterialsCluster;
 use App\Filament\Resources\CleaningMaterials\Pages\CreateCleaningMaterial;
 use App\Filament\Resources\CleaningMaterials\Pages\EditCleaningMaterial;
@@ -20,7 +21,6 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\SelectFilter;
@@ -90,14 +90,16 @@ final class CleaningMaterialResource extends Resource
             TextColumn::make('image_path')->label(__('cleaning_catalog.materials.fields.image'))->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('materialType.unit.symbol')->label(__('cleaning_catalog.materials.fields.unit'))->placeholder('—'),
             TextColumn::make('stock_quantity')->label(__('cleaning_catalog.materials.fields.stock'))->numeric(decimalPlaces: 3, locale: 'en')->sortable(),
-            TextColumn::make('low_stock_threshold')->label(__('cleaning_catalog.materials.fields.low_stock_at'))->numeric(decimalPlaces: 3)->toggleable(),
-            IconColumn::make('is_low_stock')->label(__('cleaning_catalog.materials.fields.low_stock'))->boolean()->state(fn (CleaningMaterial $record): bool => $record->isLowStock()),
-            IconColumn::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->boolean(),
+            TextColumn::make('low_stock_threshold')->label(__('cleaning_catalog.materials.fields.low_stock_at'))->numeric(decimalPlaces: 3)->toggleable(isToggledHiddenByDefault: true),
+            AdminBooleanStatus::column('is_low_stock')->label(__('admin_boolean_status.stock_status'))->state(fn (CleaningMaterial $record): bool => $record->isLowStock()),
+            AdminBooleanStatus::column('is_active', 'is_available')->label(__('cleaning_catalog.materials.fields.is_active')),
             TextColumn::make('updated_at')->label(__('cleaning_catalog.materials.fields.updated_at'))->dateTime()->sortable()->toggleable(isToggledHiddenByDefault: true),
         ])->filters([
             TernaryFilter::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active')),
             SelectFilter::make('cleaning_material_type_id')->label(__('cleaning_catalog.materials.fields.type'))->relationship('materialType', 'name')->searchable()->preload(),
-            TernaryFilter::make('low_stock')->label(__('cleaning_catalog.materials.fields.low_stock'))
+            TernaryFilter::make('low_stock')->label(__('admin_boolean_status.stock_status'))
+                ->trueLabel(__('admin_boolean_status.low_stock'))
+                ->falseLabel(__('admin_boolean_status.sufficient_stock'))
                 ->queries(
                     true: fn (Builder $query): Builder => $query->whereColumn('stock_quantity', '<=', 'low_stock_threshold'),
                     false: fn (Builder $query): Builder => $query->whereColumn('stock_quantity', '>', 'low_stock_threshold'),
@@ -105,6 +107,12 @@ final class CleaningMaterialResource extends Resource
                 ),
         ])->recordActions([
             EditAction::make(),
+            Action::make('movements')->label('حركات المادة')
+                ->icon('heroicon-o-clock')
+                ->visible(fn (): bool => \App\Filament\Resources\CleaningMaterialMovements\CleaningMaterialMovementResource::canViewAny())
+                ->url(fn (CleaningMaterial $record): string => \App\Filament\Resources\CleaningMaterialMovements\CleaningMaterialMovementResource::getUrl('index', [
+                    'filters' => ['cleaning_material_id' => ['value' => $record->id]],
+                ])),
             Action::make('adjust_stock')
                 ->label('ضبط المخزون')
                 ->icon('heroicon-o-adjustments-horizontal')

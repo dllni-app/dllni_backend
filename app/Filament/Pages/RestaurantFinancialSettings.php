@@ -30,7 +30,7 @@ final class RestaurantFinancialSettings extends Page
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::restaurants();
+        return \App\Filament\Support\AdminNavigationGroup::general();
     }
 
     public static function canAccess(): bool
@@ -86,7 +86,7 @@ final class RestaurantFinancialSettings extends Page
 
         Notification::make()
             ->title('تم حفظ عمولة المطاعم')
-            ->body('سيتم تطبيقها على الطلبات الجديدة فقط، أما الطلبات القديمة فتبقى على snapshot المحفوظة.')
+            ->body('سيتم تطبيقها على الطلبات الجديدة فقط، ولا تتغير القيم المالية المحفوظة للطلبات السابقة.')
             ->success()
             ->send();
     }
@@ -103,6 +103,6 @@ final class RestaurantFinancialSettings extends Page
 
     public function getSubheading(): ?string
     {
-        return 'تحديد قاعدة العمولة المستخدمة عند إنشاء financial snapshot للطلبات الجديدة.';
+        return 'تحديد العمولة التي تطبق على الطلبات الجديدة فقط.';
     }
 }

@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Modules\Supermarket\Database\Seeders;
 
+use App\Enums\UserModuleType;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Modules\Delivery\Database\Seeders\DeliverySeedTarget;
 use Modules\Supermarket\Models\SmStore;
 
 final class SmStoreSeeder extends Seeder
@@ -94,5 +98,34 @@ final class SmStoreSeeder extends Seeder
                 ]
             );
         }
+        if (DeliverySeedTarget::isDemo()) {
+            $this->ensureDeliveryDemoStore();
+        }
+    }
+
+    public const DELIVERY_DEMO_STORE_SLUG = 'seller-supermarket-bustan-market';
+
+    /** A distinct local demo merchant, never a duplicate of an existing store. */
+    public function ensureDeliveryDemoStore(): SmStore
+    {
+        DeliverySeedTarget::assertDemo();
+        $owner = User::query()->firstOrCreate(
+            ['email' => 'bustan-market-owner@example.invalid'],
+            ['name' => 'سامر الخطيب', 'password' => Hash::make(Str::random(48)), 'is_active' => true,
+                'email_verified_at' => now(), 'phone' => '+963000009001',
+                'module_type' => UserModuleType::SupermarketSeller],
+        );
+        return SmStore::query()->firstOrCreate(['slug' => self::DELIVERY_DEMO_STORE_SLUG], [
+            'owner_user_id' => $owner->id,
+            'name' => 'أسواق البستان',
+            'description' => 'متجر حي متخصص بالمواد الغذائية اليومية والمنتجات المنزلية.',
+            'address' => 'حي الميدان، حلب',
+            'city' => 'حلب', 'neighborhood' => 'الميدان',
+            'latitude' => 36.2203, 'longitude' => 37.1597,
+            'phone' => '+963000009002', 'email' => 'bustan-market@example.invalid',
+            'cover' => SmDemoCatalog::storeImage(self::DELIVERY_DEMO_STORE_SLUG, 'cover'),
+            'logo' => SmDemoCatalog::storeImage(self::DELIVERY_DEMO_STORE_SLUG, 'logo'),
+            'is_active' => true, 'is_featured' => false,
+        ]);
     }
 }

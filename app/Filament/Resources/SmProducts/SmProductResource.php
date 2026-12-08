@@ -6,10 +6,8 @@ namespace App\Filament\Resources\SmProducts;
 
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Concerns\ResolvesSupermarketNavigationGroup;
-use App\Filament\Resources\SmProducts\Pages\EditSmProduct;
 use App\Filament\Resources\SmProducts\Pages\ListSmProducts;
 use App\Filament\Resources\SmProducts\Pages\ViewSmProduct;
-use App\Filament\Resources\SmProducts\Schemas\SmProductForm;
 use App\Filament\Resources\SmProducts\Schemas\SmProductInfolist;
 use App\Filament\Resources\SmProducts\Tables\SmProductsTable;
 use BackedEnum;
@@ -60,11 +58,6 @@ final class SmProductResource extends Resource
         return __('supermarket_admin.tooltips.products');
     }
 
-    public static function form(Schema $schema): Schema
-    {
-        return SmProductForm::configure($schema);
-    }
-
     public static function infolist(Schema $schema): Schema
     {
         return SmProductInfolist::configure($schema);
@@ -110,7 +103,7 @@ final class SmProductResource extends Resource
         return [
             'index' => ListSmProducts::route('/'),
             'view' => ViewSmProduct::route('/{record}'),
-            'edit' => EditSmProduct::route('/{record}/edit'),
+
         ];
     }
 }

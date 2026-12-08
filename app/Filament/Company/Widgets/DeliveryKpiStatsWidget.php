@@ -42,7 +42,7 @@ final class DeliveryKpiStatsWidget extends StatsOverviewWidget
         $company = $this->company();
         if (! $this->companyAcceptsWork() && $company->is_active
             && (! $company->is_suspended || $company->suspension_reason === 'financial')
-            && DeliveryWorkEligibility::financiallyRestricted($company)) {
+            && (DeliveryWorkEligibility::financiallyRestricted($company) || $company->platform_dispatch_paused_at !== null)) {
             return __('delivery_company.workspace.recovery_status');
         }
         return null;

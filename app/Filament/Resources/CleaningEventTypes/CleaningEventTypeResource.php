@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningEventTypes;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningCatalogCluster;
 use App\Filament\Resources\CleaningEventTypes\Pages\CreateCleaningEventType;
 use App\Filament\Resources\CleaningEventTypes\Pages\EditCleaningEventType;
@@ -18,7 +19,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Actions\Action;
@@ -95,7 +95,7 @@ final class CleaningEventTypeResource extends Resource
             TextColumn::make('name')->label(__('cleaning_catalog.materials.fields.name'))->searchable()->sortable(),
             TextColumn::make('fields.label')->label('أسئلة الحجز')->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('—'),
             TextColumn::make('specialServices.name')->label('الخدمات المرتبطة')->listWithLineBreaks()->limitList(3)->expandableLimitedList()->placeholder('—'),
-            IconColumn::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->boolean(),
+            AdminBooleanStatus::column('is_active', 'is_available')->label(__('cleaning_catalog.materials.fields.is_active')),
         ])->defaultSort('sort_order')->reorderable('sort_order', self::allowed('pricing.update'))
             ->reorderRecordsTriggerAction(fn (Action $action, bool $isReordering): Action => $action->button()->label($isReordering ? 'إنهاء الترتيب' : 'تغيير الترتيب'))
             ->filters([TernaryFilter::make('is_active')->label('ظاهر في التطبيق')])

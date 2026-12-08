@@ -2,10 +2,11 @@
 
 declare(strict_types=1);
 
-use App\Filament\Pages\WorkerComplianceSettings;
+use App\Filament\Pages\PlatformOperationsDashboard;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -17,37 +18,30 @@ beforeEach(function (): void {
     app(PermissionRegistrar::class)->forgetCachedPermissions();
 });
 
-function settingsObserver(bool $authorized): User
-{
-    $user = User::factory()->create();
-    $user->assignRole(Role::findOrCreate('Cleaning Ops Manager', 'web'));
+it('does not register a worker compliance server settings page in the admin panel', function (): void {
+    expect(Route::has('filament.admin.pages.worker-compliance-settings'))->toBeFalse()
+        ->and(Filament::getPanel('admin')->getPages())->not->toContain('App\Filament\Pages\WorkerComplianceSettings');
 
-    if ($authorized) {
-        $user->givePermissionTo(Permission::findOrCreate('cleaning.worker_compliance.configure', 'web'));
-    }
+    $admin = User::factory()->create();
+    $admin->assignRole(Role::findOrCreate('admin', 'web'));
+    $this->actingAs($admin);
 
-    app(PermissionRegistrar::class)->forgetCachedPermissions();
-
-    return $user->fresh();
-}
-
-it('denies compliance settings to operations staff without configure permission', function (): void {
-    $this->actingAs(settingsObserver(false));
-
-    $this->get(WorkerComplianceSettings::getUrl(isAbsolute: false))
-        ->assertForbidden();
+    $this->get('/admin/worker-compliance-settings')->assertNotFound();
+    $this->get(PlatformOperationsDashboard::getUrl(isAbsolute: false))
+        ->assertSuccessful()
+        ->assertDontSee('إعدادات مراقبة التزام العاملين')
+        ->assertDontSee('Worker Compliance Settings')
+        ->assertDontSee('worker-compliance-settings');
 });
 
-it('shows only non-secret read-only compliance settings to authorized staff', function (): void {
-    config()->set('cleaning.worker_compliance.enabled', false);
-    config()->set('cleaning.worker_compliance.proximity_radius_m', 125);
-    config()->set('cleaning.worker_compliance.site_key_secret', 'secret-never-visible-in-admin');
-    $this->actingAs(settingsObserver(true));
+it('does not expose server settings even to staff authorized to manage individual pilot enrollment', function (): void {
+    $user = User::factory()->create();
+    $user->assignRole(Role::findOrCreate('Cleaning Ops Manager', 'web'));
+    $user->givePermissionTo(Permission::findOrCreate('cleaning.worker_compliance.configure', 'web'));
+    app(PermissionRegistrar::class)->forgetCachedPermissions();
+    $this->actingAs($user->fresh());
 
-    $this->get(WorkerComplianceSettings::getUrl(isAbsolute: false))
-        ->assertOk()
-        ->assertSee(__('worker_compliance.settings.nav'))
-        ->assertSee(__('worker_compliance.settings.radius'))
-        ->assertSee('125')
-        ->assertDontSee('secret-never-visible-in-admin');
+    expect($user->fresh()->can('cleaning.worker_compliance.configure'))->toBeTrue();
+
+    $this->get('/admin/worker-compliance-settings')->assertNotFound();
 });

@@ -66,7 +66,7 @@ it('supports ui order endpoints and notification actions', function (): void {
     $driver = makeDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, driverUiPayload());
+    $order = createLinkedDeliveryFixture($company, driverUiPayload());
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
 
     $offer = $this->getJson('/api/v1/delivery/driver/offers/current')->json('data');
@@ -124,7 +124,7 @@ it('handles arrived pickup and dropoff transitions with idempotency', function (
     $driver = makeDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, driverUiPayload());
+    $order = createLinkedDeliveryFixture($company, driverUiPayload());
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attemptId = (int) $order->fresh()->assignmentAttempts()->latest('id')->value('id');
 
@@ -155,7 +155,7 @@ it('keeps the driver busy while returning a failed delivery and releases after m
     $driver = makeDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, driverUiPayload());
+    $order = createLinkedDeliveryFixture($company, driverUiPayload());
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attemptId = (int) $order->fresh()->assignmentAttempts()->latest('id')->value('id');
 

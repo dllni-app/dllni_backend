@@ -6,15 +6,18 @@ use App\Filament\Resources\CleaningSpecialServices\CleaningSpecialServiceResourc
 use App\Filament\Support\AdminNavigationGroup;
 use Filament\Facades\Filament;
 
-it('keeps admin navigation inside the five Arabic business sections in the configured order', function (): void {
+it('keeps admin navigation inside the Arabic operational and administrative sections in the configured order', function (): void {
     app()->setLocale('ar');
 
-    $expectedGroups = ['التوصيل', 'المطاعم', 'السوبرماركت', 'التنظيفات', 'الأقسام العامة'];
+    $expectedGroups = ['الرئيسية', 'المطاعم', 'السوبرماركت', 'التنظيفات', 'التوصيل', 'المالية', 'الدعم والمتابعة', 'إدارة النظام'];
     $configuredGroups = [
-        AdminNavigationGroup::delivery(),
+        AdminNavigationGroup::home(),
         AdminNavigationGroup::restaurants(),
         AdminNavigationGroup::supermarkets(),
         AdminNavigationGroup::cleaning(),
+        AdminNavigationGroup::delivery(),
+        AdminNavigationGroup::finance(),
+        AdminNavigationGroup::support(),
         AdminNavigationGroup::general(),
     ];
 
@@ -23,7 +26,9 @@ it('keeps admin navigation inside the five Arabic business sections in the confi
         ->not->toBeEmpty();
 
     foreach (Filament::getPanel('admin')->getResources() as $resource) {
-        expect(in_array($resource::getNavigationGroup(), $expectedGroups, true))->toBeTrue()
+        $cluster = $resource::getCluster();
+        $group = $resource::getNavigationGroup() ?? ($cluster ? $cluster::getNavigationGroup() : null);
+        expect(in_array($group, $expectedGroups, true))->toBeTrue($resource)
             ->and(preg_match('/\p{Arabic}/u', $resource::getNavigationLabel()))->toBe(1)
             ->and(preg_match('/\p{Arabic}/u', $resource::getModelLabel()))->toBe(1)
             ->and(preg_match('/\p{Arabic}/u', $resource::getPluralModelLabel()))->toBe(1);

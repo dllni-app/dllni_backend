@@ -50,19 +50,49 @@ final class CleaningV3EquipmentPreviewService
         return ['assetIds' => $ids, 'unitPriceSyp' => bcadd((string) $price, '0', 2)];
     }
 
+    /**
+     * A published pool is attached to one or more special service catalog keys.
+     * One reusable unit is reserved per visit if any linked service is selected.
+     * Pools are internal configuration, never a customer form field.
+     */
+    public function serviceKeys(CleaningV3CatalogItem $item): ?array
+    {
+        $keys = $item->input_rules['equipmentServiceKeys'] ?? null;
+        if (! is_array($keys) || ! array_is_list($keys) || $keys === [] || count($keys) > 100) {
+            return null;
+        }
+        foreach ($keys as $key) {
+            if (! is_string($key) || ! preg_match('/^[a-z][a-z0-9_.-]{0,99}$/D', $key)) {
+                return null;
+            }
+        }
+        return count(array_unique($keys)) === count($keys) ? $keys : null;
+    }
+
     /** Validate selected pools and price only from the immutable catalog. */
     public function requests(iterable $items, array $answers): array
     {
         $requests = [];
         $seen = [];
         foreach ($items as $item) {
-            if ($item->source_type !== 'equipment' || ! array_key_exists($item->item_key, $answers)) {
+            if ($item->source_type !== 'equipment' || ! $item->is_enabled) {
                 continue;
             }
-            $quantity = $answers[$item->item_key];
-            if ($quantity === 0 && ! $item->required) {
+            $keys = $this->serviceKeys($item);
+            if ($keys === null || array_key_exists($item->item_key, $answers)) {
+                throw new DomainException('V3_EQUIPMENT_CONFIGURATION_INVALID');
+            }
+            $selected = false;
+            foreach ($keys as $key) {
+                if (is_numeric($answers[$key] ?? null) && (float) $answers[$key] > 0) {
+                    $selected = true;
+                    break;
+                }
+            }
+            if (! $selected) {
                 continue;
             }
+            $quantity = 1;
             $config = $this->configuration($item);
             if ($config === null || ! is_int($quantity) || $quantity < 1 || $quantity > count($config['assetIds'])) {
                 throw new DomainException('V3_EQUIPMENT_CONFIGURATION_INVALID');
@@ -77,11 +107,42 @@ final class CleaningV3EquipmentPreviewService
                 'itemKey' => $item->item_key,
                 'label' => $item->label_ar,
                 'quantity' => $quantity,
+                'serviceKeys' => $keys,
                 ...$config,
                 'estimatedAmountSyp' => bcmul($config['unitPriceSyp'], (string) $quantity, 2),
             ];
         }
         return $requests;
+    }
+
+    /** Bind each selected pool to the visits that actually execute its service. */
+    public function forVisits(array $requests, array $workVisits): array
+    {
+        foreach ($requests as &$request) {
+            $keys = $request['serviceKeys'];
+            $occurrences = [];
+            foreach ($workVisits as $visit) {
+                foreach ($visit['taskGroups'] ?? [] as $task) {
+                    if (in_array($task['itemKey'], $keys, true)) {
+                        $occurrences[] = $visit['occurrenceKey'];
+                        break;
+                    }
+                }
+            }
+            if ($occurrences === []) {
+                throw new DomainException('V3_EQUIPMENT_SERVICE_ALLOCATION_MISSING');
+            }
+            $request['occurrenceKeys'] = array_values(array_unique($occurrences));
+        }
+        unset($request);
+
+        return $requests;
+    }
+
+    public function forVisit(array $requests, string $occurrenceKey): array
+    {
+        return array_values(array_filter($requests, fn (array $request): bool =>
+            in_array($occurrenceKey, $request['occurrenceKeys'] ?? [], true)));
     }
 
     /** Return no asset IDs or booking/custody details to the customer. */
@@ -132,6 +193,13 @@ final class CleaningV3EquipmentPreviewService
                 $visits[] = $visit;
             }
         }
+        $visitKeys = array_column($visits, 'occurrenceKey');
+        foreach ($requests as $request) {
+            $keys = $request['occurrenceKeys'] ?? null;
+            if (! is_array($keys) || $keys === [] || array_diff($keys, $visitKeys) !== []) {
+                throw new DomainException('V3_EQUIPMENT_SERVICE_ALLOCATION_MISSING');
+            }
+        }
         usort($visits, static fn (array $a, array $b) => [$a['startAt'], $a['occurrenceKey']] <=> [$b['startAt'], $b['occurrenceKey']]);
         $ids = array_values(array_unique(array_merge([], ...array_column($requests, 'assetIds'))));
         sort($ids, SORT_NUMERIC);
@@ -146,6 +214,9 @@ final class CleaningV3EquipmentPreviewService
         foreach ($requests as $request) {
             $demands = [];
             foreach ($visits as $visit) {
+                if (! in_array($visit['occurrenceKey'], $request['occurrenceKeys'] ?? [], true)) {
+                    continue;
+                }
                 $candidates = [];
                 $start = (new DateTimeImmutable($visit['startAt']))->getTimestamp();
                 $end = (new DateTimeImmutable($visit['endAt']))->getTimestamp();
@@ -233,14 +304,15 @@ final class CleaningV3EquipmentPreviewService
         foreach ($appointments as $appointment) {
             foreach ($appointment['visits'] as $visit) {
                 $amount = '0.00';
-                foreach ($requests as $request) {
+                $visitRequests = $this->forVisit($requests, $visit['occurrenceKey']);
+                foreach ($visitRequests as $request) {
                     $amount = bcadd($amount, $request['estimatedAmountSyp'], 2);
                 }
                 $total = bcadd($total, $amount, 2);
                 $visits[] = [
                     'occurrenceKey' => $visit['occurrenceKey'],
                     'estimatedEquipmentAmountSyp' => $amount,
-                    'items' => array_map($this->publicLine(...), $requests),
+                    'items' => array_map($this->publicLine(...), $visitRequests),
                 ];
             }
         }

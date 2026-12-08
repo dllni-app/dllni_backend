@@ -35,7 +35,7 @@ This round made these changes:
 2. **iOS:** the current worker compliance coordinator's background tracking service is Android-specific; iOS needs its own approved design, device tests, permission disclosures and noncoercive flow. Apple's current App Review Guidelines explicitly restrict requiring system functionalities such as location services for access to app features or compensation: https://developer.apple.com/app-store/review/guidelines/. This conflicts with the requested hard gate and requires a product decision.
 3. **Android:** Google Play requires background location to be essential to approved core functionality, with prominent disclosure and review; refer to https://support.google.com/googleplay/android-developer/answer/9799150. Android force-stop, OS background limits, batteries and connectivity prevent a guarantee of 24/7 data collection.
 4. Real-device Android and iOS cases: permission denial, revoke, precise/approximate, air-plane mode, force-stop, reboot, battery optimization, offline recovery, job lifecycle and SOS.
-5. The new Filament settings page is **read-only**; editing detection thresholds/TTL values within Filament is not implemented. Reviewed server config is the current source of truth.
+5. Reviewed server configuration is the sole source of truth for monitoring, thresholds and retention. The read-only Filament settings page described above was subsequently removed on 2026-12-08; it is no longer registered or reachable. Individual voluntary pilot enrollment and authorized case review remain separate from server configuration.
 6. Consumer/worker incentive features, mediated communication, and new reward or telecommunications products were intentionally not built; they remain separately scoped.
 7. Full E2E acceptance of ordinary cleaning, teams, supervisor arrival, completion and renewal remains necessary before release; passing unit/feature tests does not substitute for it.
 
@@ -59,3 +59,26 @@ This round made these changes:
 - The device disconnected from ADB after initial inspection. Initially, Android 13 had background location and notification permissions denied. Do not state real-device telemetry is validated until the device is reconnected and the user grants permissions via the OS prompt.
 - Safe activation runbook: `docs/worker-compliance-dev-rollout.md`.
 - A clean detached checkout of worker app `dev` at commit `1cc8280` was built with `flutter build apk --debug` successfully. QA artifact on the development laptop: `D:\\my_projects\\dllni_com\\_qa_worker_compliance_dev\\build\\app\\outputs\\flutter-apk\\app-debug.apk`. The APK was **not installed on a phone**, since ADB showed no connected device after the initial inspection.
+
+## Dashboard simplification (2026-12-08)
+
+The read-only Worker Compliance Settings page and its route/template were retired by product decision. Global collection, matching, thresholds, retention, privacy-notice settings and rollout gates remain server-managed, unchanged. The existing per-worker pilot permission is retained because it also authorizes enrollment/revocation; worker choice, privacy safeguards, independent evidence and authorized case review are unchanged. The warnings in the release and rollout section remain applicable. See the focused regression for the retired route and navigation.
+
+## Monitoring flag consolidation (2026-12-08)
+
+The separate matching and reviewer notification flags were removed. Accepted samples in an authorized session trigger matching, the existing reconciliation scheduler retains its recovery role, and eligible new cases trigger authorized reviewer notifications after commit. The single deployment safety interlock, supported-platform/build checks, enrollment, worker choice, HTTPS notice, session revocation and retention rules remain in place. No worker was enrolled and no real-device telemetry was started by this change.
+
+The case-overview widget now renders immediately without a lazy placeholder. A regression verifies its visibility to authorized administrators even when collection is disabled, and its absence for case-only reviewers. The focused compliance, navigation, translation, payment-admission and seed-scope suite passed 41 tests (3,148 assertions).
+
+Read-only local status: collection interlock true; HTTPS notice configured false; enrolled workers 0; active leases 0; review cases 0. Reconciliation/purge are scheduled every minute, and the existing health notification task every 30 minutes; this confirms schedule registration, not a live scheduler/queue worker or production rollout. Android is the only implemented background collector. Actual monitoring remains subject to reviewed rollout and informed consent.
+
+## Worker compliance correctness hardening (2026-12-08)
+
+The worker app is intended for direct distribution; store publication requirements are outside this work. Existing worker consent, OS permissions, secure privacy notice, deployment safety interlock and access restrictions remain unchanged. No real worker was enrolled or monitored.
+
+- Shared collection policy now applies the same secure configuration, supported platform/build and permission requirements to ingestion and delayed matching. Samples reported with unavailable location permission/services are rejected; health-only status updates remain possible. A replacement epoch clears previous fix/permission status. Delayed matching also refuses expired samples, withdrawn notice, unavailable permission and inactive/suspended workers.
+- Mobile reporter avoids storing or sending location when permission/services are unavailable, clears pending retry storage in that case, and acknowledges rejected permission-unavailable samples. Tests use mock storage, synthetic data and no real token.
+- Dashboard health statistics exclude expired, revoked, unsupported-build/platform, outdated-notice and suspended sessions from healthy contact. Counts use grouped health metadata rather than raw locations. Missing contact or permission is not evidence of misconduct.
+- Backend focused regression: 43 passed (3182 assertions), 33.94s. Final targeted widget regression after version/platform aggregation change: 7 passed (39 assertions), 15.81s; overlapping tests are not additive. Flutter location reporter analysis: no issues. Existing queue and booking-location tests: 7 passed. New permission-withdrawal tests: 2 passed.
+- Flutter package resolution was restored using cached dependencies; pubspec.lock differs from HEAD and requires dependency review before release. No deliberate dependency upgrade is part of this change.
+- Remaining: real-device lifecycle and authenticated visual acceptance, production-like concurrent revocation checks, and verification of actual scheduler execution. The existing local privacy-notice and rollout prerequisites are not overridden. No production activation, deployment, commit or push. The requested unconditional monitoring of all workers has not been implemented.

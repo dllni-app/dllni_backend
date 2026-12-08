@@ -27,7 +27,9 @@ final class RestrictCompanyDispatchJob implements ShouldQueue
                         if ($order && (int) $order->company_id === $this->companyId && $order->driver_id === null
                             && in_array($order->status, ['searching_for_driver', 'dispatching', 'offered'], true)
                             && DeliveryWorkEligibility::lockCompanyForNewWork($this->companyId) === null) {
-                            $service->markStopped($order, 'Company is financially restricted.');
+                            $company = \Modules\Delivery\Models\DeliveryCompany::query()->find($this->companyId);
+                            $service->markStopped($order, $company?->platform_dispatch_paused_at !== null
+                                ? 'Company dispatch paused by platform.' : 'Company is financially restricted.');
                         }
                     }, 3);
                 }

@@ -51,9 +51,6 @@ final class CleaningV3MaterialSupply
                 'cleaning_mode' => $rule->cleaning_mode, 'quantity_per_room' => number_format($quantity, 3, '.', ''),
             ];
         }
-        if ($rules === []) {
-            throw new DomainException('MATERIAL_TYPE_RULES_INVALID');
-        }
         usort($rules, static fn ($a, $b) => strcmp(json_encode($a, JSON_THROW_ON_ERROR), json_encode($b, JSON_THROW_ON_ERROR)));
 
         return [
@@ -70,6 +67,35 @@ final class CleaningV3MaterialSupply
             && in_array($rules['materialRoomSize'] ?? null, ['small', 'medium', 'large', 'very_large'], true)
             && is_string($rules['materialRoomCode'] ?? null)
             && preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $rules['materialRoomCode']) === 1;
+    }
+
+    /** Explicit material quantities per priced unit of a special service. */
+    public function serviceQuantities(CleaningV3CatalogItem $item): ?array
+    {
+        $rows = $item->input_rules['materialServiceQuantities'] ?? null;
+        if ($item->source_type !== 'special_service' || ! is_array($rows) || ! array_is_list($rows) || count($rows) > 30) {
+            return null;
+        }
+        $result = [];
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                return null;
+            }
+            $id = $row['materialTypeId'] ?? null;
+            $quantity = $row['quantityPerUnit'] ?? null;
+            if (! is_array($row) || count($row) !== 2
+                || (! is_int($id) && ! is_string($id)) || ! ctype_digit((string) $id)
+                || (int) $id < 1 || isset($result[(int) $id])
+                || (! is_int($quantity) && ! is_string($quantity) && ! is_float($quantity))
+                || ! preg_match('/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,3})?$/D', (string) $quantity)
+                || bccomp((string) $quantity, '0', 3) <= 0) {
+                return null;
+            }
+            $result[(int) $id] = bcadd((string) $quantity, '0', 3);
+        }
+        ksort($result, SORT_NUMERIC);
+
+        return $result;
     }
 
     /** Return only applicable types. Unsupported room mappings never imply zero need. */
@@ -97,7 +123,29 @@ final class CleaningV3MaterialSupply
             $size = $rules['materialRoomSize'];
             $rooms[$code][$size] = ($rooms[$code][$size] ?? 0) + (int) $count;
         }
-        if ($rooms === []) {
+        $specialQuantities = [];
+        $specialSelected = false;
+        $allowedTypes = array_map(fn ($field): int => (int) $items->get($field['key'])?->source_id, $materialFields);
+        foreach ($fields as $field) {
+            if ($field['sourceType'] !== 'special_service' || ! array_key_exists($field['key'], $answers)) {
+                continue;
+            }
+            $count = (string) $answers[$field['key']];
+            if (! is_numeric($count) || bccomp($count, '0', 3) <= 0) {
+                continue;
+            }
+            $specialSelected = true;
+            $item = $items->get($field['key']);
+            $requirements = $item === null ? null : $this->serviceQuantities($item);
+            if ($requirements === null || array_diff(array_keys($requirements), $allowedTypes) !== []) {
+                return ['available' => false, 'items' => []];
+            }
+            foreach ($requirements as $typeId => $perUnit) {
+                $specialQuantities[$typeId] = bcadd($specialQuantities[$typeId] ?? '0.00000',
+                    bcmul($perUnit, $count, 5), 5);
+            }
+        }
+        if ($rooms === [] && ! $specialSelected) {
             return ['available' => false, 'items' => []];
         }
 
@@ -113,6 +161,7 @@ final class CleaningV3MaterialSupply
             try {
                 $quantity = app(CleaningMaterialQuoteService::class)->snapshotQuantity(
                     array_map(static fn ($rule) => (object) $rule, $config['rules']), $rooms, $mode, $config['unitCode'],
+                    $specialQuantities[$typeId] ?? '0.00000',
                 );
             } catch (\InvalidArgumentException) {
                 throw new DomainException('V3_MATERIAL_CONFIGURATION_UNAVAILABLE');

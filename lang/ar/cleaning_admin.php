@@ -569,6 +569,8 @@ return [
         'cleaning' => 'حجز تنظيف',
         'event' => 'حجز مناسبة',
         'restaurant_order' => 'طلب مطعم',
+        'supermarket_order' => 'طلب سوبرماركت',
+        'delivery_order' => 'طلب توصيل',
         'unknown' => 'أخرى (:type)',
     ],
 

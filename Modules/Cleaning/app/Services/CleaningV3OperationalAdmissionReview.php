@@ -37,6 +37,7 @@ final class CleaningV3OperationalAdmissionReview
             }
             $catalog = CleaningV3CatalogVersion::query()->whereKey($booking->catalog_version_id)->first();
             $isQa = $catalog?->version_key === CleaningV3QaEnvironment::CATALOG_KEY;
+            $prepaid = $booking->payment_checkout_id !== null;
             $valid = false;
             if ($catalog !== null) {
                 try {
@@ -128,7 +129,7 @@ final class CleaningV3OperationalAdmissionReview
                     ->where('cleaning_booking_session_id', $v->id)->exists())) {
                 $issues[] = 'VISIT_SCHEDULE_OR_ROSTER_REVIEW_REQUIRED';
             }
-            if (! $isQa) {
+            if (! $prepaid && ! $isQa) {
                 try {
                     app(CleaningWorkerApkUpdateManifestService::class)->manifest();
                 } catch (DomainException) {
@@ -143,7 +144,7 @@ final class CleaningV3OperationalAdmissionReview
                     $request = app(CleaningV3OperationalFundingService::class)->requirement($booking, $visit);
                     $fundingRequests[] = $request;
                     $fundingVerified = $fundingVerified && $request['verified'];
-                    $paymentPolicyReady = $paymentPolicyReady && ($request['verified'] || ($request['cashPricePayable'] ?? false));
+                    $paymentPolicyReady = $paymentPolicyReady && CleaningV3OperationalFundingService::payable($request);
                 } catch (DomainException $e) {
                     $fundingVerified = false;
                     $paymentPolicyReady = false;
@@ -152,14 +153,16 @@ final class CleaningV3OperationalAdmissionReview
             }
             if (! $paymentPolicyReady) {
                 $issues[] = 'VISIT_PAYMENT_POLICY_REVIEW_REQUIRED';
-                if (collect($fundingRequests)->contains(fn ($r) => ($r['collectionMode'] ?? null) !== 'supervisor_manual')) {
+                if (! $prepaid && collect($fundingRequests)->contains(fn ($r) => ($r['collectionMode'] ?? null) !== 'supervisor_manual')) {
                     $issues[] = 'CLEARED_FUNDING_SOURCE_INTEGRATION_REQUIRED';
                 }
             }
-            if (! config('cleaning_v3_catalog.operational_approval_enabled', false)) {
+            if (! $prepaid && ! config('cleaning_v3_catalog.operational_approval_enabled', false)) {
                 $issues[] = 'V3_OPERATIONAL_APPROVAL_DISABLED';
             }
-            $release = app(CleaningV3ReleaseReadiness::class)->audit();
+            // Release evidence is a deployment concern, not a runtime condition
+            // for a verified prepaid booking. Keep legacy checks on legacy paths.
+            $release = $prepaid ? [] : app(CleaningV3ReleaseReadiness::class)->audit();
             if ($isQa) {
                 $digest = CleaningV3AdminCatalogPublication::qaDigest();
                 if ($digest === null || ! hash_equals($digest, (string) $catalog->published_digest)
@@ -171,7 +174,7 @@ final class CleaningV3OperationalAdmissionReview
                 if (collect($fundingRequests)->contains(fn ($request) => ($request['collectionMode'] ?? null) !== $expectedMode)) {
                     $issues[] = 'V3_QA_MANUAL_CASH_POLICY_REQUIRED';
                 }
-            } else {
+            } elseif (! $prepaid) {
                 if (($release['readyForCommercialLaunch'] ?? false) !== true || ($release['blockerCodes'] ?? null) !== []) {
                     $issues[] = 'V3_COMMERCIAL_RELEASE_NOT_READY';
                 }
@@ -186,7 +189,7 @@ final class CleaningV3OperationalAdmissionReview
                 'visitCount' => $visits->count(), 'fundingVerified' => $fundingVerified, 'paymentPolicyReady' => $paymentPolicyReady, 'fundingRequests' => $fundingRequests,
                 'canDispatch' => $issues === [], 'blockers' => array_values(array_unique($issues)),
                 'admissionScope' => $isQa ? 'qa' : 'commercial',
-                'releaseBlockers' => $release['blockerCodes'] ?? []];
+                'releaseChecksApplicable' => ! $prepaid, 'releaseBlockers' => $release['blockerCodes'] ?? []];
         }, 3);
     }
 }

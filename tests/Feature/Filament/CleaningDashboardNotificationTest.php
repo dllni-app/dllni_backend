@@ -30,7 +30,7 @@ function createDashboardAdminForNotificationTest(): User
 it('shows a bell notification when a new SOS support case is created', function (): void {
     $admin = createDashboardAdminForNotificationTest();
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::InProgress,
     ]);
@@ -61,7 +61,7 @@ it('shows a bell notification when a new SOS support case is created', function 
 it('shows a bell notification when a new dispute support case is created', function (): void {
     $admin = createDashboardAdminForNotificationTest();
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::InProgress,
     ]);
@@ -93,7 +93,7 @@ it('stores cleaning booking status change dashboard notifications in Arabic rega
     app()->setLocale('en');
 
     $admin = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_number' => 'CLN-NOTIFY-001',
         'status' => CleaningBookingStatus::UnderDispute,
     ]);
@@ -138,7 +138,7 @@ it('returns dispute details for the live dashboard alert poller', function (): v
     $this->actingAs($admin);
 
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::InProgress,
     ]);
@@ -169,7 +169,7 @@ it('returns a hard alarm payload for the live SOS alert poller', function (): vo
     $this->actingAs($admin);
 
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::InProgress,
     ]);

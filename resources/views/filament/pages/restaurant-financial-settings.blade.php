@@ -1,7 +1,7 @@
 <x-filament-hub.page-shell>
     <x-filament::section
         heading="قاعدة عمولة المطاعم"
-        description="تطبق على الطلبات الجديدة فقط عند إنشاء financial snapshot. الطلبات السابقة لا يعاد احتسابها."
+        description="تطبق على الطلبات الجديدة فقط. لا يعاد احتساب الطلبات السابقة."
     >
         <form wire:submit="save" class="grid max-w-2xl gap-5 md:grid-cols-2">
             <div>
@@ -33,7 +33,7 @@
             </div>
 
             <div class="md:col-span-2 rounded-xl border border-info-200 bg-info-50 p-4 text-sm text-info-800 dark:border-info-800 dark:bg-info-950/20 dark:text-info-200">
-                كل تغيير ينشئ إعداداً جديداً ويحافظ على السجل السابق. الطلبات المكتملة تستمر باستخدام snapshot المحفوظة لحظة إنشائها.
+                كل تغيير ينشئ إعداداً جديداً ويحافظ على السجل السابق. تبقى القيم المالية للطلبات السابقة كما كانت عند إنشائها.
             </div>
 
             @if ($this->canUpdateSetting())

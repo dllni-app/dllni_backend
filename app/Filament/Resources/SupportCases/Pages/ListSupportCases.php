@@ -44,6 +44,17 @@ final class ListSupportCases extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [
+            \Filament\Actions\Action::make('delivery_disputes')
+                ->label(__('delivery_admin.operations.disputes'))
+                ->visible(fn (): bool => \App\Filament\Resources\DeliveryDisputes\DeliveryDisputeResource::canViewAny())
+                ->url(fn (): string => \App\Filament\Resources\DeliveryDisputes\DeliveryDisputeResource::getUrl('index')),
+            \Filament\Actions\Action::make('delivery_custody')
+                ->label(__('delivery_admin.closure.custody_incidents'))
+                ->visible(fn (): bool => \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::canViewAny())
+                ->url(fn (): string => \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::getUrl('index', [
+                    'filters' => ['operation' => ['value' => 'custody_escalation']],
+                ])),
+        ];
     }
 }

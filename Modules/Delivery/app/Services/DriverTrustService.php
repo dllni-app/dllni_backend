@@ -37,6 +37,10 @@ final class DriverTrustService
 
     public function applyDisputePenalty(DeliveryDriver $driver, Dispute $dispute, ?int $delta = null): void
     {
+        if ((int) $dispute->delivery_incident_driver_id !== (int) $driver->id
+            || ! DeliveryDisputeService::hasVerifiedParticipant($dispute)) {
+            throw new \InvalidArgumentException('Dispute penalty requires the verified incident participant.');
+        }
         $delta ??= (int) config('delivery.trust.dispute_penalty', 10);
 
         $this->adjustScore(
@@ -87,44 +91,47 @@ final class DriverTrustService
             return;
         }
 
-        $this->syncOpenDisputesCount($driver);
+        DB::transaction(function () use ($order, $dispute, $driver): void {
+            // The admin decision owns the outer transaction; repeat effects are
+            // serialized by dispute and driver for legacy callers as well.
+            $lockedDispute = Dispute::query()->lockForUpdate()->findOrFail($dispute->id);
+            if ((int) $lockedDispute->delivery_incident_driver_id !== (int) $driver->id
+                || ! $lockedDispute->status?->isTerminal()) {
+                return;
+            }
+            $lockedDriver = DeliveryDriver::query()->lockForUpdate()->findOrFail($driver->id);
+            $this->syncOpenDisputesCount($lockedDriver);
 
-        $resolution = $dispute->resolution instanceof DisputeResolution
-            ? $dispute->resolution
-            : DisputeResolution::tryFrom((string) ($dispute->resolution ?? ''));
-
-        if ($resolution === DisputeResolution::WorkerPenalty && ! $this->hasPenaltyBeenApplied($driver, $dispute)) {
-            $this->applyDisputePenalty($driver->fresh(), $dispute);
-            $this->recordDisputeFinancialPenalty($order, $dispute);
-        }
+            if ($lockedDispute->resolution === DisputeResolution::WorkerPenalty
+                && DeliveryDisputeService::hasVerifiedParticipant($lockedDispute)
+                && ! $this->hasPenaltyBeenApplied($lockedDriver, $lockedDispute)) {
+                $this->applyDisputePenalty($lockedDriver, $lockedDispute);
+                $this->recordDisputeFinancialPenalty($order, $lockedDispute);
+            }
+        }, 3);
     }
 
     private function syncOpenDisputesCount(DeliveryDriver $driver): void
     {
-        $orderIds = DeliveryOrder::query()
-            ->where('driver_id', $driver->id)
-            ->pluck('id');
-
-        if ($orderIds->isEmpty()) {
-            DeliveryDriver::query()
-                ->whereKey($driver->id)
-                ->update(['open_disputes_count' => 0]);
-
-            return;
-        }
-
         $openDisputes = Dispute::query()
             ->where('booking_type', 'delivery_order')
-            ->whereIn('booking_id', $orderIds)
-            ->whereIn('status', [
-                DisputeStatus::Open->value,
-                DisputeStatus::UnderReview->value,
-            ])
+            ->where('delivery_incident_driver_id', $driver->id)
+            ->whereIn('status', [DisputeStatus::Open->value, DisputeStatus::UnderReview->value])
             ->count();
 
-        DeliveryDriver::query()
-            ->whereKey($driver->id)
-            ->update(['open_disputes_count' => $openDisputes]);
+        // Do not silently erase a legacy open count if an unattributed case
+        // could relate to this driver's current or historical assignment.
+        $legacyOrders = DeliveryOrder::query()->where(fn ($q) => $q->where('driver_id', $driver->id)
+            ->orWhereHas('assignmentAttempts', fn ($attempts) => $attempts->where('driver_id', $driver->id)->where('status', 'accepted')))->select('id');
+        $hasLegacy = Dispute::query()->where('booking_type', 'delivery_order')
+            ->whereNull('delivery_incident_company_id')
+            ->whereIn('booking_id', $legacyOrders)
+            ->whereIn('status', [DisputeStatus::Open->value, DisputeStatus::UnderReview->value])->exists();
+        if ($hasLegacy) {
+            $openDisputes = max($openDisputes, (int) $driver->open_disputes_count - 1);
+        }
+
+        DeliveryDriver::query()->whereKey($driver->id)->update(['open_disputes_count' => $openDisputes]);
     }
 
     private function hasPenaltyBeenApplied(DeliveryDriver $driver, Dispute $dispute): bool
@@ -151,7 +158,7 @@ final class DriverTrustService
             return;
         }
 
-        $transaction = $this->ledgerService->recordDisputePenaltyDebit($company, $dispute, $amount);
+        $transaction = $this->ledgerService->recordDisputePenaltyDebit($company, $dispute, $amount, auth()->id());
 
         if ($transaction !== null) {
             $account = $this->ledgerService->accountForCompany($company);
@@ -175,21 +182,29 @@ final class DriverTrustService
             $maxScore = (int) config('delivery.trust.max_score', 100);
             $scoreAfter = max(0, min($maxScore, (int) $lockedDriver->trust_score + $delta));
 
-            if ($scoreAfter === (int) $lockedDriver->trust_score) {
+            if ($relatedDisputeId !== null && DeliveryDriverTrustLog::query()
+                ->where('driver_id', $lockedDriver->id)->where('related_dispute_id', $relatedDisputeId)
+                ->where('reason', $reason)->exists()) {
+                return;
+            }
+            $actualDelta = $scoreAfter - (int) $lockedDriver->trust_score;
+            if ($actualDelta === 0 && $relatedDisputeId === null) {
                 return;
             }
 
             DeliveryDriverTrustLog::query()->create([
                 'driver_id' => $lockedDriver->id,
                 'reason' => $reason,
-                'score_delta' => $delta,
+                'score_delta' => $actualDelta,
                 'score_after' => $scoreAfter,
                 'related_dispute_id' => $relatedDisputeId,
             ]);
 
             $lockedDriver->forceFill(['trust_score' => $scoreAfter])->save();
 
-            $this->notifications->notifyTrustScoreChanged($lockedDriver->fresh(), $delta, $scoreAfter, $reason);
+            if ($actualDelta !== 0) {
+                DB::afterCommit(fn () => $this->notifications->notifyTrustScoreChanged($lockedDriver->fresh(), $actualDelta, $scoreAfter, $reason));
+            }
         });
     }
 }

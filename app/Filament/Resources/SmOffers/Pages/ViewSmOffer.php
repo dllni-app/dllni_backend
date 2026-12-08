@@ -22,7 +22,7 @@ final class ViewSmOffer extends ViewRecord
         return [
             Action::make('moderate_offer')
                 ->label('تدخل إداري على العرض')
-                ->visible(fn (): bool => SmOfferResource::canModerate())
+                ->authorize(fn (): bool => SmOfferResource::canModerate())
                 ->fillForm(fn (): array => [
                     'is_active' => (bool) $this->record->is_active,
                     'starts_at' => $this->record->starts_at,
@@ -36,6 +36,7 @@ final class ViewSmOffer extends ViewRecord
                 ])
                 ->requiresConfirmation()
                 ->action(function (array $data): void {
+                    abort_unless(SmOfferResource::canModerate(), 403);
                     /** @var SmOffer $record */
                     $record = $this->record;
                     $old = $record->only(['is_active', 'starts_at', 'ends_at']);

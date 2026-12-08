@@ -13,6 +13,7 @@ use Modules\Resturants\Models\Product;
 use Spatie\Permission\Models\Role;
 
 beforeEach(function (): void {
+    config(['services.dallelni_search.meal_index_enabled' => false]);
     Filament::setCurrentPanel(filament()->getPanel('admin'));
     $admin = User::factory()->create();
     $admin->assignRole(Role::findOrCreate('admin', 'web'));

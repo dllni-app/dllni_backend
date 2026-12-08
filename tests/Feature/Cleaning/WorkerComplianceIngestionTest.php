@@ -296,3 +296,36 @@ it('revokes the current session idempotently', function (): void {
         'samples' => [],
     ])->assertStatus(409);
 });
+
+
+it('rejects coordinates without current background permission while accepting health-only updates', function (): void {
+    enrollWorkerForCompliance($this->worker);
+    $session = $this->postJson('/api/v1/cleaning/worker/compliance/session', [
+        'installationId' => Str::random(32),
+        'platform' => 'android',
+        'build' => '1.0.0',
+        'noticeVersion' => 'notice-v1',
+    ])->assertOk();
+
+    foreach ([['denied', true], ['while_in_use', true], ['restricted', true], ['unknown', true], ['always', false]] as [$permission, $services]) {
+        $id = (string) Str::uuid();
+        $this->postJson('/api/v1/cleaning/worker/compliance/samples', [
+            'epoch' => $session->json('epoch'),
+            'permissionState' => $permission,
+            'locationServicesEnabled' => $services,
+            'samples' => [[
+                'id' => $id,
+                'capturedAt' => now()->toIso8601String(),
+                'latitude' => 33.0,
+                'longitude' => 36.0,
+                'accuracyM' => 10,
+            ]],
+        ])->assertOk()
+            ->assertJsonPath('acceptedIds', [])
+            ->assertJsonPath('rejected.0.id', $id)
+            ->assertJsonPath('rejected.0.reason', 'location_permission_unavailable');
+        $this->assertDatabaseMissing('worker_compliance_samples', ['client_id' => $id]);
+    }
+    expect(DB::table('worker_compliance_states')->where('worker_id', $this->worker->id)->value('last_usable_fix_at'))->toBeNull()
+        ->and(DB::table('worker_compliance_samples')->count())->toBe(0);
+});

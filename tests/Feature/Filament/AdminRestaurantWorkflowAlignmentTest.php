@@ -30,7 +30,7 @@ beforeEach(function (): void {
 });
 
 it('keeps documents staff and roles attached to the restaurant administration page', function (): void {
-    expect(RestaurantResource::getRelations())
+    expect(collect(RestaurantResource::getRelations())->flatMap(fn ($relation) => $relation instanceof \Filament\Resources\RelationManagers\RelationGroup ? $relation->getManagers() : [$relation])->all())
         ->toContain(DocumentsRelationManager::class)
         ->toContain(RestaurantStaffRelationManager::class)
         ->toContain(RestaurantRolesRelationManager::class);

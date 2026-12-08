@@ -61,7 +61,7 @@ it('distinguishes direct customer ratings from historical counters and opposite-
     $worker = dashboardWorker(['average_rating' => 4.9]);
     expect(Data::rating($worker))->toBeNull()->and(Data::ratingCount($worker))->toBe(0);
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create();
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create();
     foreach ([[WorkerCustomerRatingType::CustomerToWorker, 4], [WorkerCustomerRatingType::WorkerToCustomer, 1]] as [$type, $rating]) {
         WorkerCustomerRating::query()->create([
             'booking_id' => $booking->id, 'booking_type' => CleaningBooking::class, 'worker_id' => $worker->id,
@@ -88,7 +88,7 @@ it('matches financial filters to actual account closure without reporting a trus
 it('attributes recorded assignment amounts only to their own worker and does not present completion as payment', function (): void {
     $worker = dashboardWorker(['total_completed_jobs' => 99]);
     $other = dashboardWorker();
-    $legacy = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'completed', 'total_price' => 999000]);
+    $legacy = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'completed', 'total_price' => 999000]);
     $legacy->workerAssignments()->create([
         'worker_id' => $worker->id, 'status' => 'completed', 'worker_amount' => '12345.00',
         'admin_margin_amount' => '2345.00', 'currency' => 'SYP',
@@ -96,7 +96,7 @@ it('attributes recorded assignment amounts only to their own worker and does not
     $legacy->workerAssignments()->create([
         'worker_id' => $other->id, 'status' => 'completed', 'worker_amount' => '98765.00', 'currency' => 'SYP',
     ]);
-    $daily = CleaningBooking::factory()->create(['status' => 'pending', 'property_type' => 'apartment', 'worker_id' => null]);
+    $daily = \Tests\Support\HistoricalCleaningBookingFixture::create(['status' => 'pending', 'property_type' => 'apartment', 'worker_id' => null]);
     $daily->forceFill(['contract_version' => 'v3'])->saveQuietly();
     $session = $daily->sessions()->create([
         'sequence' => 1, 'scheduled_date' => now()->toDateString(), 'scheduled_time' => '09:00',
@@ -157,16 +157,16 @@ it('shows a meaningful empty booking history instead of empty cards', function (
 it('uses recorded booking decisions instead of stored worker percentages and scopes disputes to accepted work', function (): void {
     $worker = dashboardWorker(['acceptance_rate' => 99, 'cancellation_rate' => 99, 'open_disputes_count' => 99]);
     $other = dashboardWorker();
-    $accepted = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'completed']);
+    $accepted = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'completed']);
     $accepted->workerAssignments()->create(['worker_id' => $worker->id, 'status' => 'completed']);
-    $cancelled = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'cancelled']);
+    $cancelled = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'cancelled']);
     $cancelled->workerAssignments()->create(['worker_id' => $worker->id, 'status' => 'cancelled', 'accepted_at' => now()]);
     $cancelled->rejections()->create(['worker_id' => $worker->id, 'rejected_at' => now()]);
-    $rejected = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'pending']);
+    $rejected = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'pending']);
     $rejected->rejections()->create(['worker_id' => $worker->id, 'rejected_at' => now()]);
-    $pending = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'pending']);
+    $pending = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'pending']);
     $pending->workerAssignments()->create(['worker_id' => $worker->id, 'status' => 'pending']);
-    $daily = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'completed', 'property_type' => 'apartment']);
+    $daily = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'completed', 'property_type' => 'apartment']);
     $daily->forceFill(['contract_version' => 'v3'])->saveQuietly();
     $daily->workerAssignments()->create(['worker_id' => $worker->id, 'status' => 'completed']);
     foreach (['completed', 'superseded'] as $index => $state) {
@@ -208,9 +208,9 @@ it('counts linked session commissions once and includes standalone session reser
         'worker_id' => $worker->id, 'current_balance' => 1000, 'debt_balance' => 0,
         'deposited_total' => 1000, 'withdrawn_total' => 0, 'max_negative_balance' => 1000, 'is_active' => true,
     ]);
-    $legacy = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'worker_assigned']);
+    $legacy = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'worker_assigned']);
     $legacy->workerAssignments()->create(['worker_id' => $worker->id, 'status' => 'accepted', 'admin_margin_amount' => 40]);
-    $aggregate = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'worker_assigned']);
+    $aggregate = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'worker_assigned']);
     $parent = $aggregate->workerAssignments()->create(['worker_id' => $worker->id, 'status' => 'accepted', 'admin_margin_amount' => 150]);
     foreach ([['scheduled', 'accepted', 60], ['completed', 'completed', 90], ['superseded', 'accepted', 999]] as $index => [$sessionState, $assignmentState, $amount]) {
         $session = $aggregate->sessions()->create([
@@ -222,7 +222,7 @@ it('counts linked session commissions once and includes standalone session reser
         ]);
         $assignment->forceFill(['cleaning_booking_worker_assignment_id' => $parent->id])->saveQuietly();
     }
-    $standalone = CleaningBooking::factory()->create(['worker_id' => null, 'status' => 'worker_assigned']);
+    $standalone = \Tests\Support\HistoricalCleaningBookingFixture::create(['worker_id' => null, 'status' => 'worker_assigned']);
     $session = $standalone->sessions()->create([
         'sequence' => 1, 'scheduled_date' => now()->toDateString(), 'scheduled_time' => '09:00',
         'duration_hours' => 2, 'required_workers' => 1, 'status' => 'scheduled',

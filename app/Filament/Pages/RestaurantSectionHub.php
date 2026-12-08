@@ -5,28 +5,19 @@ declare(strict_types=1);
 namespace App\Filament\Pages;
 
 use App\Enums\RestaurantAdminReadinessFilter;
-use App\Enums\SystemAlertStatus;
 use App\Filament\Concerns\AuthorizesPlatformAdminResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\RestaurantDisputes\RestaurantOrderDisputeResource;
-use App\Filament\Resources\RestaurantInventoryItems\RestaurantInventoryItemResource;
-use App\Filament\Resources\RestaurantOffers\RestaurantOfferResource;
 use App\Filament\Resources\RestaurantProducts\RestaurantProductResource;
-use App\Filament\Resources\RestaurantPromoCodes\RestaurantPromoCodeResource;
 use App\Filament\Resources\Restaurants\RestaurantResource;
-use App\Filament\Resources\SystemAlerts\SystemAlertResource;
 use App\Filament\Support\RestaurantAdminUrls;
-use App\Models\SystemAlert;
+use App\Filament\Support\RestaurantOrderAttention;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Str;
-use Modules\Resturants\Enums\OrderStatus;
 use Modules\Resturants\Enums\RestaurantDisputeStatus;
-use Modules\Resturants\Models\Offer;
 use Modules\Resturants\Models\Order;
-use Modules\Resturants\Models\Product;
 use Modules\Resturants\Models\Restaurant;
 use Modules\Resturants\Models\RestaurantDocument;
 use Modules\Resturants\Models\RestaurantOrderDispute;
@@ -34,10 +25,6 @@ use Modules\Resturants\Models\RestaurantOrderDispute;
 final class RestaurantSectionHub extends Page
 {
     use AuthorizesPlatformAdminResource;
-
-    public string $search = '';
-
-    public string $focus = 'all';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedSquares2x2;
 
@@ -81,24 +68,16 @@ final class RestaurantSectionHub extends Page
         $canRestaurants = RestaurantResource::canViewAny();
         $canOrders = OrderResource::canViewAny();
         $canDisputes = RestaurantOrderDisputeResource::canViewAny();
-        $canCatalog = RestaurantProductResource::canViewAny();
 
-        $kpis = [
-            [
+        $kpis = array_values(array_filter([
+            $canRestaurants ? [
                 'label' => __('restaurant_admin.hub.kpis.active_restaurants'),
-                'value' => Restaurant::query()->where('is_active', true)->count(),
-                'url' => RestaurantResource::getUrl('index'),
+                'value' => Restaurant::query()->where('is_active', true)->where(fn ($q) => $q->whereNull('suspension_until')->orWhere('suspension_until', '<=', $now))->count(),
+                'url' => RestaurantResource::getUrl('index', ['tab' => 'enabled']),
                 'tone' => 'success',
                 'scope' => 'restaurants',
-            ],
-            [
-                'label' => __('restaurant_admin.hub.kpis.temporarily_closed_restaurants'),
-                'value' => Restaurant::query()->where('is_temporarily_closed', true)->count(),
-                'url' => RestaurantAdminUrls::restaurantsTemporarilyClosed(),
-                'tone' => 'warning',
-                'scope' => 'restaurants',
-            ],
-            [
+            ] : null,
+            $canDisputes ? [
                 'label' => __('restaurant_admin.hub.kpis.open_disputes'),
                 'value' => RestaurantOrderDispute::query()->whereIn('status', [
                     RestaurantDisputeStatus::Open->value,
@@ -107,84 +86,42 @@ final class RestaurantSectionHub extends Page
                 'url' => RestaurantAdminUrls::disputesOpenOrReview(),
                 'tone' => 'danger',
                 'scope' => 'disputes',
-            ],
-            [
-                'label' => __('restaurant_admin.hub.kpis.low_stock_products'),
-                'value' => Product::query()->lowStock()->count(),
-                'url' => RestaurantProductResource::getUrl('index'),
-                'tone' => 'warning',
-                'scope' => 'catalog',
-            ],
-            [
-                'label' => __('restaurant_admin.hub.kpis.active_offers'),
-                'value' => Offer::query()
-                    ->where('is_active', true)
-                    ->where(fn ($query) => $query->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
-                    ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>=', $now))
-                    ->count(),
-                'url' => RestaurantOfferResource::getUrl('index'),
-                'hint' => __('restaurant_admin.hub.kpis.active_offers_hint'),
-                'tone' => 'info',
-                'scope' => 'catalog',
-            ],
-            [
-                'label' => __('restaurant_admin.hub.kpis.pending_orders'),
-                'value' => Order::query()->where('status', OrderStatus::Pending->value)->count(),
-                'url' => RestaurantAdminUrls::ordersPending(),
+            ] : null,
+            $canOrders ? [
+                'label' => __('restaurant_admin.hub.kpis.active_orders'),
+                'value' => RestaurantOrderAttention::active(Order::query())->count(),
+                'url' => OrderResource::getUrl('index', ['tab' => 'active']),
                 'tone' => 'primary',
                 'scope' => 'orders',
-            ],
-        ];
+            ] : null,
+            $canOrders ? [
+                'label' => __('restaurant_admin.hub.kpis.attention_orders'),
+                'value' => RestaurantOrderAttention::query(Order::query())->count(),
+                'url' => OrderResource::getUrl('index', ['tab' => 'attention']),
+                'tone' => 'warning',
+                'scope' => 'orders',
+            ] : null,
+        ]));
 
-        $kpis = array_values(array_filter(
-            $kpis,
-            function (array $kpi) use ($canRestaurants, $canOrders, $canDisputes, $canCatalog): bool {
-                return match ($kpi['scope'] ?? null) {
-                    'restaurants' => $canRestaurants,
-                    'orders' => $canOrders,
-                    'disputes' => $canDisputes,
-                    'catalog' => $canCatalog,
-                    default => false,
-                };
-            },
-        ));
-
-        $priorityRestaurants = Restaurant::query()
+        $priorityRestaurants = $canRestaurants ? Restaurant::query()
             ->select(['id', 'name', 'reputation_score', 'warning_count', 'is_temporarily_closed', 'suspension_until'])
-            ->where(function ($query) use ($now): void {
-                $query
-                    ->where('is_temporarily_closed', true)
-                    ->orWhere('warning_count', '>', 0)
-                    ->orWhere('reputation_score', '<', 70)
-                    ->orWhere(function ($nested) use ($now): void {
-                        $nested
-                            ->whereNotNull('suspension_until')
-                            ->where('suspension_until', '>', $now);
-                    });
-            })
+            ->where('suspension_until', '>', $now)
             ->orderByDesc('warning_count')
             ->orderBy('reputation_score')
             ->limit(6)
-            ->get();
+            ->get() : collect();
 
-        $openDisputes = RestaurantOrderDispute::query()
+        $openDisputes = $canDisputes ? RestaurantOrderDispute::query()
             ->with(['order.restaurant:id,name'])
             ->whereIn('status', [
                 RestaurantDisputeStatus::Open->value,
                 RestaurantDisputeStatus::UnderReview->value,
             ])
-            ->latest('created_at')
+            ->oldest('created_at')
             ->limit(6)
-            ->get();
+            ->get() : collect();
 
-        $criticalProducts = Product::query()
-            ->lowStock()
-            ->with('restaurant:id,name')
-            ->orderBy('stock_quantity')
-            ->limit(6)
-            ->get();
-
-        $checklist = [
+        $checklist = $canRestaurants ? [
             [
                 'label' => __('restaurant_admin.hub.checklist.missing_operating_hours'),
                 'value' => Restaurant::query()->adminMissingOperatingHours()->count(),
@@ -204,36 +141,15 @@ final class RestaurantSectionHub extends Page
                 'tone' => 'danger',
             ],
             [
-                'label' => __('restaurant_admin.hub.checklist.missing_active_offers'),
-                'value' => Restaurant::query()->adminMissingActiveOffers()->count(),
-                'url' => RestaurantAdminUrls::restaurantsIndex(RestaurantAdminReadinessFilter::MissingActiveOffers),
-                'tone' => 'info',
-            ],
-            [
-                'label' => __('restaurant_admin.hub.checklist.missing_active_coupons'),
-                'value' => Restaurant::query()->adminMissingActiveCoupons()->count(),
-                'url' => RestaurantAdminUrls::restaurantsIndex(RestaurantAdminReadinessFilter::MissingActiveCoupons),
-                'tone' => 'info',
-            ],
-            [
                 'label' => 'وثائق منتهية أو تنتهي خلال 30 يوم',
                 'value' => RestaurantDocument::query()
                     ->whereNotNull('expires_at')
                     ->where('expires_at', '<=', $now->copy()->addDays(30))
                     ->count(),
-                'url' => RestaurantResource::getUrl('index'),
+                'url' => RestaurantResource::getUrl('index', ['filters' => ['expiring_documents' => ['isActive' => true]]]),
                 'tone' => 'warning',
             ],
-            [
-                'label' => 'تنبيهات تشغيلية فعالة للمطاعم',
-                'value' => SystemAlert::query()
-                    ->where('booking_type', Order::class)
-                    ->whereIn('status', [SystemAlertStatus::New->value, SystemAlertStatus::Acknowledged->value])
-                    ->count(),
-                'url' => SystemAlertResource::getUrl('index'),
-                'tone' => 'danger',
-            ],
-        ];
+        ] : [];
 
         $priorityRestaurantRows = $priorityRestaurants->map(fn (Restaurant $restaurant): array => [
             'label' => $restaurant->name,
@@ -241,7 +157,7 @@ final class RestaurantSectionHub extends Page
                 .' — '.__('restaurant_admin.hub.warning_count').': '.(int) ($restaurant->warning_count ?? 0),
             'url' => RestaurantResource::getUrl('view', ['record' => $restaurant]),
             'tone' => ($restaurant->warning_count ?? 0) > 0 ? 'warning' : 'neutral',
-            'badge' => $restaurant->is_temporarily_closed ? __('restaurant_admin.filters.temporarily_closed') : null,
+            'badge' => 'موقوف إدارياً',
         ])->all();
 
         $priorityDisputeRows = $openDisputes->map(fn (RestaurantOrderDispute $dispute): array => [
@@ -253,77 +169,21 @@ final class RestaurantSectionHub extends Page
             'badge' => __('restaurant_admin.filters.requires_action'),
         ])->all();
 
-        $priorityProductRows = $criticalProducts->map(fn (Product $product): array => [
-            'label' => $product->name,
-            'meta' => ($product->restaurant?->name ?? '—')
-                .' — '.__('restaurant_admin.inventory.stock_quantity').': '.(int) ($product->stock_quantity ?? 0)
-                .' — '.__('restaurant_admin.inventory.low_stock_threshold').': '.(int) ($product->low_stock_threshold ?? 0),
-            'url' => RestaurantProductResource::getUrl('view', ['record' => $product]),
-            'tone' => 'warning',
-            'badge' => __('restaurant_admin.filters.low_stock'),
-        ])->all();
-
-        $priorityRestaurantRows = $canRestaurants ? $this->filterRows($priorityRestaurantRows) : [];
-        $priorityDisputeRows = $canDisputes ? $this->filterRows($priorityDisputeRows) : [];
-        $priorityProductRows = $canCatalog ? $this->filterRows($priorityProductRows) : [];
-
-        if (! ($canRestaurants && $canCatalog)) {
-            $checklist = [];
-        }
-
-        if ($this->focus !== 'all') {
-            if ($this->focus !== 'restaurants') {
-                $priorityRestaurantRows = [];
-            }
-
-            if ($this->focus !== 'disputes') {
-                $priorityDisputeRows = [];
-            }
-
-            if ($this->focus !== 'inventory') {
-                $priorityProductRows = [];
-            }
-        }
-
         return [
             'kpis' => $kpis,
-            'filterOptions' => [
-                'focus' => [
-                    'all' => __('restaurant_admin.filters.focus_all'),
-                    'restaurants' => __('restaurant_admin.filters.focus_restaurants'),
-                    'disputes' => __('restaurant_admin.filters.focus_disputes'),
-                    'inventory' => __('restaurant_admin.filters.focus_inventory'),
-                ],
-            ],
-            'quickActions' => array_values(array_filter([
-                RestaurantResource::canViewAny()
-                    ? ['label' => __('restaurant_admin.hub.quick_actions.restaurants'), 'url' => RestaurantResource::getUrl('index'), 'tone' => 'success']
-                    : null,
-                OrderResource::canViewAny()
-                    ? ['label' => __('restaurant_admin.hub.quick_actions.orders'), 'url' => OrderResource::getUrl('index'), 'tone' => 'primary']
-                    : null,
-                RestaurantOrderDisputeResource::canViewAny()
-                    ? ['label' => __('restaurant_admin.hub.quick_actions.disputes'), 'url' => RestaurantOrderDisputeResource::getUrl('index'), 'tone' => 'danger']
-                    : null,
-                OrderResource::canViewAny()
-                    ? ['label' => __('restaurant_admin.hub.quick_actions.stats'), 'url' => RestaurantStatsPage::getUrl(), 'tone' => 'info']
-                    : null,
-                RestaurantProductResource::canViewAny()
-                    ? ['label' => 'منتجات المطاعم', 'url' => RestaurantProductResource::getUrl('index'), 'tone' => 'neutral']
-                    : null,
-                RestaurantInventoryItemResource::canViewAny()
-                    ? ['label' => 'مخزون المطاعم', 'url' => RestaurantInventoryItemResource::getUrl('index'), 'tone' => 'warning']
-                    : null,
-                RestaurantOfferResource::canViewAny()
-                    ? ['label' => 'عروض المطاعم', 'url' => RestaurantOfferResource::getUrl('index'), 'tone' => 'info']
-                    : null,
-                RestaurantPromoCodeResource::canViewAny()
-                    ? ['label' => 'كوبونات المطاعم', 'url' => RestaurantPromoCodeResource::getUrl('index'), 'tone' => 'info']
-                    : null,
-            ])),
+            'canRestaurants' => $canRestaurants,
+            'canDisputes' => $canDisputes,
+            'canOrders' => $canOrders,
+            'priorityOrderRows' => $canOrders ? RestaurantOrderAttention::query(Order::query())->with(['restaurant', 'disputes', 'deliveryOrder'])->oldest('created_at')->limit(6)->get()->map(fn (Order $order): array => [
+                'label' => $order->order_number,
+                'meta' => $order->restaurant?->name ?? '—',
+                'badge' => RestaurantOrderAttention::label($order),
+                'tone' => 'warning',
+                'url' => OrderResource::getUrl('view', ['record' => $order]),
+            ])->all() : [],
+            'catalogUrl' => ! ($canRestaurants || $canOrders || $canDisputes) && RestaurantProductResource::canViewAny() ? RestaurantProductResource::getUrl('index') : null,
             'priorityRestaurantRows' => $priorityRestaurantRows,
             'priorityDisputeRows' => $priorityDisputeRows,
-            'priorityProductRows' => $priorityProductRows,
             'checklist' => $checklist,
         ];
     }
@@ -336,24 +196,5 @@ final class RestaurantSectionHub extends Page
             : (is_string($status) ? $status : RestaurantDisputeStatus::Open->value);
 
         return __('restaurant_admin.enums.dispute_status.'.$value);
-    }
-
-    /**
-     * @param  list<array{label:string,meta?:string,url:string,tone?:string,badge?:string|null}>  $rows
-     * @return list<array{label:string,meta?:string,url:string,tone?:string,badge?:string|null}>
-     */
-    private function filterRows(array $rows): array
-    {
-        $search = Str::lower(mb_trim($this->search));
-
-        if ($search === '') {
-            return $rows;
-        }
-
-        return array_values(array_filter($rows, function (array $row) use ($search): bool {
-            $haystack = Str::lower(($row['label'] ?? '').' '.($row['meta'] ?? ''));
-
-            return Str::contains($haystack, $search);
-        }));
     }
 }

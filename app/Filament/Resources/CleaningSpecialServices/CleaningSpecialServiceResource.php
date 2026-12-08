@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningSpecialServices;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningCatalogCluster;
 use App\Filament\Resources\CleaningSpecialServices\Pages\CreateCleaningSpecialService;
 use App\Filament\Resources\CleaningSpecialServices\Pages\EditCleaningSpecialService;
@@ -16,7 +17,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\SelectFilter;
@@ -148,7 +148,7 @@ final class CleaningSpecialServiceResource extends Resource
                     ->listWithLineBreaks()
                     ->limitList(3)
                     ->toggleable(),
-                IconColumn::make('is_active')->label(__('cleaning_special_services.fields.is_active'))->boolean(),
+                AdminBooleanStatus::column('is_active')->label(__('cleaning_special_services.fields.is_active')),
             ])
             ->filters([
                 SelectFilter::make('cleaning_special_service_category_id')->label(__('cleaning_special_services.fields.category'))->relationship('category', 'name')->searchable()->preload(),

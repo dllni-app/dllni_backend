@@ -90,52 +90,37 @@ it('keeps the existing neighborhood administration restriction and retires the w
     $this->get('/admin/geographic-coverage')->assertNotFound();
 });
 
-it('allows an admin to load and submit the cleaning neighborhood create form', function (): void {
+it('denies direct neighborhood creation even for an admin', function (): void {
+    $before = CleaningNeighborhood::query()->count();
+
     $this->get(CleaningNeighborhoodResource::getUrl('create', [], isAbsolute: false))
-        ->assertSuccessful();
+        ->assertForbidden();
+    Livewire::test(CreateCleaningNeighborhood::class)->assertForbidden();
 
-    Livewire::test(CreateCleaningNeighborhood::class)
-        ->fillForm([
-            'name_ar' => 'حي الاختبار',
-            'city_name' => 'حلب',
-            'sort_order' => 0,
-        ])
-        ->call('create')
-        ->assertHasNoFormErrors();
-
-    $this->assertDatabaseHas('cleaning_neighborhoods', [
-        'name_ar' => 'حي الاختبار',
-    ]);
+    expect(CleaningNeighborhood::query()->count())->toBe($before);
 });
 
-it('rejects a duplicate neighborhood name on create', function (): void {
-    CleaningNeighborhood::factory()->create(['name_ar' => 'حي مكرر']);
+it('cannot use the retired create form to duplicate or insert neighborhoods', function (): void {
+    $neighborhood = CleaningNeighborhood::factory()->create();
+    $before = CleaningNeighborhood::query()->count();
+    $snapshot = $neighborhood->fresh()->getRawOriginal();
 
-    Livewire::test(CreateCleaningNeighborhood::class)
-        ->fillForm([
-            'name_ar' => 'حي مكرر',
-            'city_name' => 'حلب',
-            'sort_order' => 0,
-        ])
-        ->call('create')
-        ->assertHasFormErrors(['name_ar']);
+    Livewire::test(CreateCleaningNeighborhood::class)->assertForbidden();
+
+    expect(CleaningNeighborhood::query()->count())->toBe($before)
+        ->and($neighborhood->fresh()->getRawOriginal())->toBe($snapshot);
 });
 
-it('allows an admin to save the neighborhood edit form without a self unique conflict', function (): void {
-    $neighborhood = CleaningNeighborhood::factory()->create(['name_ar' => 'حي قائم']);
+it('denies direct neighborhood editing and preserves existing geography data', function (): void {
+    $neighborhood = CleaningNeighborhood::factory()->create();
+    $snapshot = $neighborhood->fresh()->getRawOriginal();
 
+    $this->get(CleaningNeighborhoodResource::getUrl('edit', ['record' => $neighborhood], isAbsolute: false))
+        ->assertForbidden();
     Livewire::test(EditCleaningNeighborhood::class, ['record' => $neighborhood->getRouteKey()])
-        ->fillForm([
-            'name_ar' => 'حي قائم',
-            'sort_order' => 5,
-        ])
-        ->call('save')
-        ->assertHasNoFormErrors();
+        ->assertForbidden();
 
-    $this->assertDatabaseHas('cleaning_neighborhoods', [
-        'id' => $neighborhood->id,
-        'sort_order' => 5,
-    ]);
+    expect($neighborhood->fresh()->getRawOriginal())->toBe($snapshot);
 });
 
 it('allows an admin to load the cleaning overview when a system alert targets a restaurant order', function (): void {

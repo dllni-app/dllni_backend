@@ -22,7 +22,7 @@ final class ViewSmCoupon extends ViewRecord
         return [
             Action::make('moderate_coupon')
                 ->label('تدخل إداري على الكوبون')
-                ->visible(fn (): bool => SmCouponResource::canModerate())
+                ->authorize(fn (): bool => SmCouponResource::canModerate())
                 ->fillForm(fn (): array => [
                     'is_active' => (bool) $this->record->is_active,
                     'starts_at' => $this->record->starts_at,
@@ -36,6 +36,7 @@ final class ViewSmCoupon extends ViewRecord
                 ])
                 ->requiresConfirmation()
                 ->action(function (array $data): void {
+                    abort_unless(SmCouponResource::canModerate(), 403);
                     /** @var SmCoupon $record */
                     $record = $this->record;
                     $old = $record->only(['is_active', 'starts_at', 'ends_at']);

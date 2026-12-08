@@ -26,7 +26,7 @@ it('returns independent worker tracking state to an authorized dashboard admin',
         'user_id' => User::factory()->create(['name' => 'عامل ثاني'])->id,
     ]);
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'worker_id' => $firstWorker->id,
         'number_of_workers' => 2,
@@ -73,7 +73,7 @@ it('returns independent worker tracking state to an authorized dashboard admin',
 
 it('rejects dashboard tracking access without booking view permission', function (): void {
     $customer = User::factory()->create();
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
     ]);
     $unauthorizedUser = User::factory()->create();

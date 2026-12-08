@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningMaterialUnits;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningMaterialsCluster;
 use App\Filament\Resources\CleaningMaterialUnits\Pages\CreateCleaningMaterialUnit;
 use App\Filament\Resources\CleaningMaterialUnits\Pages\EditCleaningMaterialUnit;
@@ -14,7 +15,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -29,6 +29,11 @@ final class CleaningMaterialUnitResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedScale;
 
     protected static ?int $navigationSort = 28;
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
 
     public static function getNavigationGroup(): ?string
     {
@@ -66,7 +71,7 @@ final class CleaningMaterialUnitResource extends Resource
             TextColumn::make('name')->label(__('cleaning_catalog.materials.fields.name'))->searchable()->sortable(),
             TextColumn::make('code')->label(__('cleaning_catalog.materials.fields.code'))->searchable(),
             TextColumn::make('symbol')->label(__('cleaning_catalog.materials.fields.symbol'))->placeholder('—'),
-            IconColumn::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->boolean(),
+            AdminBooleanStatus::column('is_active', 'is_available')->label(__('cleaning_catalog.materials.fields.is_active')),
         ])->defaultSort('name');
     }
 

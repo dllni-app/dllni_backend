@@ -10,7 +10,7 @@ use Modules\Supermarket\Models\SmStore;
 
 final class SmCategorySeeder extends Seeder
 {
-    public function run(): void
+    public function run(?string $onlyStore = null): void
     {
         $catalog = SmDemoCatalog::load();
         $storeMap = SmStore::query()
@@ -22,6 +22,9 @@ final class SmCategorySeeder extends Seeder
             ->orWhere('slug', 'like', 'seller-supermarket-%')
             ->get()
             ->keyBy('slug');
+        if ($onlyStore !== null) {
+            $storeMap = $storeMap->filter(fn (SmStore $store): bool => $store->slug === $onlyStore);
+        }
 
         $categories = [
             [

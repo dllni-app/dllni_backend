@@ -9,8 +9,6 @@ enum RestaurantAdminReadinessFilter: string
     case MissingOperatingHours = 'missing_operating_hours';
     case MissingCuisineTypes = 'missing_cuisine_types';
     case MissingAvailableProducts = 'missing_available_products';
-    case MissingActiveOffers = 'missing_active_offers';
-    case MissingActiveCoupons = 'missing_active_coupons';
 
     /**
      * @return array<string, string>

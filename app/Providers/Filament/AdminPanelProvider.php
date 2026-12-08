@@ -65,11 +65,14 @@ final class AdminPanelProvider extends PanelProvider
             ->discoverClusters(in: app_path('Filament/Clusters'), for: 'App\\Filament\\Clusters')
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->navigationGroups([
-                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::delivery()),
-                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::restaurants()),
-                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::supermarkets()),
-                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::cleaning()),
-                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::general()),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::home())->collapsible(false),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::restaurants())->collapsed(),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::supermarkets())->collapsed(),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::cleaning())->collapsed(),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::delivery())->collapsed(),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::finance())->collapsed(),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::support())->collapsed(),
+                NavigationGroup::make(\App\Filament\Support\AdminNavigationGroup::general())->collapsed(),
             ])
             ->renderHook(
                 PanelsRenderHook::PAGE_SUB_NAVIGATION_TOP_AFTER,
@@ -86,20 +89,7 @@ final class AdminPanelProvider extends PanelProvider
             )
             ->renderHook(
                 PanelsRenderHook::HEAD_START,
-                fn (): HtmlString => new HtmlString(<<<'HTML'
-                <script>
-                    // Filament 5.3.5 initializes the persisted sidebar groups to null,
-                    // while groupIsCollapsed() immediately calls .includes().
-                    document.addEventListener('alpine:init', () => {
-                        queueMicrotask(() => {
-                            const sidebar = window.Alpine?.store('sidebar');
-                            if (sidebar && !Array.isArray(sidebar.collapsedGroups)) {
-                                sidebar.collapsedGroups = [];
-                            }
-                        });
-                    });
-                </script>
-                HTML),
+                fn (): HtmlString => $this->sidebarDefaultsScript(),
             )
             ->renderHook(
                 PanelsRenderHook::BODY_END,
@@ -122,6 +112,49 @@ final class AdminPanelProvider extends PanelProvider
             ->authMiddleware([
                 Authenticate::class,
             ]);
+    }
+
+    /**
+     * Initialize native Filament group preferences before its persisted Alpine
+     * store starts, including when the first visited page is the login screen.
+     * Preserve explicit user choices (even an intentionally empty array).
+     */
+    private function sidebarDefaultsScript(): HtmlString
+    {
+        $defaults = collect(filament()->getCurrentPanel()?->getNavigationGroups() ?? [])
+            ->filter(fn ($group): bool => $group instanceof NavigationGroup && $group->isCollapsed())
+            ->map(fn (NavigationGroup $group): string => (string) $group->getLabel())
+            ->values()
+            ->all();
+        $json = \Illuminate\Support\Js::from($defaults)->toHtml();
+
+        return new HtmlString(<<<HTML
+            <script>
+                (() => {
+                    const defaults = {$json};
+                    const key = 'filament:sidebar:collapsed_groups';
+                    const read = () => {
+                        try {
+                            const groups = JSON.parse(localStorage.getItem(key));
+                            return Array.isArray(groups) ? groups : null;
+                        } catch {
+                            return null;
+                        }
+                    };
+                    try {
+                        if (read() === null) localStorage.setItem(key, JSON.stringify(defaults));
+                    } catch {}
+                    document.addEventListener('alpine:init', () => {
+                        queueMicrotask(() => {
+                            const sidebar = window.Alpine?.store('sidebar');
+                            if (sidebar && !Array.isArray(sidebar.collapsedGroups)) {
+                                sidebar.collapsedGroups = read() ?? defaults;
+                            }
+                        });
+                    }, { once: true });
+                })();
+            </script>
+            HTML);
     }
 
     /**

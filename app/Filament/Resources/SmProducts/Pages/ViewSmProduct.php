@@ -21,12 +21,13 @@ final class ViewSmProduct extends ViewRecord
             Action::make('moderate_availability')
                 ->label(fn (): string => $this->record->is_available ? 'تعطيل المنتج إدارياً' : 'إعادة إتاحة المنتج إدارياً')
                 ->color(fn (): string => $this->record->is_available ? 'danger' : 'success')
-                ->visible(fn (): bool => SmProductResource::canModerate())
+                ->authorize(fn (): bool => SmProductResource::canModerate())
                 ->form([
                     Textarea::make('reason')->label('سبب التدخل الإداري')->required()->maxLength(1000),
                 ])
                 ->requiresConfirmation()
                 ->action(function (array $data): void {
+                    abort_unless(SmProductResource::canModerate(), 403);
                     /** @var SmProduct $record */
                     $record = $this->record;
                     $old = (bool) $record->is_available;

@@ -15,7 +15,7 @@ final class WorkerComplianceReviewerNotificationService
 {
     public function notifyForNewCase(string $caseReference): void
     {
-        if (! (bool) config('cleaning.worker_compliance.notifications_enabled', false)) {
+        if (! (bool) config('cleaning.worker_compliance.enabled', false)) {
             return;
         }
 

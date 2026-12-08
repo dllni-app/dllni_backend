@@ -20,6 +20,7 @@ use App\Filament\Resources\Restaurants\Schemas\RestaurantInfolist;
 use App\Filament\Resources\Restaurants\Tables\RestaurantsTable;
 use BackedEnum;
 use Filament\Resources\Resource;
+use Filament\Resources\RelationManagers\RelationGroup;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
@@ -106,13 +107,10 @@ final class RestaurantResource extends Resource
     public static function getRelations(): array
     {
         return [
-            ReputationLogsRelationManager::class,
-            PenaltiesRelationManager::class,
             DocumentsRelationManager::class,
-            RestaurantRolesRelationManager::class,
-            RestaurantStaffRelationManager::class,
-            ReviewsRelationManager::class,
-            CustomerReviewsRelationManager::class,
+            RelationGroup::make('السجل الإداري', [PenaltiesRelationManager::class, ReputationLogsRelationManager::class]),
+            RelationGroup::make('فريق المطعم', [RestaurantStaffRelationManager::class, RestaurantRolesRelationManager::class]),
+            RelationGroup::make('التقييمات', [ReviewsRelationManager::class, CustomerReviewsRelationManager::class]),
         ];
     }
 

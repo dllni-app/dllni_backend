@@ -89,7 +89,7 @@ it('renders platform financial operations from backend source-of-truth values', 
         'note' => 'test credit',
     ]);
 
-    $page = Livewire::test(PlatformFinancialOperations::class);
+    $page = Livewire::test(PlatformFinancialOperations::class)->set('focus', 'merchants');
     $data = $page->instance()->getViewData();
 
     expect($data['restaurant']['customer_total'])->toBe(1050.0)
@@ -104,17 +104,33 @@ it('renders platform financial operations from backend source-of-truth values', 
         ->and($data['supermarket']['commission'])->toBe(200.0)
         ->and($data['supermarket']['store_net'])->toBe(1800.0)
         ->and($data['supermarket']['unsnapshotted'])->toBe(0)
-        ->and($data['delivery']['debits'])->toBe(500.0)
-        ->and($data['delivery']['credits'])->toBe(200.0)
-        ->and($data['delivery']['company_balance'])->toBe(300.0)
         ->and((float) $smOrder->commission_amount)->toBe(200.0);
+    expect(array_keys($data))->not->toContain('delivery', 'customerPayments');
 
-    $this->get(PlatformFinancialOperations::getUrl([], isAbsolute: false))
+    $page->set('focus', 'delivery')->assertHasNoErrors();
+    $data = $page->instance()->getViewData();
+    expect(array_keys($data))->not->toContain('restaurant', 'supermarket', 'customerPayments');
+    expect($data['delivery'][0]['currency'])->toBe('SYP')
+        ->and($data['delivery'][0]['owner_type'])->toBe(DeliveryCompany::class)
+        ->and((float) $data['delivery'][0]['debits'])->toBe(500.0)
+        ->and((float) $data['delivery'][0]['credits'])->toBe(200.0)
+        ->and((float) $data['delivery'][0]['balance'])->toBe(300.0);
+
+    $this->get(PlatformFinancialOperations::getUrl(['focus' => 'merchants'], isAbsolute: false))
         ->assertSuccessful()
         ->assertSee('العمليات المالية للمنصة')
         ->assertSee('إعداد العمولة الحالي للطلبات الجديدة')
         ->assertSee('نسبة مئوية / 12.50')
-        ->assertSee('Finance Delivery');
+        ->assertDontSee('Finance Delivery');
+    $this->get(PlatformFinancialOperations::getUrl(['focus' => 'delivery'], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertSee('Finance Delivery')
+        ->assertDontSee('إعداد العمولة الحالي للطلبات الجديدة');
+
+    $page->set('focus', 'payments')->assertHasNoErrors();
+    $data = $page->instance()->getViewData();
+    expect($data)->toHaveKey('customerPayments');
+    expect(array_keys($data))->not->toContain('delivery', 'restaurant', 'supermarket');
 });
 
 it('keeps reconciliation read-only and separates matched amounts by currency', function (): void {
@@ -170,6 +186,7 @@ it('permits only finance editors to recheck existing evidence and audits the unr
         ->and($audit->properties['resolved'])->toBeFalse()
         ->and((int) $audit->causer_id)->toBe((int) auth()->id());
     $viewer = User::factory()->create();
+    $viewer->assignRole(Role::findOrCreate('Accountant', 'web'));
     $viewer->givePermissionTo(\Spatie\Permission\Models\Permission::findOrCreate('platform_finance.view', 'web'));
     $this->actingAs($viewer);
     expect(PlatformFinancialOperations::canAccess())->toBeTrue()
@@ -180,4 +197,38 @@ it('permits only finance editors to recheck existing evidence and audits the unr
         ->assertForbidden();
     expect(\Spatie\Activitylog\Models\Activity::query()->where('log_name', 'customer_payment_reconciliation')->count())->toBe(1);
     \Illuminate\Support\Facades\Http::assertNothingSent();
+});
+
+
+it('queries only the selected financial domain and keeps historical delivery deep links functional', function (): void {
+    $page = Livewire::test(PlatformFinancialOperations::class)->instance();
+
+    foreach (['payments', 'merchants', 'delivery'] as $focus) {
+        $page->focus = $focus;
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        try {
+            $page->getViewData();
+            $sql = strtolower(implode("\n", array_column(DB::getQueryLog(), 'query')));
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        if ($focus === 'payments') {
+            expect($sql)->toContain('customer_payment_checkouts')
+                ->not->toContain('delivery_financial_accounts', 'sm_orders', '"orders"');
+        } elseif ($focus === 'merchants') {
+            expect($sql)->toContain('sm_orders', 'orders')
+                ->not->toContain('delivery_financial_accounts', 'customer_payment_checkouts');
+        } else {
+            expect($sql)->toContain('delivery_financial_accounts')
+                ->not->toContain('customer_payment_checkouts', 'sm_orders');
+        }
+    }
+
+    $company = DeliveryCompany::factory()->create();
+    $this->get(PlatformFinancialOperations::getUrl(['company' => $company->id], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertSee('ماليات التوصيل')
+        ->assertDontSee('مطابقة معاملات شام كاش');
 });

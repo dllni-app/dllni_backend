@@ -58,9 +58,20 @@ final class CleaningV3CatalogDraftValidator
         $equipmentIds = [];
         $materialIds = [];
         $costOnly = $items->where('is_enabled', true)->contains(fn ($item) => app(CleaningV3MaterialSupply::class)->isCostOnly($item));
+        $serviceMaterialIds = [];
+        $enabledMaterialIds = $items->where('is_enabled', true)
+            ->filter(fn ($item) => app(CleaningV3MaterialSupply::class)->isCostOnly($item))
+            ->pluck('source_id')->map(fn ($id): int => (int) $id)->all();
+        foreach ($items->where('is_enabled', true)->where('source_type', 'special_service') as $service) {
+            $quantities = app(CleaningV3MaterialSupply::class)->serviceQuantities($service);
+            if ($costOnly && ($quantities === null || array_diff(array_keys($quantities), $enabledMaterialIds) !== [])) {
+                $problems[] = 'INVALID_SERVICE_MATERIALS:'.$service->item_key;
+            }
+            $serviceMaterialIds = array_merge($serviceMaterialIds, array_keys($quantities ?? []));
+        }
         foreach ($items as $item) {
             $inputRules = is_array($item->input_rules) ? $item->input_rules : [];
-            $allowedInputRules = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode'];
+            $allowedInputRules = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode', 'materialServiceQuantities'];
             if (array_diff(array_keys($inputRules), $allowedInputRules) !== []) {
                 $problems[] = 'UNSUPPORTED_INPUT_RULES:'.$item->item_key;
             }
@@ -119,6 +130,10 @@ final class CleaningV3CatalogDraftValidator
                     $problems[] = 'INVALID_COST_ONLY_MATERIAL:'.$item->item_key;
                 }
                 $materialIds[$item->source_id] = true;
+                if (($inputRules['materialSupply']['rules'] ?? []) === []
+                    && ! in_array((int) $item->source_id, $serviceMaterialIds, true)) {
+                    $problems[] = 'MATERIAL_TYPE_RULES_INVALID:'.$item->item_key;
+                }
                 if ($version->status === CleaningV3CatalogVersion::DRAFT) {
                     try {
                         if (($inputRules['materialSupply'] ?? null) != app(CleaningV3MaterialSupply::class)->snapshot((int) $item->source_id)) {
@@ -135,7 +150,21 @@ final class CleaningV3CatalogDraftValidator
                 $problems[] = 'INVALID_TASK_SPLIT_POLICY:'.$item->item_key;
             }
             if ($item->source_type === 'equipment') {
-                $config = app(CleaningV3EquipmentPreviewService::class)->configuration($item);
+                $equipment = app(CleaningV3EquipmentPreviewService::class);
+                $config = $equipment->configuration($item);
+                $serviceKeys = $equipment->serviceKeys($item);
+                if ($serviceKeys === null || $item->required || array_key_exists('propertyKeys', $inputRules)) {
+                    $problems[] = 'EQUIPMENT_SERVICE_LINK_REQUIRED:'.$item->item_key;
+                } else {
+                    foreach ($serviceKeys as $key) {
+                        $service = $items->firstWhere('item_key', $key);
+                        if ($service === null || ! $service->is_enabled || $service->source_type !== 'special_service'
+                            || ! in_array($service->input_rules['componentId'] ?? 'stepper', ['numeric', 'stepper'], true)
+                            || $service->tariffRules->where('is_enabled', true)->isEmpty()) {
+                            $problems[] = 'INVALID_EQUIPMENT_SERVICE_LINK:'.$item->item_key;
+                        }
+                    }
+                }
                 if ($config === null) {
                     $problems[] = 'INVALID_EQUIPMENT_CONFIGURATION:'.$item->item_key;
                 } else {
@@ -151,10 +180,20 @@ final class CleaningV3CatalogDraftValidator
                 }
                 continue;
             }
-            if (array_intersect(array_keys($inputRules), ['equipmentAssetIds', 'equipmentUnitPriceSyp']) !== []) {
+            if (array_key_exists('materialServiceQuantities', $inputRules) && $item->source_type !== 'special_service') {
+                $problems[] = 'INVALID_SERVICE_MATERIALS:'.$item->item_key;
+            }
+            if (array_intersect(array_keys($inputRules), ['equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys']) !== []) {
                 $problems[] = 'INVALID_EQUIPMENT_CONFIGURATION:'.$item->item_key;
             }
             $rules = $item->tariffRules->where('is_enabled', true);
+            if ($item->source_type === 'property' && $item->measurement_mode === 'fixed'
+                && ! $item->required && $rules->isEmpty()
+                && $items->contains(fn ($other) => $other->is_enabled
+                    && is_array($other->input_rules['propertyKeys'] ?? null)
+                    && in_array($item->item_key, $other->input_rules['propertyKeys'], true))) {
+                continue;
+            }
             if ($version->status === CleaningV3CatalogVersion::DRAFT && $item->source_type === 'material') {
                 $canonicalPrice = CleaningMaterialType::query()->with('unit')->find($item->source_id)?->catalogUnitPrice();
                 if ($canonicalPrice === null) {

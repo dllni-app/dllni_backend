@@ -37,7 +37,7 @@ final class DeliveryOrderCreationService
         if (! $order->restaurant instanceof Restaurant) {
             throw ValidationException::withMessages(['restaurant' => ['Cannot create delivery order without a linked restaurant.']]);
         }
-        if (! $order->userAddress instanceof UserAddress) {
+        if (! $order->userAddress instanceof UserAddress || (int) $order->userAddress->user_id !== (int) $order->user_id) {
             throw ValidationException::withMessages(['addressId' => ['Please choose a valid delivery address.']]);
         }
 
@@ -78,6 +78,9 @@ final class DeliveryOrderCreationService
 
         if (! $order->store instanceof SmStore) {
             throw ValidationException::withMessages(['store' => ['Cannot create delivery order without a linked supermarket store.']]);
+        }
+        if ((int) $address->user_id !== (int) $order->customer_id) {
+            throw ValidationException::withMessages(['addressId' => ['The selected address does not belong to the customer.']]);
         }
 
         $pickupLatitude = $this->requiredCoordinate($order->store->latitude, 'pickupLatitude');

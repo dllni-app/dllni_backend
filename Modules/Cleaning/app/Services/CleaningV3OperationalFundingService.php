@@ -23,8 +23,14 @@ final class CleaningV3OperationalFundingService
         $cashPolicy = app(CleaningV3SupervisorCashPolicy::class);
         if ($booking->payment_checkout_id !== null) {
             app(CleaningCustomerPayment::class)->assertCollected($booking);
+            // Collection and signed liabilities authorize execution. They are
+            // not proof of a treasury transfer or a payroll settlement.
+            return ['bookingId' => (int) $booking->id, 'visitId' => (int) $visit->id, 'quoteId' => $quote->id,
+                'pricingRevision' => $revision, 'pricingDigest' => $digest, 'currency' => 'SYP', ...$obligations,
+                'collectionMode' => 'sham_cash', 'customerCollectionVerified' => true,
+                'verified' => false, 'prepaidPricePayable' => true, 'blocker' => null];
         }
-        if ($booking->payment_checkout_id === null && $cashPolicy->applies($basis)) {
+        if ($cashPolicy->applies($basis)) {
             $payable = false;
             try {
                 $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
@@ -45,8 +51,16 @@ final class CleaningV3OperationalFundingService
         }
         return ['bookingId' => (int) $booking->id, 'visitId' => (int) $visit->id, 'quoteId' => $quote->id,
             'pricingRevision' => $revision, 'pricingDigest' => $digest, 'currency' => 'SYP',
-            ...($booking->payment_checkout_id === null ? [] : ['collectionMode' => 'sham_cash', 'customerCollectionVerified' => true]),
             ...$obligations, 'verified' => $verified, 'blocker' => $reason];
+    }
+
+    public static function payable(array $request): bool
+    {
+        return ($request['verified'] ?? false) === true
+            || ($request['cashPricePayable'] ?? false) === true
+            || (($request['collectionMode'] ?? null) === 'sham_cash'
+                && ($request['customerCollectionVerified'] ?? false) === true
+                && ($request['prepaidPricePayable'] ?? false) === true);
     }
 
     public function review(int $bookingId, int $visitId): array
@@ -67,6 +81,9 @@ final class CleaningV3OperationalFundingService
                 throw new DomainException('V3_TREASURY_VISIT_NOT_ACTIVE');
             }
             $request = $this->requirement($booking, $visit);
+            if (($request['collectionMode'] ?? null) === 'sham_cash') {
+                throw new DomainException('V3_PREPAID_EXTERNAL_FUNDING_NOT_REQUIRED');
+            }
             if (($request['collectionMode'] ?? null) === 'supervisor_manual') {
                 throw new DomainException('V3_SUPERVISOR_CASH_EXTERNAL_FUNDING_NOT_REQUIRED');
             }

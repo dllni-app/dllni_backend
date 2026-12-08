@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\CleaningMaterialTypes;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Clusters\CleaningMaterialsCluster;
 use App\Filament\Resources\CleaningMaterialTypes\Pages\CreateCleaningMaterialType;
 use App\Filament\Resources\CleaningMaterialTypes\Pages\EditCleaningMaterialType;
@@ -16,7 +17,6 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
@@ -31,6 +31,11 @@ final class CleaningMaterialTypeResource extends Resource
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedTag;
 
     protected static ?int $navigationSort = 27;
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
 
     public static function getNavigationGroup(): ?string
     {
@@ -64,16 +69,9 @@ final class CleaningMaterialTypeResource extends Resource
                 ->relationship()
                 ->label(__('cleaning_catalog.materials.fields.room_quantity_rules'))
                 ->schema([
-                    Select::make('room_type')->label(__('cleaning_catalog.materials.fields.room_type'))->options([
-                        'bedroom' => __('cleaning_catalog.materials.options.bedroom'),
-                        'bathroom' => __('cleaning_catalog.materials.options.bathroom'),
-                        'kitchen' => __('cleaning_catalog.materials.options.kitchen'),
-                        'living_room' => __('cleaning_catalog.materials.options.living_room'),
-                        'balcony' => __('cleaning_catalog.materials.options.balcony'),
-                        'hall' => __('cleaning_catalog.materials.options.hall'),
-                        'corridor' => __('cleaning_catalog.materials.options.corridor'),
-                        'other' => __('cleaning_catalog.materials.options.other'),
-                    ])->nullable(),
+                    Select::make('room_type')->label(__('cleaning_catalog.materials.fields.room_type'))->options(fn (): array => \Modules\Cleaning\Models\CleaningRoomType::query()
+                        ->where('is_active', true)->orderBy('sort_order')->pluck('name', 'code')->all())
+                        ->searchable()->nullable(),
                     Select::make('room_size')->label(__('cleaning_catalog.materials.fields.room_size'))->options([
                         'small' => __('cleaning_catalog.materials.options.small'),
                         'medium' => __('cleaning_catalog.materials.options.medium'),
@@ -99,7 +97,7 @@ final class CleaningMaterialTypeResource extends Resource
             TextColumn::make('name')->label(__('cleaning_catalog.materials.fields.name'))->searchable()->sortable(),
             TextColumn::make('unit.name')->label(__('cleaning_catalog.materials.fields.unit')),
             TextColumn::make('price_per_unit')->label(__('cleaning_catalog.materials.fields.price_per_unit'))->money(config('app.currency', 'SYP'))->sortable(),
-            IconColumn::make('is_active')->label(__('cleaning_catalog.materials.fields.is_active'))->boolean(),
+            AdminBooleanStatus::column('is_active', 'is_available')->label(__('cleaning_catalog.materials.fields.is_active')),
         ])->defaultSort('name');
     }
 

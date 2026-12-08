@@ -192,31 +192,6 @@ final class Restaurant extends Model implements HasMedia
         });
     }
 
-    public function scopeAdminMissingActiveOffers(Builder $query): Builder
-    {
-        $now = now();
-
-        return $query->whereDoesntHave('offers', function (Builder $q) use ($now): void {
-            $q
-                ->where('is_active', true)
-                ->where(fn (Builder $nested) => $nested->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
-                ->where(fn (Builder $nested) => $nested->whereNull('ends_at')->orWhere('ends_at', '>', $now));
-        });
-    }
-
-    public function scopeAdminMissingActiveCoupons(Builder $query): Builder
-    {
-        $now = now();
-
-        return $query->whereDoesntHave('promoCodes', function (Builder $q) use ($now): void {
-            $q
-                ->where('is_active', true)
-                ->where(fn (Builder $nested) => $nested->whereNull('starts_at')->orWhere('starts_at', '<=', $now))
-                ->where(fn (Builder $nested) => $nested->whereNull('ends_at')->orWhere('ends_at', '>', $now))
-                ->where(fn (Builder $nested) => $nested->whereNull('usage_limit')->orWhereColumn('usage_count', '<', 'usage_limit'));
-        });
-    }
-
     protected static function booted(): void
     {
         static::saving(function (Restaurant $restaurant): void {

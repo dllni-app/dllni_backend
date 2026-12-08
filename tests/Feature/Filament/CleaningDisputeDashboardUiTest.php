@@ -50,7 +50,7 @@ it('shows cleaning dispute phones and hides the removed resolution actions', fun
         'user_id' => $workerUser->id,
         'first_name' => 'رنا',
     ]);
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'worker_id' => $worker->id,
         'status' => CleaningBookingStatus::Completed,
@@ -76,7 +76,7 @@ it('marks bookings with an open dispute and renders cleaning SOS details', funct
     $customer = User::factory()->create([
         'phone' => '+963944000333',
     ]);
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'customer_id' => $customer->id,
         'status' => CleaningBookingStatus::Completed,
         'booking_number' => 'CLN-AR-0002',

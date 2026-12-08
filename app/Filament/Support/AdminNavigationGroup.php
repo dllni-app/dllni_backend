@@ -6,6 +6,21 @@ namespace App\Filament\Support;
 
 final class AdminNavigationGroup
 {
+    public static function home(): string
+    {
+        return __('admin_navigation.groups.home');
+    }
+
+    public static function finance(): string
+    {
+        return __('admin_navigation.groups.finance');
+    }
+
+    public static function support(): string
+    {
+        return __('admin_navigation.groups.support');
+    }
+
     public static function delivery(): string
     {
         return __('admin_navigation.groups.delivery');

@@ -42,7 +42,7 @@ function supervisorDashboardBooking(array $attributes = []): CleaningBooking
     // V2 persists one booking per appointment, not an obsolete roomPeriods
     // group. Exercise the actual booking-level supervisor assignment boundary.
     $date = now(config('app.timezone'))->addDays(4)->toDateString();
-    $booking = CleaningBooking::factory()->create(array_merge([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create(array_merge([
         'contract_version' => 'v2',
         'booking_kind' => 'standard',
         'status' => CleaningBookingStatus::WorkerAssigned,
@@ -136,12 +136,12 @@ it('allows an ops manager with booking update permission and hides the action fr
 
 it('hides supervisor assignment on standard unscheduled and completed bookings but offers it for supervised team', function (): void {
     $this->actingAs(dashboardSupervisorActor('admin'));
-    $solo = CleaningBooking::factory()->create(['booking_kind' => 'standard', 'number_of_workers' => 1, 'status' => CleaningBookingStatus::Pending]);
+    $solo = \Tests\Support\HistoricalCleaningBookingFixture::create(['booking_kind' => 'standard', 'number_of_workers' => 1, 'status' => CleaningBookingStatus::Pending]);
     // The schema requires date/time; a zero planned workload is not a valid
     // schedulable standard team, even when a placeholder date exists.
-    $unscheduled = CleaningBooking::factory()->create(['booking_kind' => 'standard', 'number_of_workers' => 3, 'estimated_hours' => 0, 'status' => CleaningBookingStatus::Pending]);
+    $unscheduled = \Tests\Support\HistoricalCleaningBookingFixture::create(['booking_kind' => 'standard', 'number_of_workers' => 3, 'estimated_hours' => 0, 'status' => CleaningBookingStatus::Pending]);
     $completed = supervisorDashboardBooking(['status' => CleaningBookingStatus::Completed]);
-    $legacy = CleaningBooking::factory()->create([
+    $legacy = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'supervised_team', 'status' => CleaningBookingStatus::WorkerAssigned,
     ]);
 
@@ -207,7 +207,7 @@ it('blocks transferring supervised-team equipment until the checkout has a confi
     $admin = dashboardSupervisorActor('admin');
     $first = dashboardSupervisorActor('Cleaning Supervisor');
     $second = dashboardSupervisorActor('Cleaning Supervisor');
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'supervised_team', 'status' => CleaningBookingStatus::WorkerAssigned,
         'number_of_workers' => 2, 'scheduled_date' => '2026-10-25',
         'scheduled_time' => '09:00', 'estimated_hours' => 4,

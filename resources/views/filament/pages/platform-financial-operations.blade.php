@@ -1,23 +1,15 @@
 <x-filament-hub.page-shell>
-    <x-filament::section :heading="__('delivery_company.workspace.reconciliation')">
-        <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
-        <x-filament::button wire:click="scanDeliveryReconciliation" wire:loading.attr="disabled" size="sm">{{ __('delivery_company.workspace.scan') }}</x-filament::button>
-        @if ($deliveryReconciliation !== null)
-            <div class="mt-3 space-y-2 text-sm">
-                <p>{{ $deliveryReconciliation['asOf'] }} — {{ $deliveryReconciliation['total'] }}</p>
-                @foreach ($deliveryReconciliation['counts'] as $code => $count)
-                    <p>{{ __('delivery_company.reconciliation.'.$code) }}: {{ $count }}</p>
-                @endforeach
-                @foreach ($deliveryReconciliation['samples'] as $sample)
-                    <p>{{ __('delivery_company.reconciliation.'.$sample['code']) }} · {{ $sample['kind'] }} #{{ $sample['id'] }}
-                    @if ($sample['kind'] === 'order' && \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::canViewAny())
-                        <a class="text-primary-600 underline" href="{{ \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::getUrl('view', ['record' => $sample['id']]) }}">{{ __('delivery_company.workspace.active_order') }}</a>
-                    @endif
-                    </p>
-                @endforeach
-            </div>
+    <nav aria-label="أقسام المالية" class="flex flex-wrap gap-2">
+        <x-filament::button :color="!$this->isDeliveryFocused() && !$this->isMerchantFocused() ? 'primary' : 'gray'"
+            wire:click="$set('focus', 'payments')">المدفوعات والاستردادات</x-filament::button>
+        <x-filament::button :color="$this->isMerchantFocused() ? 'primary' : 'gray'"
+            wire:click="$set('focus', 'merchants')">مالية المطاعم والسوبرماركت</x-filament::button>
+        <x-filament::button :color="$this->isDeliveryFocused() ? 'primary' : 'gray'"
+            wire:click="$set('focus', 'delivery')">حسابات التوصيل</x-filament::button>
+        @if (\App\Filament\Resources\CleaningBookings\CleaningBookingResource::canViewAny() && \App\Filament\Pages\CleaningFinancialReport::canAccess())
+            <x-filament::button tag="a" color="gray" :href="\App\Filament\Pages\CleaningFinancialReport::getUrl()">مالية التنظيف</x-filament::button>
         @endif
-    </x-filament::section>
+    </nav>
     <x-filament::section heading="الفترة">
         <div class="max-w-xs">
             <x-filament::input.wrapper>
@@ -30,6 +22,233 @@
         </div>
     </x-filament::section>
 
+    @if ($this->isDeliveryFocused())
+    <x-filament::section heading="نطاق ماليات التوصيل" description="اختيار الشركة والعملة يخص التوصيل فقط؛ لا يغير مؤشرات المطاعم والسوبرماركت ومدفوعات العملاء.">
+        @include('filament.delivery.company-filter')
+        <label for="delivery-finance-currency" class="text-sm font-medium">عملة حساب التوصيل</label>
+        <x-filament::input.wrapper>
+            <x-filament::input.select id="delivery-finance-currency" wire:model.live="deliveryCurrency">
+                <option value="">كل العملات</option>
+                @foreach ($deliveryCurrencies as $currency)
+                    <option value="{{ $currency }}">{{ $currency }}</option>
+                @endforeach
+            </x-filament::input.select>
+        </x-filament::input.wrapper>
+    </x-filament::section>
+    <x-filament::section :heading="__('delivery_company.workspace.reconciliation')">
+        <p class="text-sm text-gray-500">{{ __('delivery_company.workspace.reconciliation_help') }}</p>
+        <p class="text-sm text-gray-500">فحص جميع السجلات في نطاق الشركة والعملة المختارة، بصرف النظر عن الفترة. فحص القيود المالية يخص حسابات الشركات. قيود المندوبين التاريخية غير المنسوبة لعملة تظهر عند اختيار كل العملات.</p>
+        <label for="delivery-reconciliation-issue" class="text-sm font-medium">نوع الملاحظة</label>
+        <x-filament::input.wrapper>
+            <x-filament::input.select id="delivery-reconciliation-issue" wire:model.live="reconciliationIssue">
+                <option value="">كل الملاحظات</option>
+                @foreach ($reconciliationIssues as $code)
+                    <option value="{{ $code }}">{{ __('delivery_company.reconciliation.'.$code) }}</option>
+                @endforeach
+            </x-filament::input.select>
+        </x-filament::input.wrapper>
+        <x-filament::button wire:click="scanDeliveryReconciliation" wire:loading.attr="disabled" size="sm">{{ __('delivery_company.workspace.scan') }}</x-filament::button>
+        @if ($deliveryReconciliation !== null)
+            <div class="mt-3 space-y-2 text-sm">
+                <p>وقت الفحص: {{ $deliveryReconciliation['asOf'] }} — إجمالي الملاحظات: {{ $deliveryReconciliation['total'] }}</p>
+                <p>العينة: {{ count($deliveryReconciliation['samples']) }} من {{ $deliveryReconciliation['total'] }} (عرض محدود، الفحص لا يعدّل السجلات)</p>
+                @foreach ($deliveryReconciliation['counts'] as $code => $count)
+                    <p>{{ __('delivery_company.reconciliation.'.$code) }}: {{ $count }}</p>
+                @endforeach
+                @foreach ($deliveryReconciliation['samples'] as $sample)
+                    <div class="flex flex-wrap justify-between gap-2 border-b border-gray-200 py-2 dark:border-gray-700">
+                        <span>{{ __('delivery_company.reconciliation.'.$sample['code']) }} · {{ $sample['label'] }}</span>
+                        @if ($sample['url'])
+                            <a class="text-primary-600 underline dark:text-primary-400" href="{{ $sample['url'] }}">مراجعة السجل</a>
+                        @else
+                            <span class="text-xs text-gray-500">تتطلب مراجعة السجل الصلاحية المناسبة</span>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @endif
+    </x-filament::section>
+    <x-filament::section heading="ماليات التوصيل" description="أرصدة حالية وقيود الفترة المحددة، منفصلة بحسب العملة ونوع صاحب الحساب. لا تمثل أرباح المنصة أو مدفوعات العميل.">
+        <div class="grid gap-3 sm:grid-cols-2">
+            <x-filament::input.wrapper>
+                <x-filament::input.select wire:model.live="deliveryOwner" aria-label="نوع صاحب الحساب">
+                    <option value="">كل الحسابات</option>
+                    <option value="company">شركات التوصيل</option>
+                    <option value="driver">المندوبون</option>
+                </x-filament::input.select>
+            </x-filament::input.wrapper>
+        </div>
+        @forelse ($delivery as $group)
+            <div class="space-y-2">
+                <h3 class="font-semibold">{{ match ($group['owner_type']) {
+                    \Modules\Delivery\Models\DeliveryCompany::class => 'الشركات',
+                    \Modules\Delivery\Models\DeliveryDriver::class => 'المندوبون',
+                    default => 'حسابات أخرى',
+                } }} — {{ $group['currency'] }}</h3>
+                <x-filament-hub.kpi-grid columns="md:grid-cols-2 xl:grid-cols-4">
+                    <x-filament-hub.kpi-stat label="مدين (الفترة)" :value="$group['debits'].' '.$group['currency']" />
+                    <x-filament-hub.kpi-stat label="دائن (الفترة)" :value="$group['credits'].' '.$group['currency']" />
+                    <x-filament-hub.kpi-stat label="الرصيد الحالي" :value="$group['balance'].' '.$group['currency']" />
+                    <x-filament-hub.kpi-stat label="حسابات موقوفة" :value="$group['restricted_accounts']" format-value-as-integer tone="danger" />
+                </x-filament-hub.kpi-grid>
+            </div>
+        @empty
+            <p class="text-sm text-gray-500">لا توجد حسابات في النطاق المحدد.</p>
+        @endforelse
+    </x-filament::section>
+
+    @if ($companyFilter !== '')
+        <x-filament::section heading="كشف الحسابات" description="أرصدة وحدود حالية حسب الحساب والعملة؛ أول 100 حساب من النطاق المختار، استخدم نوع الحساب والعملة لتضييق العرض.">
+            @forelse ($statementAccounts as $account)
+                <div class="flex flex-wrap gap-3 justify-between border-b border-gray-200 py-2 text-sm dark:border-gray-700">
+                    <span>{{ $account->owner?->name ?? $account->owner?->first_name ?? '—' }} · {{ $account->currency }}</span>
+                    <span>الرصيد {{ $account->current_balance }} · الحد {{ $account->financial_limit }} · {{ $account->is_suspended ? 'موقوف' : 'غير موقوف' }}</span>
+                </div>
+            @empty
+                <p>لم يتم تهيئة حساب مالي في النطاق المحدد.</p>
+            @endforelse
+        </x-filament::section>
+    @endif
+    <x-filament::section heading="قيود التوصيل" description="إجماليات الفترة أعلاه لا تتأثر بتصفية نوع القيد أو اتجاهه أو اختيار قيد تاريخي بعينه.">
+        <div class="grid gap-3 md:grid-cols-3">
+            <x-filament::input.wrapper>
+                <x-filament::input.select wire:model.live="deliveryType" aria-label="نوع القيد">
+                    <option value="">كل الأنواع</option>
+                    @foreach ($deliveryTypes as $value => $label)
+                        <option value="{{ $value }}">{{ $label }}</option>
+                    @endforeach
+                </x-filament::input.select>
+            </x-filament::input.wrapper>
+            <x-filament::input.wrapper>
+                <x-filament::input.select wire:model.live="deliveryDirection" aria-label="اتجاه القيد">
+                    <option value="">كل الاتجاهات</option>
+                    <option value="debit">مدين</option>
+                    <option value="credit">دائن</option>
+                </x-filament::input.select>
+            </x-filament::input.wrapper>
+            <x-filament::input.wrapper>
+                <x-filament::input type="text" inputmode="numeric" wire:model.live.debounce.500ms="deliveryReference" placeholder="رقم القيد" aria-label="رقم القيد" />
+            </x-filament::input.wrapper>
+            <x-filament::input.wrapper>
+                <x-filament::input type="text" wire:model.live.debounce.500ms="deliveryBusinessReference" maxlength="160" :placeholder="__('delivery_admin.closure.business_reference')" :aria-label="__('delivery_admin.closure.business_reference')" />
+            </x-filament::input.wrapper>
+            <x-filament::input.wrapper>
+                <x-filament::input type="search" wire:model.live.debounce.500ms="deliveryActor" maxlength="100" :placeholder="__('delivery_admin.closure.actor_search')" :aria-label="__('delivery_admin.closure.actor_search')" />
+            </x-filament::input.wrapper>
+            @if ($this::canExportDeliveryStatement())
+                <x-filament::button wire:click="exportDeliveryStatement" wire:loading.attr="disabled" color="gray" icon="heroicon-o-arrow-down-tray">{{ __('delivery_admin.closure.export_statement') }}</x-filament::button>
+            @endif
+        </div>
+        @error('deliveryBusinessReference')
+            <p class="text-sm text-danger-600">{{ $message }}</p>
+        @enderror
+        @if ($deliveryReference !== '')
+            <p class="text-sm text-gray-500">البحث عن قيد محدد يشمل السجل التاريخي خارج الفترة المختارة.</p>
+        @endif
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b">
+                        <th class="p-2 text-start">الوقت</th>
+                        <th class="p-2 text-start">الحساب</th>
+                        <th class="p-2 text-start">النوع</th>
+                        <th class="p-2 text-start">الاتجاه</th>
+                        <th class="p-2 text-start">المبلغ</th>
+                        <th class="p-2 text-start">الرصيد قبل القيد</th>
+                        <th class="p-2 text-start">الرصيد بعد القيد</th>
+                        <th class="p-2 text-start">{{ __('delivery_admin.closure.business_reference') }}</th>
+                        <th class="p-2 text-start">المنفذ</th>
+                        <th class="p-2 text-start">الملاحظة</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($recentTransactions as $transaction)
+                        <tr class="border-b">
+                            <td class="p-2">{{ $transaction->created_at?->format('Y-m-d H:i') }}</td>
+                            <td class="p-2">{{ $transaction->account?->owner?->name ?? $transaction->account?->owner?->first_name ?? '—' }}</td>
+                            <td class="p-2">{{ __('delivery_company.financial.enums.transaction_type.'.$transaction->transaction_type) }}</td>
+                            <td class="p-2">{{ $transaction->direction === 'debit' ? 'مدين' : 'دائن' }}</td>
+                            <td class="p-2">{{ $transaction->amount }} {{ $transaction->account?->currency }}</td>
+                            <td class="p-2">{{ $transaction->balance_before }} {{ $transaction->account?->currency }}</td>
+                            <td class="p-2">{{ $transaction->balance_after }} {{ $transaction->account?->currency }}</td>
+                            <td class="p-2 break-words">
+                                @if ($transactionReferences[$transaction->id]['url'] ?? null)
+                                    <a class="text-primary-600 underline" href="{{ $transactionReferences[$transaction->id]['url'] }}">{{ $transactionReferences[$transaction->id]['label'] }}</a>
+                                @else
+                                    {{ $transactionReferences[$transaction->id]['label'] ?? '—' }}
+                                @endif
+                            </td>
+                            <td class="p-2">{{ $transaction->createdBy?->name ?? '—' }}</td>
+                            <td class="p-2 break-words">{{ $transaction->note ?? '—' }}
+                                @if ($transaction->transaction_type === 'collection_credit')
+                                    <div class="text-xs text-gray-500">{{ __('delivery_admin.collection.fields.evidence_reference') }}: {{ $transaction->settlement_evidence_reference ?? __('delivery_admin.collection.legacy_evidence') }}</div>
+                                @endif</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="10" class="p-6 text-center">لا توجد قيود في الفترة المحددة.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <x-filament::button color="gray" size="sm" wire:click="$set('deliveryPage', {{ max(1, $recentTransactions->currentPage() - 1) }})" :disabled="$recentTransactions->onFirstPage()">السابق</x-filament::button>
+            <span>{{ $recentTransactions->currentPage() }} / {{ $recentTransactions->lastPage() }} — {{ $recentTransactions->total() }} قيد</span>
+            <x-filament::button color="gray" size="sm" wire:click="$set('deliveryPage', {{ min($recentTransactions->lastPage(), $recentTransactions->currentPage() + 1) }})" :disabled="!$recentTransactions->hasMorePages()">التالي</x-filament::button>
+        </div>
+    </x-filament::section>
+    @elseif ($this->isMerchantFocused())
+    <x-filament::section heading="المطاعم" description="القيم من settlement snapshot المحفوظة على الطلبات الجديدة؛ كوبون المنصة لا يخفض مستحق المطعم إلا بمقدار التمويل المنسوب للمطعم صراحةً.">
+        <x-filament-hub.kpi-grid columns="md:grid-cols-3 xl:grid-cols-5">
+            <x-filament-hub.kpi-stat label="طلبات مكتملة" :value="$restaurant['completed_orders']" format-value-as-integer />
+            <x-filament-hub.kpi-stat label="إجمالي العميل" :value="$restaurant['customer_total']" />
+            <x-filament-hub.kpi-stat label="عمولة المنصة" :value="$restaurant['commission']" tone="info" />
+            <x-filament-hub.kpi-stat label="صافي المطاعم" :value="$restaurant['merchant_net']" tone="success" />
+            <x-filament-hub.kpi-stat label="تكلفة كوبونات المنصة" :value="$restaurant['platform_coupon_cost']" tone="warning" />
+            <x-filament-hub.kpi-stat label="تمويل المطاعم للكوبونات" :value="$restaurant['merchant_coupon_funding']" tone="warning" />
+            <x-filament-hub.kpi-stat label="صافي إيراد المنصة" :value="$restaurant['platform_net']" />
+            <x-filament-hub.kpi-stat label="رسوم الخدمة" :value="$restaurant['service_fees']" />
+            <x-filament-hub.kpi-stat label="طلبات ملغاة" :value="$restaurant['cancelled_orders']" format-value-as-integer tone="warning" />
+            <x-filament-hub.kpi-stat label="طلبات تاريخية بدون Snapshot" :value="$restaurant['unsnapshotted']" format-value-as-integer :tone="$restaurant['unsnapshotted'] > 0 ? 'warning' : 'success'" />
+        </x-filament-hub.kpi-grid>
+        @if ($restaurant['commission_setting_type'] !== null)
+            <div class="mt-4 text-sm">
+                إعداد العمولة الحالي للطلبات الجديدة:
+                <strong>{{ $restaurant['commission_setting_type'] }} / {{ number_format((float) $restaurant['commission_setting_value'], 2) }}</strong>
+            </div>
+        @endif
+        <div class="mt-4">
+            <p class="text-sm text-gray-600 dark:text-gray-300">{{ $restaurant['settlement_status'] }}</p>
+            @if ($restaurant['url'])
+                <x-filament-hub.workflow-link label="عرض طلبات المطاعم" :url="$restaurant['url']" />
+            @endif
+        </div>
+    </x-filament::section>
+
+    <x-filament::section heading="السوبرماركت" description="العمولة وصافي المتجر وتمويل Platform Coupons من snapshot محفوظة على كل طلب جديد.">
+        <x-filament-hub.kpi-grid columns="md:grid-cols-3 xl:grid-cols-5">
+            <x-filament-hub.kpi-stat label="طلبات مكتملة" :value="$supermarket['completed_orders']" format-value-as-integer />
+            <x-filament-hub.kpi-stat label="إجمالي العميل" :value="$supermarket['customer_total']" />
+            <x-filament-hub.kpi-stat label="عمولة المنصة" :value="$supermarket['commission']" tone="info" />
+            <x-filament-hub.kpi-stat label="صافي المتاجر" :value="$supermarket['store_net']" tone="success" />
+            <x-filament-hub.kpi-stat label="تكلفة كوبونات المنصة" :value="$supermarket['platform_coupon_cost']" tone="warning" />
+            <x-filament-hub.kpi-stat label="تمويل المتاجر للكوبونات" :value="$supermarket['merchant_coupon_funding']" tone="warning" />
+            <x-filament-hub.kpi-stat label="صافي إيراد المنصة" :value="$supermarket['platform_net']" />
+            <x-filament-hub.kpi-stat label="رسوم الخدمة" :value="$supermarket['service_fees']" />
+            <x-filament-hub.kpi-stat label="طلبات تاريخية بدون Snapshot" :value="$supermarket['unsnapshotted']" format-value-as-integer :tone="$supermarket['unsnapshotted'] > 0 ? 'warning' : 'success'" />
+        </x-filament-hub.kpi-grid>
+        @if ($supermarket['unsnapshotted'] > 0 && $supermarket['url'])
+            <div class="mt-4">
+                <x-filament-hub.workflow-link
+                    :label="'طلبات تاريخية بدون financial snapshot: '.$supermarket['unsnapshotted']"
+                    :url="$supermarket['url']"
+                    tone="warning"
+                    action-emphasis
+                />
+            </div>
+        @endif
+    </x-filament::section>
+
+    @else
     <x-filament::section heading="مدفوعات العملاء" description="حالات العمليات المسجلة خلال الفترة، بما فيها العمليات دون مبلغ مستحق. لا تمثل هذه الأعداد تسوية مستحقات مقدمي الخدمة.">
         @if ($customerPayments === null)
             <p class="text-sm">بيانات الدفع الإلكتروني غير متاحة قبل استكمال ترحيل قاعدة البيانات.</p>
@@ -110,91 +329,5 @@
         @endif
     </x-filament::section>
 
-    <x-filament::section heading="المطاعم" description="القيم من settlement snapshot المحفوظة على الطلبات الجديدة؛ كوبون المنصة لا يخفض مستحق المطعم إلا بمقدار التمويل المنسوب للمطعم صراحةً.">
-        <x-filament-hub.kpi-grid columns="md:grid-cols-3 xl:grid-cols-5">
-            <x-filament-hub.kpi-stat label="طلبات مكتملة" :value="$restaurant['completed_orders']" format-value-as-integer />
-            <x-filament-hub.kpi-stat label="إجمالي العميل" :value="$restaurant['customer_total']" />
-            <x-filament-hub.kpi-stat label="عمولة المنصة" :value="$restaurant['commission']" tone="info" />
-            <x-filament-hub.kpi-stat label="صافي المطاعم" :value="$restaurant['merchant_net']" tone="success" />
-            <x-filament-hub.kpi-stat label="تكلفة كوبونات المنصة" :value="$restaurant['platform_coupon_cost']" tone="warning" />
-            <x-filament-hub.kpi-stat label="تمويل المطاعم للكوبونات" :value="$restaurant['merchant_coupon_funding']" tone="warning" />
-            <x-filament-hub.kpi-stat label="صافي إيراد المنصة" :value="$restaurant['platform_net']" />
-            <x-filament-hub.kpi-stat label="رسوم الخدمة" :value="$restaurant['service_fees']" />
-            <x-filament-hub.kpi-stat label="طلبات ملغاة" :value="$restaurant['cancelled_orders']" format-value-as-integer tone="warning" />
-            <x-filament-hub.kpi-stat label="طلبات تاريخية بدون Snapshot" :value="$restaurant['unsnapshotted']" format-value-as-integer :tone="$restaurant['unsnapshotted'] > 0 ? 'warning' : 'success'" />
-        </x-filament-hub.kpi-grid>
-        @if ($restaurant['commission_setting_type'] !== null)
-            <div class="mt-4 text-sm">
-                إعداد العمولة الحالي للطلبات الجديدة:
-                <strong>{{ $restaurant['commission_setting_type'] }} / {{ number_format((float) $restaurant['commission_setting_value'], 2) }}</strong>
-            </div>
-        @endif
-        <div class="mt-4">
-            <x-filament-hub.workflow-link :label="$restaurant['settlement_status']" :url="$restaurant['url']" tone="info" action-emphasis />
-        </div>
-    </x-filament::section>
-
-    <x-filament::section heading="السوبرماركت" description="العمولة وصافي المتجر وتمويل Platform Coupons من snapshot محفوظة على كل طلب جديد.">
-        <x-filament-hub.kpi-grid columns="md:grid-cols-3 xl:grid-cols-5">
-            <x-filament-hub.kpi-stat label="طلبات مكتملة" :value="$supermarket['completed_orders']" format-value-as-integer />
-            <x-filament-hub.kpi-stat label="إجمالي العميل" :value="$supermarket['customer_total']" />
-            <x-filament-hub.kpi-stat label="عمولة المنصة" :value="$supermarket['commission']" tone="info" />
-            <x-filament-hub.kpi-stat label="صافي المتاجر" :value="$supermarket['store_net']" tone="success" />
-            <x-filament-hub.kpi-stat label="تكلفة كوبونات المنصة" :value="$supermarket['platform_coupon_cost']" tone="warning" />
-            <x-filament-hub.kpi-stat label="تمويل المتاجر للكوبونات" :value="$supermarket['merchant_coupon_funding']" tone="warning" />
-            <x-filament-hub.kpi-stat label="صافي إيراد المنصة" :value="$supermarket['platform_net']" />
-            <x-filament-hub.kpi-stat label="رسوم الخدمة" :value="$supermarket['service_fees']" />
-            <x-filament-hub.kpi-stat label="طلبات تاريخية بدون Snapshot" :value="$supermarket['unsnapshotted']" format-value-as-integer :tone="$supermarket['unsnapshotted'] > 0 ? 'warning' : 'success'" />
-        </x-filament-hub.kpi-grid>
-        @if ($supermarket['unsnapshotted'] > 0)
-            <div class="mt-4">
-                <x-filament-hub.workflow-link
-                    :label="'طلبات تاريخية بدون financial snapshot: '.$supermarket['unsnapshotted']"
-                    :url="$supermarket['url']"
-                    tone="warning"
-                    action-emphasis
-                />
-            </div>
-        @endif
-    </x-filament::section>
-
-    <x-filament::section heading="التوصيل" description="القيم من Financial Ledger الحالي؛ الرصيد يمثل رصيد الحساب في دفتر التوصيل ولا يتم تفسيره كربح للمنصة.">
-        <x-filament-hub.kpi-grid columns="md:grid-cols-2 xl:grid-cols-4">
-            <x-filament-hub.kpi-stat label="إجمالي القيود المدينة" :value="$delivery['debits']" />
-            <x-filament-hub.kpi-stat label="إجمالي التحصيلات الدائنة" :value="$delivery['credits']" />
-            <x-filament-hub.kpi-stat label="أرصدة حسابات الشركات" :value="$delivery['company_balance']" />
-            <x-filament-hub.kpi-stat label="حسابات موقوفة" :value="$delivery['suspended_accounts']" format-value-as-integer tone="danger" />
-        </x-filament-hub.kpi-grid>
-    </x-filament::section>
-
-    <x-filament::section heading="آخر قيود التوصيل">
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead>
-                    <tr class="border-b">
-                        <th class="p-2 text-start">الوقت</th>
-                        <th class="p-2 text-start">الحساب</th>
-                        <th class="p-2 text-start">النوع</th>
-                        <th class="p-2 text-start">الاتجاه</th>
-                        <th class="p-2 text-start">المبلغ</th>
-                        <th class="p-2 text-start">الرصيد بعد القيد</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @forelse ($recentTransactions as $transaction)
-                        <tr class="border-b">
-                            <td class="p-2">{{ $transaction->created_at?->format('Y-m-d H:i') }}</td>
-                            <td class="p-2">{{ $transaction->account?->owner?->name ?? ('#'.($transaction->account_id ?? '—')) }}</td>
-                            <td class="p-2">{{ $transaction->transaction_type }}</td>
-                            <td class="p-2">{{ $transaction->direction }}</td>
-                            <td class="p-2">{{ number_format((float) $transaction->amount, 2) }}</td>
-                            <td class="p-2">{{ number_format((float) $transaction->balance_after, 2) }}</td>
-                        </tr>
-                    @empty
-                        <tr><td colspan="6" class="p-6 text-center">لا توجد قيود في الفترة المحددة.</td></tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </x-filament::section>
+    @endif
 </x-filament-hub.page-shell>

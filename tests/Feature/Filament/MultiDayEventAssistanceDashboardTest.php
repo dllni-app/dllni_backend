@@ -23,7 +23,7 @@ beforeEach(function (): void {
 });
 
 it('includes a multi-day event in scheduled today when any session is today', function (): void {
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'property_type' => 'event_assistance',
         'status' => CleaningBookingStatus::WorkerAssigned->value,
         'scheduled_date' => now()->subDay()->toDateString(),
@@ -47,7 +47,7 @@ it('includes a multi-day event in scheduled today when any session is today', fu
         'status' => CleaningBookingSessionStatus::WorkerAssigned->value,
     ]);
 
-    $notToday = CleaningBooking::factory()->create([
+    $notToday = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'property_type' => 'event_assistance',
         'scheduled_date' => now()->addDays(4)->toDateString(),
         'scheduled_time' => '12:00',
@@ -68,7 +68,7 @@ it('includes a multi-day event in scheduled today when any session is today', fu
 });
 
 it('filters multi-day events without matching single-session event assistance', function (): void {
-    $multiDay = CleaningBooking::factory()->create([
+    $multiDay = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'property_type' => 'event_assistance',
         'scheduled_date' => now()->addDay()->toDateString(),
         'scheduled_time' => '18:00',
@@ -84,7 +84,7 @@ it('filters multi-day events without matching single-session event assistance', 
         ]);
     }
 
-    $singleDay = CleaningBooking::factory()->create([
+    $singleDay = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'property_type' => 'event_assistance',
         'scheduled_date' => now()->addDay()->toDateString(),
         'scheduled_time' => '10:00',

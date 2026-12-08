@@ -18,8 +18,7 @@ final class WorkerComplianceHealthAlertService
      */
     public function notifyIfNeeded(): int
     {
-        if (! (bool) config('cleaning.worker_compliance.enabled', false)
-            || ! (bool) config('cleaning.worker_compliance.notifications_enabled', false)) {
+        if (! (bool) config('cleaning.worker_compliance.enabled', false)) {
             return 0;
         }
 

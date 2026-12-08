@@ -386,7 +386,7 @@ final class ViewCleaningBooking extends ViewRecord
                     }),
                 Action::make('approveV3OperationalAdmission')
                     ->label(__('cleaning_admin.booking_workspace.actions.approve_admission'))
-                    ->visible(fn (): bool => config('cleaning_v3_catalog.operational_approval_enabled', false)
+                    ->visible(fn (): bool => ($this->record->payment_checkout_id !== null || config('cleaning_v3_catalog.operational_approval_enabled', false))
                         && $this->record->contract_version === 'v3'
                         && data_get($this->record->property_details, 'v3_admission_hold') === true
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())
@@ -414,6 +414,7 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('reviewV3FundingRequirement')
                     ->label(__('cleaning_admin.booking_workspace.actions.review_funding'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
+                        && $this->record->payment_checkout_id === null
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions() !== [])
                     ->authorize(fn (): bool => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())
@@ -441,6 +442,7 @@ final class ViewCleaningBooking extends ViewRecord
                 Action::make('importV3FundingProof')
                     ->label(__('cleaning_admin.booking_workspace.actions.import_funding'))
                     ->visible(fn (): bool => $this->record->contract_version === 'v3'
+                        && $this->record->payment_checkout_id === null
                         && \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized()
                         && $this->reviewExecutionOptions() !== [])
                     ->authorize(fn (): bool => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())

@@ -23,11 +23,27 @@ final class DeliveryWorkEligibility
 
     public static function mayReceiveWork(?DeliveryCompany $company): bool
     {
-        return $company !== null && $company->is_active && ! $company->is_suspended && ! self::financiallyRestricted($company);
+        return $company !== null && $company->is_active && ! $company->is_suspended && $company->platform_dispatch_paused_at === null && ! self::financiallyRestricted($company);
+    }
+
+    /** Effective availability across authorized platform scope, with the same financial predicates. */
+    public static function availableAcrossCompanies(Builder $query): Builder
+    {
+        return self::driverStatusQuery($query, 'available', null);
+    }
+
+    public static function companyAcceptsWorkQuery(Builder $company): Builder
+    {
+        return $company->where('is_active', true)
+            ->where('is_suspended', false)
+            ->whereNull('platform_dispatch_paused_at')
+            ->whereDoesntHave('financialAccounts', fn (Builder $account) => $account->where(fn (Builder $account) => $account
+                ->where(fn (Builder $hold) => $hold->where('is_suspended', true)->where('suspension_reason', 'financial'))
+                ->orWhere(fn (Builder $limit) => $limit->where('financial_limit', '>', 0)->whereColumn('current_balance', '>=', 'financial_limit'))));
     }
 
     /** Read-side operational buckets; caller must scope the driver query. */
-    public static function driverStatusQuery(Builder $query, string $state, bool $companyAcceptsWork): Builder
+    public static function driverStatusQuery(Builder $query, string $state, ?bool $companyAcceptsWork): Builder
     {
         if (! in_array($state, ['available', 'busy', 'offline', 'restricted', 'inactive'], true)) {
             return $query;
@@ -38,10 +54,18 @@ final class DeliveryWorkEligibility
         }
         $query->where('is_active', true)->whereHas('user', fn (Builder $user) => $user->where('is_active', true));
         if ($state === 'restricted') {
+            if ($companyAcceptsWork === null) {
+                return $query->where(fn (Builder $q) => $q->where('is_suspended', true)
+                    ->orWhereDoesntHave('company', fn (Builder $company) => self::companyAcceptsWorkQuery($company)));
+            }
+
             return $companyAcceptsWork ? $query->where('is_suspended', true) : $query;
         }
-        if (! $companyAcceptsWork) {
+        if ($companyAcceptsWork === false) {
             return $query->whereRaw('1 = 0');
+        }
+        if ($companyAcceptsWork === null) {
+            $query->whereHas('company', fn (Builder $company) => self::companyAcceptsWorkQuery($company));
         }
         $query->where('is_suspended', false);
         if ($state === 'busy') {
@@ -58,7 +82,7 @@ final class DeliveryWorkEligibility
         $accounts = DeliveryFinancialAccount::query()->where('owner_type', DeliveryCompany::class)
             ->where('owner_id', $companyId)->orderBy('id')->lockForUpdate()->get();
         $company = DeliveryCompany::query()->lockForUpdate()->find($companyId);
-        if (! $company?->is_active || $company->is_suspended || $accounts->contains(fn ($account) =>
+        if (! $company?->is_active || $company->is_suspended || $company->platform_dispatch_paused_at !== null || $accounts->contains(fn ($account) =>
             ($account->is_suspended && $account->suspension_reason === 'financial')
             || ((float) $account->financial_limit > 0 && (float) $account->current_balance >= (float) $account->financial_limit))) {
             return null;
@@ -76,7 +100,7 @@ final class DeliveryWorkEligibility
 
     public static function completionOnly(DeliveryDriver $driver): bool
     {
-        return ! self::independentlyRestricted($driver) && (self::financiallyRestricted($driver->company)
+        return ! self::independentlyRestricted($driver) && (self::financiallyRestricted($driver->company) || $driver->company->platform_dispatch_paused_at !== null
             || ($driver->is_suspended && $driver->suspension_reason === 'financial'))
             && $driver->orders()->where('company_id', $driver->company_id)->activeAssignment()->exists();
     }

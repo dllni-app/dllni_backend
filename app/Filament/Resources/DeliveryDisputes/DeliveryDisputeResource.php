@@ -28,7 +28,7 @@ final class DeliveryDisputeResource extends Resource
 
     protected static ?string $navigationLabel = 'نزاعات التوصيل';
 
-    protected static ?int $navigationSort = 4;
+    protected static ?int $navigationSort = 5;
 
     public static function getNavigationGroup(): ?string
     {
@@ -59,17 +59,17 @@ final class DeliveryDisputeResource extends Resource
     {
         return parent::getEloquentQuery()
             ->where('booking_type', 'delivery_order')
-            ->with(['booking.company', 'booking.driver.user', 'messages.sender', 'trustLogs']);
+            ->with(['booking.company', 'booking.driver.user', 'deliveryIncidentDriver', 'deliveryIncidentCompany']);
     }
 
     public static function canViewAny(): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view');
+        return \App\Filament\Support\AdminDeliveryAccess::allows('platform_delivery_operations.view');
     }
 
     public static function canView(Model $record): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.view') && $record instanceof Dispute && $record->booking_type === 'delivery_order';
+        return self::canViewAny() && $record instanceof Dispute && $record->booking_type === 'delivery_order';
     }
 
     public static function canCreate(): bool
@@ -89,7 +89,15 @@ final class DeliveryDisputeResource extends Resource
 
     public static function canIntervene(): bool
     {
-        return self::dashboardAllowed('platform_delivery_operations.update');
+        return self::canViewAny() && \App\Filament\Support\AdminDeliveryAccess::allows('platform_delivery_operations.update');
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            RelationManagers\DisputeMessagesRelationManager::class,
+            RelationManagers\DisputeTrustLogsRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

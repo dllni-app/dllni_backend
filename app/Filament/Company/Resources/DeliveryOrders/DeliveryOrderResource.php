@@ -6,10 +6,8 @@ namespace App\Filament\Company\Resources\DeliveryOrders;
 
 use App\Enums\PermissionGroup;
 use App\Filament\Company\Concerns\InteractsWithDeliveryCompany;
-use App\Filament\Company\Resources\DeliveryOrders\Pages\CreateDeliveryOrder;
 use App\Filament\Company\Resources\DeliveryOrders\Pages\ListDeliveryOrders;
 use App\Filament\Company\Resources\DeliveryOrders\Pages\ViewDeliveryOrder;
-use App\Filament\Company\Resources\DeliveryOrders\Schemas\DeliveryOrderForm;
 use App\Filament\Company\Resources\DeliveryOrders\Schemas\DeliveryOrderInfolist;
 use App\Filament\Company\Resources\DeliveryOrders\Tables\DeliveryOrdersTable;
 use BackedEnum;
@@ -51,11 +49,6 @@ final class DeliveryOrderResource extends Resource
         return __('delivery_company.orders.plural');
     }
 
-    public static function form(Schema $schema): Schema
-    {
-        return DeliveryOrderForm::configure($schema);
-    }
-
     public static function infolist(Schema $schema): Schema
     {
         return DeliveryOrderInfolist::configure($schema);
@@ -88,7 +81,7 @@ final class DeliveryOrderResource extends Resource
 
     public static function canCreate(): bool
     {
-        return auth()->user()?->can(PermissionGroup::DeliveryOrders->value.'.create') ?? false;
+        return false;
     }
 
     public static function canEdit(Model $record): bool
@@ -110,7 +103,6 @@ final class DeliveryOrderResource extends Resource
     {
         return [
             'index' => ListDeliveryOrders::route('/'),
-            'create' => CreateDeliveryOrder::route('/create'),
             'view' => ViewDeliveryOrder::route('/{record}'),
         ];
     }

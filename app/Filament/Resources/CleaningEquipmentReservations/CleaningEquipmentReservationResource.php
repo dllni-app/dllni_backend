@@ -33,6 +33,11 @@ final class CleaningEquipmentReservationResource extends Resource
 
     protected static ?int $navigationSort = 15;
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
+
     public static function getNavigationGroup(): ?string
     {
         return null;
@@ -196,7 +201,8 @@ final class CleaningEquipmentReservationResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['booking', 'bookingSpecialService.booking', 'equipment', 'worker.user', 'supervisor']);
+        return parent::getEloquentQuery()->whereNull('payment_quote_id')
+            ->with(['booking', 'bookingSpecialService.booking', 'equipment', 'worker.user', 'supervisor']);
     }
 
     private static function booking(CleaningEquipmentReservation $record): ?CleaningBooking

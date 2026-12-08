@@ -51,11 +51,37 @@ function deliveryOrderPayload(): array
     ];
 }
 
+function createLinkedDispatchOrder(DeliveryCompany $company): DeliveryOrder
+{
+    $source = \Modules\Resturants\Models\Order::factory()->create([
+        'order_type' => \Modules\Resturants\Enums\OrderType::Delivery->value,
+        'status' => \Modules\Resturants\Enums\OrderStatus::ReadyForPickup->value,
+        'ready_for_pickup_at' => now(),
+    ]);
+
+    return app(DeliveryOrderService::class)->create($company, deliveryOrderPayload() + [
+        'sourceType' => 'restaurant_order',
+        'sourceId' => $source->id,
+    ], (int) $source->user_id);
+}
+
+it('rejects an order without a merchant source before side effects', function (): void {
+    Queue::fake();
+    $company = DeliveryCompany::factory()->create();
+
+    expect(fn () => app(DeliveryOrderService::class)->create($company, deliveryOrderPayload()))
+        ->toThrow(InvalidArgumentException::class);
+
+    $this->assertDatabaseCount('delivery_orders', 0);
+    $this->assertDatabaseCount('delivery_order_events', 0);
+    Queue::assertNothingPushed();
+});
+
 it('creates an order with pricing and queues dispatch', function (): void {
     Queue::fake();
 
     $company = DeliveryCompany::factory()->create();
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
 
     expect($order->status)->toBe(DeliveryOrderStatus::SearchingForDriver->value);
     expect((float) $order->distance_km)->toBeGreaterThan(0);
@@ -77,7 +103,7 @@ it('dispatches an offer to the nearest eligible driver', function (): void {
     $company = DeliveryCompany::factory()->create();
     createDeliveryDriverWithLocation($company);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
 
     $order->refresh();
@@ -92,7 +118,7 @@ it('accepts an offer and assigns the driver', function (): void {
     $driver = createDeliveryDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->firstOrFail();
 
@@ -114,7 +140,7 @@ it('rejects an offer and redispatches to another driver', function (): void {
     $secondDriver = createDeliveryDriverWithLocation($company, 33.5145, 36.2770);
     Sanctum::actingAs($firstDriver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()
         ->where('order_id', $order->id)
@@ -149,7 +175,7 @@ it('does not re-offer an order to a driver who rejected it', function (): void {
     createDeliveryDriverWithLocation($company, 33.5145, 36.2770);
     Sanctum::actingAs($first->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = $order->assignmentAttempts()->where('driver_id', $first->id)->firstOrFail();
     $this->postJson("/api/v1/delivery/driver/offers/{$attempt->id}/reject", ['reason' => 'Not available'])->assertOk();
@@ -164,7 +190,7 @@ it('expires an open attempt and moves to the next driver', function (): void {
     $firstDriver = createDeliveryDriverWithLocation($company, 33.5140, 36.2767);
     createDeliveryDriverWithLocation($company, 33.5145, 36.2770);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()
         ->where('order_id', $order->id)
@@ -186,7 +212,7 @@ it('does not re-offer an order to a timed-out driver', function (): void {
     $first = createDeliveryDriverWithLocation($company, 33.5140, 36.2767);
     createDeliveryDriverWithLocation($company, 33.5145, 36.2770);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = $order->assignmentAttempts()->where('driver_id', $first->id)->firstOrFail();
     $this->travel(config('delivery.dispatch.offer_timeout_seconds') + 1)->seconds();
@@ -202,7 +228,7 @@ it('runs the full driver order lifecycle', function (): void {
     $driver = createDeliveryDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->firstOrFail();
 
@@ -239,7 +265,7 @@ it('returns 409 when rejecting an expired but still open offer', function (): vo
     $driver = createDeliveryDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->firstOrFail();
 
@@ -261,7 +287,7 @@ it('returns 409 when accepting an expired offer', function (): void {
     $driver = createDeliveryDriverWithLocation($company);
     Sanctum::actingAs($driver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->firstOrFail();
 
@@ -279,7 +305,7 @@ it('returns 409 when another driver tries to accept an offer', function (): void
     $otherDriver = createDeliveryDriverWithLocation($company);
     Sanctum::actingAs($otherDriver->user);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()
         ->where('driver_id', $assignedDriver->id)
@@ -295,7 +321,7 @@ it('keeps dispatching and retries when no eligible drivers exist', function (): 
 
     $company = DeliveryCompany::factory()->create();
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
 
     $order->refresh();
@@ -311,7 +337,7 @@ it('stops dispatch after the no-candidate retry budget is exhausted', function (
 
     $company = DeliveryCompany::factory()->create();
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
 
     expect($order->fresh()->status)->toBe(DeliveryOrderStatus::SearchingForDriver->value);
@@ -327,7 +353,7 @@ it('retries dispatch after a stopped order', function (): void {
     Queue::fake();
 
     $company = DeliveryCompany::factory()->create();
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DeliveryOrderService::class)->markStopped($order, 'Manual dispatch stop.');
 
     expect($order->fresh()->status)->toBe(DeliveryOrderStatus::Stopped->value);
@@ -363,7 +389,7 @@ it('preserves dispatch attempt history when retrying a stopped order', function 
     $company = DeliveryCompany::factory()->create();
     createDeliveryDriverWithLocation($company);
 
-    $order = app(DeliveryOrderService::class)->create($company, deliveryOrderPayload());
+    $order = createLinkedDispatchOrder($company);
     app(DriverDispatchService::class)->dispatchByOrderId($order->id);
     $attempt = DeliveryAssignmentAttempt::query()->where('order_id', $order->id)->firstOrFail();
     $attempt->forceFill([

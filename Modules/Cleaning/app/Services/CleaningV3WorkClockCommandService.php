@@ -467,8 +467,7 @@ final class CleaningV3WorkClockCommandService
                 $cashPolicy = app(CleaningV3SupervisorCashPolicy::class);
                 if ($booking->payment_checkout_id !== null) {
                     app(CleaningCustomerPayment::class)->assertCollected($booking);
-                }
-                if ($booking->payment_checkout_id === null && $cashPolicy->applies($basis)) {
+                } elseif ($cashPolicy->applies($basis)) {
                     $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
                 } else {
                     app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision, $digest, $obligations);

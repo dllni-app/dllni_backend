@@ -10,6 +10,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 it('renders every registered admin resource index and custom navigation page without server errors', function (): void {
+    // Dashboard rendering must not send seed data to an external search index.
+    config(['services.dallelni_search.meal_index_enabled' => false]);
     $this->seed(DatabaseSeeder::class);
     app()->setLocale('ar');
 

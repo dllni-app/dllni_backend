@@ -27,7 +27,7 @@ final class DeliveryOrderPolicy
 
     public function create(User $user): bool
     {
-        return $user->can(PermissionGroup::DeliveryOrders->value.'.create');
+        return false;
     }
 
     public function update(User $user, DeliveryOrder $deliveryOrder): bool
@@ -62,9 +62,11 @@ final class DeliveryOrderPolicy
     {
         // No permission grants to operations staff; existing company owners and
         // platform administrators with order-update authority only.
-        return $this->update($user, $deliveryOrder)
-            && ($user->hasAnyRole(['admin', 'Super Admin']) || ($user->hasRole('delivery_company_admin')
-                && (int) $deliveryOrder->company?->owner_user_id === (int) $user->id));
+        // Reject other roles before resolving company context. Platform support
+        // staff can legitimately open the order but are not company members.
+        return ($user->hasAnyRole(['admin', 'Super Admin']) || ($user->hasRole('delivery_company_admin')
+                && (int) $deliveryOrder->company?->owner_user_id === (int) $user->id))
+            && $this->update($user, $deliveryOrder);
     }
 
     private function belongsToUserCompany(User $user, DeliveryOrder $deliveryOrder): bool

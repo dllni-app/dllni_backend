@@ -5,26 +5,28 @@ declare(strict_types=1);
 namespace App\Filament\Widgets;
 
 use App\Enums\SystemAlertStatus;
+use App\Enums\SupportCaseStatus;
+use App\Enums\SupportCasePriority;
+use App\Filament\Resources\SupportCases\SupportCaseResource;
+use App\Models\SupportCase;
+use App\Filament\Company\Support\OperationalOrders;
+use App\Filament\Pages\CleaningOverview;
 use App\Filament\Pages\DeliveryOperationsHub;
 use App\Filament\Pages\RestaurantSectionHub;
 use App\Filament\Pages\SupermarketSectionHub;
 use App\Filament\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\SmOrders\SmOrderResource;
+use App\Filament\Resources\SmOrders\Tables\SmOrdersTable;
 use App\Filament\Resources\SystemAlerts\SystemAlertResource;
+use App\Filament\Support\CleaningDashboardSummary;
+use App\Filament\Support\RestaurantOrderAttention;
 use App\Models\SystemAlert;
 use Filament\Widgets\Widget;
-use Modules\Delivery\Enums\DeliveryOrderStatus;
-use Modules\Delivery\Models\DeliveryDriver;
 use Modules\Delivery\Models\DeliveryOrder;
-use Modules\Resturants\Enums\OrderStatus;
-use Modules\Resturants\Enums\RestaurantDisputeStatus;
 use Modules\Resturants\Models\Order;
-use Modules\Resturants\Models\RestaurantOrderDispute;
-use Modules\Supermarket\Enums\SmDisputeStatus;
 use Modules\Supermarket\Enums\SmOrderStatus;
 use Modules\Supermarket\Models\SmOrder;
-use Modules\Supermarket\Models\SmOrderDispute;
 
 final class PlatformOperationsOverviewWidget extends Widget
 {
@@ -39,96 +41,107 @@ final class PlatformOperationsOverviewWidget extends Widget
         $sections = [];
 
         if (OrderResource::canViewAny()) {
-            $late = Order::query()
-                ->whereIn('status', [OrderStatus::Accepted->value, OrderStatus::Preparing->value])
-                ->whereNotNull('estimated_ready_at')->where('estimated_ready_at', '<', now())->count();
-            $pending = Order::query()->where('status', OrderStatus::Pending->value)->count();
-            $disputes = RestaurantOrderDispute::query()->whereIn('status', [
-                RestaurantDisputeStatus::Open->value, RestaurantDisputeStatus::UnderReview->value,
-            ])->count();
+            $attention = RestaurantOrderAttention::query(Order::query());
+            $count = (clone $attention)->count();
+            $url = OrderResource::getUrl('index', ['tab' => 'attention']);
             $sections[] = [
-                'title' => 'المطاعم', 'tone' => 'primary', 'url' => RestaurantSectionHub::getUrl(),
+                'title' => 'المطاعم',
+                'url' => RestaurantSectionHub::canAccess() ? RestaurantSectionHub::getUrl() : OrderResource::getUrl('index'),
                 'metrics' => [
-                    ['label' => __('restaurant_admin.hub.kpis.pending_orders'), 'value' => $pending],
-                    ['label' => 'تحضير متأخر', 'value' => $late],
-                    ['label' => 'نزاعات مفتوحة', 'value' => $disputes],
+                    ['label' => 'طلبات نشطة', 'value' => RestaurantOrderAttention::active(Order::query())->count()],
+                    ['label' => 'تحتاج متابعة', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
                 ],
-                'items' => Order::query()
-                    ->whereIn('status', [OrderStatus::Accepted->value, OrderStatus::Preparing->value])
-                    ->whereNotNull('estimated_ready_at')->where('estimated_ready_at', '<', now())
-                    ->with('restaurant:id,name')->orderBy('estimated_ready_at')->limit(5)->get()
+                'attentionCount' => $count,
+                'attentionUrl' => $url,
+                'items' => $attention->with(['restaurant', 'disputes', 'deliveryOrder'])
+                    ->oldest('created_at')->orderBy('id')->limit(3)->get()
                     ->map(fn (Order $o): array => [
                         'label' => $o->order_number.' — '.($o->restaurant?->name ?? '—'),
-                        'meta' => 'الجاهزية المتوقعة: '.($o->estimated_ready_at?->format('Y-m-d H:i') ?? '—'),
+                        'meta' => RestaurantOrderAttention::label($o) ?? 'تحتاج متابعة',
                         'url' => OrderResource::getUrl('view', ['record' => $o]),
-                        'tone' => 'danger',
+                        'tone' => 'warning',
                     ])->all(),
             ];
+        } elseif (RestaurantSectionHub::canAccess()) {
+            $sections[] = $this->linkOnly('المطاعم', RestaurantSectionHub::getUrl());
         }
 
         if (SmOrderResource::canViewAny()) {
-            $late = SmOrder::query()
-                ->whereIn('status', [SmOrderStatus::Accepted->value, SmOrderStatus::Preparing->value])
-                ->whereNotNull('estimated_ready_at')->where('estimated_ready_at', '<', now())->count();
-            $ready = SmOrder::query()->where('status', SmOrderStatus::ReadyForPickup->value)->count();
-            $disputes = SmOrderDispute::query()->whereIn('status', [
-                SmDisputeStatus::Open->value, SmDisputeStatus::UnderReview->value,
-            ])->count();
+            $attention = SmOrdersTable::attentionQuery(SmOrder::query());
+            $count = (clone $attention)->count();
+            $url = SmOrderResource::getUrl('index', ['tab' => 'attention']);
             $sections[] = [
-                'title' => 'السوبرماركت', 'tone' => 'success', 'url' => SupermarketSectionHub::getUrl(),
+                'title' => 'السوبرماركت',
+                'url' => SupermarketSectionHub::canAccess() ? SupermarketSectionHub::getUrl() : SmOrderResource::getUrl('index'),
                 'metrics' => [
-                    ['label' => 'تحضير متأخر', 'value' => $late],
-                    ['label' => 'جاهزة للاستلام', 'value' => $ready],
-                    ['label' => 'نزاعات مفتوحة', 'value' => $disputes],
+                    ['label' => 'طلبات نشطة', 'value' => SmOrder::query()->whereNotIn('status', [SmOrderStatus::Completed->value, SmOrderStatus::Cancelled->value])->count()],
+                    ['label' => 'تحتاج متابعة', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
                 ],
-                'items' => SmOrder::query()
-                    ->where('status', SmOrderStatus::ReadyForPickup->value)
-                    ->with('store:id,name')->orderBy('ready_for_pickup_at')->limit(5)->get()
+                'attentionCount' => $count,
+                'attentionUrl' => $url,
+                'items' => $attention->with(['store', 'disputes', 'deliveryOrder'])
+                    ->oldest('created_at')->orderBy('id')->limit(3)->get()
                     ->map(fn (SmOrder $o): array => [
                         'label' => $o->order_number.' — '.($o->store?->name ?? '—'),
-                        'meta' => 'جاهز منذ: '.($o->ready_for_pickup_at?->format('Y-m-d H:i') ?? '—'),
+                        'meta' => SmOrdersTable::attentionLabel($o),
                         'url' => SmOrderResource::getUrl('view', ['record' => $o]),
+                        'tone' => 'warning',
+                    ])->all(),
+            ];
+        } elseif (SupermarketSectionHub::canAccess()) {
+            $sections[] = $this->linkOnly('السوبرماركت', SupermarketSectionHub::getUrl());
+        }
+
+        if (CleaningOverview::hasCleaningAccess()) {
+            $summary = CleaningDashboardSummary::bookings();
+            $sections[] = $summary === null
+                ? $this->linkOnly('التنظيف', CleaningOverview::getUrl())
+                : ['title' => 'التنظيف', 'url' => CleaningOverview::getUrl(), ...$summary,
+                    'metrics' => array_slice($summary['metrics'], 0, 2)];
+        }
+
+        if (DeliveryOrderResource::canViewAny()) {
+            $attention = OperationalOrders::query(DeliveryOrder::query(), 'attention');
+            $count = (clone $attention)->count();
+            $url = DeliveryOrderResource::getUrl('index', ['tab' => 'attention']);
+            $sections[] = [
+                'title' => 'التوصيل',
+                'url' => DeliveryOperationsHub::canAccess() ? DeliveryOperationsHub::getUrl() : DeliveryOrderResource::getUrl('index'),
+                'metrics' => [
+                    ['label' => 'طلبات توصيل نشطة', 'value' => OperationalOrders::query(DeliveryOrder::query(), 'active')->count()],
+                    ['label' => 'تحتاج متابعة', 'value' => $count, 'url' => $url, 'tone' => $count > 0 ? 'warning' : 'neutral'],
+                ],
+                'attentionCount' => $count,
+                'attentionUrl' => $url,
+                'items' => OperationalOrders::withAttentionReason($attention, null)
+                    ->with('company:id,name')->orderBy('attention_priority')->orderBy('updated_at')->orderBy('id')->limit(3)->get()
+                    ->map(fn (DeliveryOrder $o): array => [
+                        'label' => $o->order_number.' — '.($o->company?->name ?? '—'),
+                        'meta' => OperationalOrders::reason($o) ?? '—',
+                        'url' => DeliveryOrderResource::getUrl('view', ['record' => $o]),
                         'tone' => 'warning',
                     ])->all(),
             ];
         }
 
-        if (DeliveryOrderResource::canViewAny()) {
-            $stopped = DeliveryOrder::query()->where('status', DeliveryOrderStatus::Stopped->value)->count();
-            $noDriver = DeliveryOrder::query()
-                ->whereIn('status', [DeliveryOrderStatus::Dispatching->value, DeliveryOrderStatus::Offered->value])
-                ->whereNull('driver_id')->count();
-            $stale = DeliveryDriver::query()->where('is_active', true)
-                ->whereIn('availability_status', ['available', 'online', 'busy'])
-                ->where(fn ($q) => $q->whereNull('last_seen_at')->orWhere('last_seen_at', '<=', now()->subMinutes(15)))->count();
-            $sections[] = [
-                'title' => 'التوصيل', 'tone' => 'warning', 'url' => DeliveryOperationsHub::getUrl(),
-                'metrics' => [
-                    ['label' => 'طلبات متوقفة', 'value' => $stopped],
-                    ['label' => 'بدون مندوب', 'value' => $noDriver],
-                    ['label' => 'مندوبيـن بظهور قديم', 'value' => $stale],
-                ],
-                'items' => DeliveryOrder::query()->where('status', DeliveryOrderStatus::Stopped->value)
-                    ->with('company:id,name')->latest('stopped_at')->limit(5)->get()
-                    ->map(fn (DeliveryOrder $o): array => [
-                        'label' => $o->order_number.' — '.($o->company?->name ?? '—'),
-                        'meta' => $o->stop_reason ?: 'توقف الإسناد',
-                        'url' => DeliveryOrderResource::getUrl('view', ['record' => $o]),
-                        'tone' => 'danger',
-                    ])->all(),
-            ];
-        }
+        $alerts = SystemAlertResource::canViewAny() ? [
+            'count' => SystemAlert::query()->whereIn('status', [
+                SystemAlertStatus::New->value, SystemAlertStatus::Acknowledged->value,
+            ])->count(),
+            'url' => SystemAlertResource::getUrl('index', ['tab' => 'open']),
+        ] : null;
 
-        $alerts = null;
-        if (SystemAlertResource::canViewAny()) {
-            $alerts = [
-                'count' => SystemAlert::query()->whereIn('status', [
-                    SystemAlertStatus::New->value, SystemAlertStatus::Acknowledged->value,
-                ])->count(),
-                'url' => SystemAlertResource::getUrl('index'),
-            ];
-        }
+        $urgentSupport = SupportCaseResource::canViewAny() ? [
+            'count' => SupportCase::query()->where('priority', SupportCasePriority::Critical->value)
+                ->whereIn('status', SupportCaseStatus::activeValues())->count(),
+            'url' => SupportCaseResource::getUrl('index', ['tab' => 'urgent']),
+        ] : null;
 
-        return ['sections' => $sections, 'alerts' => $alerts];
+        return ['sections' => $sections, 'alerts' => $alerts, 'urgentSupport' => $urgentSupport];
+    }
+
+    private function linkOnly(string $title, string $url): array
+    {
+        return ['title' => $title, 'url' => $url, 'metrics' => [], 'attentionCount' => null, 'attentionUrl' => null, 'items' => []];
     }
 }

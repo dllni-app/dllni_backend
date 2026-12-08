@@ -16,10 +16,11 @@ final class SmStoreTrustLogsTable
         return $table
             ->columns([
                 TextColumn::make('store.name')->label(__('supermarket_admin.infolist.name'))->searchable()->sortable()->placeholder('—'),
-                TextColumn::make('event_type')->label(__('supermarket_admin.infolist.event_type'))->searchable()->sortable()->placeholder('—'),
+                TextColumn::make('event_type')->label(__('supermarket_admin.infolist.event_type'))->searchable()->sortable()->placeholder('—')
+                    ->formatStateUsing(fn (string $state): string => $state === 'admin_manual_adjustment' ? __('supermarket_admin.trust.manual_adjustment') : \Illuminate\Support\Str::headline($state)),
                 TextColumn::make('score_delta')->label(__('supermarket_admin.infolist.score_delta'))->sortable()->placeholder('—'),
                 TextColumn::make('score_after')->label(__('supermarket_admin.infolist.score_after'))->sortable()->placeholder('—'),
-                TextColumn::make('notes')->label(__('supermarket_admin.infolist.notes'))->limit(40)->placeholder('—'),
+                TextColumn::make('notes')->label(__('supermarket_admin.infolist.notes'))->wrap()->placeholder('—'),
                 TextColumn::make('created_at')->label(__('supermarket_admin.infolist.created_at'))->dateTime('Y-m-d H:i')->sortable(),
             ])
             ->modifyQueryUsing(fn ($query) => $query->with('store'))
@@ -32,6 +33,6 @@ final class SmStoreTrustLogsTable
             ])
             ->recordActions([
                 ViewAction::make(),
-            ]);
+            ])->defaultSort('created_at', 'desc');
     }
 }

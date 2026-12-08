@@ -37,7 +37,26 @@ final class ViewSupportCase extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        $links = [
+            Action::make('delivery_order')
+                ->label(__('admin_resources.delivery_order.singular'))
+                ->visible(fn (): bool => $this->record->booking instanceof \Modules\Delivery\Models\DeliveryOrder
+                    && \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::canView($this->record->booking))
+                ->url(fn (): string => \App\Filament\Resources\DeliveryOrders\DeliveryOrderResource::getUrl('view', ['record' => $this->record->booking_id])),
+            Action::make('canonical_delivery_dispute')
+                ->label(__('delivery_admin.operations.disputes'))
+                ->visible(fn (): bool => $this->deliveryDispute() !== null)
+                ->url(fn (): ?string => ($dispute = $this->deliveryDispute()) === null ? null
+                    : \App\Filament\Resources\DeliveryDisputes\DeliveryDisputeResource::getUrl('view', ['record' => $dispute])),
+        ];
+        // Any historical delivery dispute mirror is a read-only pointer.
+        // Never allow the generic support resolution to bypass the delivery workflow.
+        if (SupportCaseService::isDeliveryDisputeMirror($this->record)) {
+            return $links;
+        }
+
         return [
+            ...$links,
             Action::make('acknowledge')
                 ->label('استلام البلاغ')
                 ->icon('heroicon-o-hand-raised')
@@ -128,6 +147,16 @@ final class ViewSupportCase extends ViewRecord
                     $this->afterMutation('تم إغلاق البلاغ');
                 }),
         ];
+    }
+
+    private function deliveryDispute(): ?\App\Models\Dispute
+    {
+        if (! SupportCaseService::isDeliveryDisputeMirror($this->record)) {
+            return null;
+        }
+        $dispute = \App\Models\Dispute::query()->where('booking_type', 'delivery_order')
+            ->where('booking_id', $this->record->booking_id)->find($this->record->legacy_id);
+        return $dispute !== null && \App\Filament\Resources\DeliveryDisputes\DeliveryDisputeResource::canView($dispute) ? $dispute : null;
     }
 
     private function admin(): User

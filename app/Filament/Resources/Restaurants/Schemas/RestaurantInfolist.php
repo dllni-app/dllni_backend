@@ -21,6 +21,12 @@ final class RestaurantInfolist
                 Section::make('بيانات المطعم والتواصل')
                     ->schema([
                         TextEntry::make('name')->label('اسم المطعم'),
+                        TextEntry::make('administrative_status')->label('الحالة الإدارية')->badge()->state(fn (Restaurant $record): string => match (true) {
+                            $record->suspension_until?->isFuture() ?? false => 'موقوف إدارياً',
+                            ! $record->is_active => 'غير مفعّل',
+                            $record->is_temporarily_closed => 'مغلق مؤقتاً',
+                            default => 'مفعّل',
+                        }),
                         TextEntry::make('user.name')->label('المالك')->placeholder('—'),
                         TextEntry::make('phone')->label('هاتف المطعم')->placeholder('—'),
                         TextEntry::make('email')->label('البريد')->placeholder('—'),
@@ -33,7 +39,7 @@ final class RestaurantInfolist
                                 ? $record->latitude.', '.$record->longitude
                                 : '—'),
                     ])
-                    ->columns(4),
+                    ->columns(3),
 
                 Section::make(__('restaurant_admin.infolist.governance'))
                     ->schema([
@@ -46,7 +52,7 @@ final class RestaurantInfolist
                         TextEntry::make('reputation_score')->label(__('restaurant_admin.infolist.reputation_score'))->suffix(' / 100'),
                         TextEntry::make('visibility_score')->label(__('restaurant_admin.infolist.visibility_score')),
                     ])
-                    ->columns(3),
+                    ->columns(3)->collapsible()->collapsed(),
 
                 Section::make('المتابعة التشغيلية')
                     ->description('قراءة مباشرة من بيانات المطعم والطلبات، بدون إنشاء دورة تشغيل موازية في لوحة الإدارة.')
@@ -76,8 +82,6 @@ final class RestaurantInfolist
                                 OrderStatus::ReadyForPickup->value,
                                 OrderStatus::PickedUp->value,
                             ])->count()),
-                        TextEntry::make('low_stock_count')->label('منتجات منخفضة المخزون')->badge()
-                            ->state(fn (Restaurant $record): int => $record->products()->whereColumn('stock_quantity', '<=', 'low_stock_threshold')->count()),
                         TextEntry::make('open_disputes_count')->label('نزاعات مفتوحة')->badge()
                             ->state(fn (Restaurant $record): int => $record->orders()->whereHas('disputes', fn ($q) => $q->whereIn('status', [
                                 RestaurantDisputeStatus::Open->value,
@@ -122,17 +126,17 @@ final class RestaurantInfolist
                                 ->where('created_at', '>=', now()->subDays(29)->startOfDay())
                                 ->sum('commission_amount'), 2).' ل.س'),
                         TextEntry::make('unsnapshotted_orders_count')
-                            ->label('طلبات مكتملة بدون snapshot')->badge()
+                            ->label('طلبات مكتملة دون تفاصيل مالية محفوظة')->badge()
                             ->state(fn (Restaurant $record): int => $record->orders()
                                 ->where('status', OrderStatus::Completed->value)
                                 ->whereNull('financial_snapshot')
                                 ->count()),
                     ])
-                    ->columns(4),
+                    ->columns(4)->collapsible()->collapsed(),
 
                 Section::make('مؤشرات الأداء')
                     ->schema([
-                        TextEntry::make('kpi_completed_orders')->label('إجمالي المهام المكتملة')
+                        TextEntry::make('kpi_completed_orders')->label('إجمالي الطلبات المكتملة')
                             ->state(fn (Restaurant $record): int => $record->orders()->where('status', OrderStatus::Completed->value)->count()),
                         TextEntry::make('kpi_acceptance_rate')->label('نسبة قبول الطلبات')->suffix('%')
                             ->state(function (Restaurant $record): float {
@@ -156,7 +160,7 @@ final class RestaurantInfolist
                             }),
                         TextEntry::make('average_rating')->label('متوسط التقييم العام'),
                     ])
-                    ->columns(4),
+                    ->columns(4)->collapsible()->collapsed(),
             ]);
     }
 }

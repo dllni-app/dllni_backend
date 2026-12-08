@@ -10,9 +10,9 @@ use Modules\Supermarket\Models\SmStore;
 
 final class SmStoreStaffSeeder extends Seeder
 {
-    public function run(): void
+    public function run(?string $onlyStore = null): void
     {
-        $stores = SmStore::query()->get();
+        $stores = SmStore::query()->when($onlyStore !== null, fn ($q) => $q->where('slug', $onlyStore))->get();
 
         foreach ($stores as $store) {
             if ($store->staff()->exists()) {

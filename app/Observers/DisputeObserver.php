@@ -11,6 +11,13 @@ use Modules\Delivery\Services\DeliveryDisputeService;
 
 final class DisputeObserver
 {
+    public function creating(Dispute $dispute): void
+    {
+        if ($dispute->booking_type === 'delivery_order') {
+            app(DeliveryDisputeService::class)->captureAttribution($dispute);
+        }
+    }
+
     public function created(Dispute $dispute): void
     {
         NotifyWorkerDisputeOpenedJob::dispatch($dispute->id);

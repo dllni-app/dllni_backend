@@ -7,7 +7,6 @@ namespace App\Filament\Resources\SmCategories\Pages;
 use App\Filament\Pages\SupermarketSectionHub;
 use App\Filament\Resources\SmCategories\SmCategoryResource;
 use Filament\Actions\Action;
-use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 
 final class ListSmCategories extends ListRecords
@@ -22,7 +21,6 @@ final class ListSmCategories extends ListRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make(),
             Action::make('supermarketHub')
                 ->label(__('supermarket_admin.hub.back_to_hub'))
                 ->icon('heroicon-o-arrow-left')

@@ -148,23 +148,25 @@ final class CleaningMaterialQuoteService
     }
 
     /** Exact published rule evaluation, with the same precedence as the existing estimator. */
-    public function snapshotQuantity(iterable $rules, array $roomBreakdown, string $mode, string $unitCode): string
+    public function snapshotQuantity(iterable $rules, array $roomBreakdown, string $mode, string $unitCode, string $additional = '0.00000'): string
     {
-        $quantity = '0.000';
+        // Round the aggregate once to the supported stock precision.
+        $quantity = bcadd($additional, '0', 5);
         foreach ($roomBreakdown as $roomType => $sizes) {
             foreach ($sizes as $size => $count) {
                 $rule = $this->selectRule($rules, $roomType, $size, $mode);
                 if ($rule !== null) {
-                    $quantity = bcadd($quantity, bcmul((string) $rule->quantity_per_room, (string) $count, 3), 3);
+                    $quantity = bcadd($quantity, bcmul((string) $rule->quantity_per_room, (string) $count, 5), 5);
                 }
             }
         }
         if (in_array(mb_strtolower($unitCode), ['pack', 'package', 'bottle', 'piece'], true)
-            && bccomp($quantity, bcdiv($quantity, '1', 0), 3) > 0) {
-            $quantity = bcadd(bcdiv($quantity, '1', 0), '1', 3);
+            && bccomp($quantity, bcdiv($quantity, '1', 0), 5) > 0) {
+            return bcadd(bcdiv($quantity, '1', 0), '1', 3);
         }
 
-        return $quantity;
+        $rounded = bcdiv($quantity, '1', 3);
+        return bccomp($quantity, $rounded, 5) > 0 ? bcadd($rounded, '0.001', 3) : $rounded;
     }
 
     /** Equal-priority conflicts must not depend on insertion order or a stock SKU. */

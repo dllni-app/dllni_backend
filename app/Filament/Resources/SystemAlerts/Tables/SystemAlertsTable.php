@@ -59,6 +59,18 @@ final class SystemAlertsTable
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('booking_type')->label('القسم')->options([
+                    'cleaning' => 'التنظيف',
+                    'restaurant_order' => 'المطاعم',
+                    'supermarket_order' => 'السوبرماركت',
+                    'delivery_order' => 'التوصيل',
+                ])->query(fn (\Illuminate\Database\Eloquent\Builder $query, array $data): \Illuminate\Database\Eloquent\Builder => match ($data['value'] ?? null) {
+                    'cleaning' => $query->whereIn('booking_type', ['cleaning_booking', \Modules\Cleaning\Models\CleaningBooking::class, 'event_booking', \Modules\Cleaning\Models\EventBooking::class]),
+                    'restaurant_order' => $query->whereIn('booking_type', ['restaurant_order', \Modules\Resturants\Models\Order::class]),
+                    'supermarket_order' => $query->whereIn('booking_type', ['supermarket_order', \Modules\Supermarket\Models\SmOrder::class]),
+                    'delivery_order' => $query->whereIn('booking_type', ['delivery_order', \Modules\Delivery\Models\DeliveryOrder::class]),
+                    default => $query,
+                }),
                 SelectFilter::make('status')
                     ->label(__('cleaning_admin.system_alerts.fields.status'))
                     ->options(collect(SystemAlertStatus::cases())->mapWithKeys(fn (SystemAlertStatus $case): array => [$case->value => $case->label()])->all()),
@@ -68,38 +80,7 @@ final class SystemAlertsTable
             ])
             ->recordActions([
                 ViewAction::make()->label(__('cleaning_admin.shared.actions.view')),
-                Action::make('acknowledge')
-                    ->label('استلام')
-                    ->color('warning')
-                    ->visible(fn (SystemAlert $record): bool => SystemAlertResource::canUpdateAlerts() && $record->status === SystemAlertStatus::New)
-                    ->requiresConfirmation()
-                    ->action(function (SystemAlert $record): void {
-                        $before=$record->status?->value;
-                        $record->update([
-                            'status'=>SystemAlertStatus::Acknowledged->value,
-                            'acknowledged_at'=>now(),
-                            'acknowledged_by'=>auth()->id(),
-                        ]);
-                        activity('system_alerts')->performedOn($record)->causedBy(auth()->user())->withProperties(['from'=>$before,'to'=>'acknowledged'])->log('system_alert_acknowledged');
-                        Notification::make()->title('تم استلام التنبيه')->success()->send();
-                    }),
-                Action::make('resolve')
-                    ->label('حل')
-                    ->color('success')
-                    ->visible(fn (SystemAlert $record): bool => SystemAlertResource::canUpdateAlerts() && $record->status !== SystemAlertStatus::Resolved)
-                    ->form([Textarea::make('resolution_note')->label('ملاحظة الحل')->required()->maxLength(2000)])
-                    ->requiresConfirmation()
-                    ->action(function (SystemAlert $record, array $data): void {
-                        $before=$record->status?->value;
-                        $record->update([
-                            'status'=>SystemAlertStatus::Resolved->value,
-                            'resolved_at'=>now(),
-                            'resolved_by'=>auth()->id(),
-                            'resolution_note'=>trim((string)$data['resolution_note']),
-                        ]);
-                        activity('system_alerts')->performedOn($record)->causedBy(auth()->user())->withProperties(['from'=>$before,'to'=>'resolved','note'=>$data['resolution_note']])->log('system_alert_resolved');
-                        Notification::make()->title('تم حل التنبيه')->success()->send();
-                    }),
+                ...\App\Filament\Support\SystemAlertActions::make(),
             ])
             ->defaultSort('created_at', 'desc');
     }

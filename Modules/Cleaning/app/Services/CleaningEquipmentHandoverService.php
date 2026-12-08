@@ -95,6 +95,9 @@ final class CleaningEquipmentHandoverService
                 ? $booking->sessions()->whereKey($reservation->cleaning_booking_session_id)->lockForUpdate()->firstOrFail()
                 : null;
             $locked = CleaningEquipmentReservation::query()->whereKey($reservation->id)->lockForUpdate()->firstOrFail();
+            if ($locked->payment_quote_id !== null) {
+                throw ValidationException::withMessages(['equipment' => ['Payment holds cannot be handed over.']]);
+            }
             if ($locked->status === 'handed_over' || $locked->status === 'acknowledged') {
                 return $locked;
             }

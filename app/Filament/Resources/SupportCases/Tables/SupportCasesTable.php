@@ -54,7 +54,7 @@ final class SupportCasesTable
                 TextColumn::make('reporter_role')
                     ->label('مصدر البلاغ')
                     ->badge()
-                    ->formatStateUsing(fn ($state): string => $state?->label() ?? (string) $state),
+                    ->formatStateUsing(fn ($state): string => $state?->label() ?? (string) $state)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('booking_reference')
                     ->label('رقم الطلب / الحجز')
                     ->getStateUsing(fn (SupportCase $record): string => SupportCaseBookingPresentation::reference($record))
@@ -62,21 +62,21 @@ final class SupportCasesTable
                 TextColumn::make('reporter.name')
                     ->label('المبلّغ')
                     ->placeholder('-')
-                    ->searchable(),
+                    ->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('reporter.phone')
                     ->label('هاتف المبلّغ')
                     ->placeholder('-')
-                    ->copyable(),
+                    ->copyable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('other_party_phone')
                     ->label('هاتف الطرف المرتبط')
                     ->getStateUsing(fn (SupportCase $record): ?string => SupportCaseBookingPresentation::counterpartPhone($record))
                     ->placeholder('-')
-                    ->copyable(),
+                    ->copyable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('category')
                     ->label('التصنيف')
                     ->badge()
                     ->formatStateUsing(fn ($state, SupportCase $record): string => self::categoryLabel($record, (string) $state))
-                    ->color('gray'),
+                    ->color('gray')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('status')
                     ->label('الحالة')
                     ->badge()
@@ -91,7 +91,7 @@ final class SupportCasesTable
                     }),
                 TextColumn::make('created_at')
                     ->label('تاريخ الإنشاء')
-                    ->dateTime('Y-m-d H:i')
+                    ->dateTime('d/m/Y H:i')
                     ->sortable(),
             ])
             ->filters([

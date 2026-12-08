@@ -24,14 +24,9 @@ final class SystemAlertResource extends Resource
 
     protected static ?int $navigationSort = 5;
 
-    public static function shouldRegisterNavigation(): bool
-    {
-        return false;
-    }
-
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::general();
+        return \App\Filament\Support\AdminNavigationGroup::support();
     }
 
     public static function getNavigationLabel(): string

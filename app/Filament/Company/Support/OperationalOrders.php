@@ -19,13 +19,21 @@ final class OperationalOrders
                     $attention->orWhere($scope);
                 }
             }),
+            'assigned' => $query->activeAssignment(),
+            'custody' => DeliveryOperationalAttention::outstandingCustody($query),
             'active' => $query->whereIn('status', [...self::prePickupStatuses(), DeliveryOrderStatus::PickedUp->value, DeliveryOrderStatus::ReturningToMerchant->value]),
             'completed_today' => $query->where('status', DeliveryOrderStatus::Completed->value)->where('completed_at', '>=', today())->where('completed_at', '<', today()->addDay()),
             'completed' => $query->whereIn('status', [DeliveryOrderStatus::Delivered->value, DeliveryOrderStatus::Completed->value]),
             'closed' => $query->whereIn('status', [DeliveryOrderStatus::Cancelled->value, DeliveryOrderStatus::Rejected->value, DeliveryOrderStatus::ReturnedToMerchant->value]),
             'history' => $query->whereIn('status', [DeliveryOrderStatus::Delivered->value, DeliveryOrderStatus::Completed->value, DeliveryOrderStatus::Cancelled->value, DeliveryOrderStatus::Rejected->value, DeliveryOrderStatus::ReturnedToMerchant->value]),
-            default => $query,
+            default => isset(self::attentionScopes()[$bucket]) ? self::attentionScopes()[$bucket]($query) : $query,
         };
+    }
+
+    public static function attentionOptions(): array
+    {
+        return collect(array_keys(self::attentionScopes()))
+            ->mapWithKeys(fn (string $key): array => [$key => __('delivery_company.workspace.'.$key)])->all();
     }
 
     private static function prePickupStatuses(): array
@@ -47,7 +55,7 @@ final class OperationalOrders
     }
 
     /** Project the same predicates used by the attention filter in one SQL query. */
-    public static function withAttentionReason(Builder $query, int $companyId): Builder
+    public static function withAttentionReason(Builder $query, ?int $companyId): Builder
     {
         if ($query->getQuery()->columns === null) {
             $query->select('delivery_orders.*');
@@ -55,7 +63,7 @@ final class OperationalOrders
         $cases = [];
         $bindings = [];
         foreach (array_values(self::attentionScopes()) as $index => $scope) {
-            $matching = DeliveryOrder::query()->where('company_id', $companyId)->select('delivery_orders.id');
+            $matching = DeliveryOrder::query()->when($companyId !== null, fn (Builder $q) => $q->where('company_id', $companyId))->select('delivery_orders.id');
             $scope($matching);
             $cases[] = 'when delivery_orders.id in ('.$matching->toSql().') then '.($index + 1);
             array_push($bindings, ...$matching->getBindings());
@@ -71,6 +79,18 @@ final class OperationalOrders
         }
         $key = array_keys(self::attentionScopes())[(int) $priority - 1] ?? null;
         return $key === null ? null : __('delivery_company.workspace.'.$key);
+    }
+
+    /** All existing attention predicates for the detail screen, not a new severity policy. */
+    public static function reasons(DeliveryOrder $order): array
+    {
+        $reasons = [];
+        foreach (self::attentionScopes() as $key => $scope) {
+            if ($scope(DeliveryOrder::query()->whereKey($order->id))->exists()) {
+                $reasons[] = __('delivery_company.workspace.'.$key);
+            }
+        }
+        return $reasons;
     }
 
     public static function statusColor(?string $status): string

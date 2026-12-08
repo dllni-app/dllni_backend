@@ -37,12 +37,12 @@ final class DeliveryOrdersTable
                     ->searchable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('source_type')
                     ->label(__('delivery_company.orders.fields.source_type'))
-                    ->state(fn (DeliveryOrder $record): string => $record->source_type ?? 'manual')
+                    ->state(fn (DeliveryOrder $record): string => $record->source_type ?? 'unknown')
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => match ($state) {
                         'restaurant_order' => __('delivery_company.orders.sources.restaurant'),
                         'supermarket_order' => __('delivery_company.orders.sources.supermarket'),
-                        default => __('delivery_company.orders.sources.manual'),
+                        default => __('delivery_company.orders.sources.unknown'),
                     }),
                 TextColumn::make('status')
                     ->label(__('delivery_company.orders.fields.status'))
@@ -78,11 +78,9 @@ final class DeliveryOrdersTable
                     ->options([
                         'restaurant_order' => __('delivery_company.orders.sources.restaurant'),
                         'supermarket_order' => __('delivery_company.orders.sources.supermarket'),
-                        'manual' => __('delivery_company.orders.sources.manual'),
                     ])->query(function (Builder $query, array $data): Builder {
                         $value = $data['value'] ?? null;
                         return match ($value) {
-                            'manual' => $query->where(fn (Builder $manual) => $manual->whereNull('source_type')->orWhereNotIn('source_type', ['restaurant_order', 'supermarket_order'])),
                             'restaurant_order', 'supermarket_order' => $query->where('source_type', $value),
                             default => $query,
                         };

@@ -44,17 +44,19 @@ final class DeliveryOrderService
      *     dropoffLatitude: float,
      *     dropoffLongitude: float,
      *     currency?: string|null,
-     *     sourceType?: string|null,
-     *     sourceId?: int|null,
+     *     sourceType: string,
+     *     sourceId: int,
      *     dispatchImmediately?: bool|null,
      * }  $payload
      */
     public function create(DeliveryCompany $company, array $payload, ?int $createdByUserId = null): DeliveryOrder
     {
-        if (! DeliveryWorkEligibility::mayReceiveWork($company)) {
-            throw new InvalidArgumentException('الشركة موقوفة ولا يمكنها إنشاء طلبات.');
+        $sourceType = $payload['sourceType'] ?? null;
+        $sourceId = $payload['sourceId'] ?? null;
+        if (! in_array($sourceType, ['restaurant_order', 'supermarket_order'], true)
+            || ! is_int($sourceId) || $sourceId <= 0) {
+            throw new InvalidArgumentException('A valid merchant order is required for delivery.');
         }
-
         $pricing = $this->pricingService->calculate(
             pickupLatitude: (float) $payload['pickupLatitude'],
             pickupLongitude: (float) $payload['pickupLongitude'],
@@ -68,7 +70,40 @@ final class DeliveryOrderService
             ? DeliveryOrderStatus::SearchingForDriver
             : DeliveryOrderStatus::WaitingMerchantReady;
 
-        $order = DB::transaction(function () use ($company, $payload, $createdByUserId, $pricing, $initialStatus): DeliveryOrder {
+        $created = false;
+        $order = DB::transaction(function () use ($company, $payload, $createdByUserId, $pricing, $initialStatus, $sourceType, $sourceId, &$created): DeliveryOrder {
+            // Serialize on the merchant order, including concurrent attempts to
+            // select different delivery companies for the same source.
+            $source = match ($sourceType) {
+                'restaurant_order' => Order::query()->lockForUpdate()->find($sourceId),
+                'supermarket_order' => SmOrder::query()->lockForUpdate()->find($sourceId),
+            };
+            if ($source === null || $createdByUserId === null
+                || (int) ($source instanceof Order ? $source->user_id : $source->customer_id) !== $createdByUserId) {
+                throw new InvalidArgumentException('Delivery source does not belong to the customer.');
+            }
+            $existing = DeliveryOrder::query()->where('source_type', $sourceType)->where('source_id', $sourceId)->lockForUpdate()->first();
+            if ($existing !== null) {
+                return $existing;
+            }
+            if ($source instanceof Order && $source->order_type !== \Modules\Resturants\Enums\OrderType::Delivery) {
+                throw new InvalidArgumentException('The restaurant order is not a delivery order.');
+            }
+            $status = $source->status?->value ?? (string) $source->status;
+            if (! in_array($status, ['pending', 'accepted', 'preparing', 'ready_for_pickup'], true)
+                || ($initialStatus === DeliveryOrderStatus::SearchingForDriver && $status === 'pending')) {
+                throw new InvalidArgumentException('The merchant order is not eligible for delivery.');
+            }
+            $section = $source instanceof Order ? 'restaurant' : 'supermarket';
+            if (\Modules\User\Services\CommercePaymentAdmission::required() || $source->payment_checkout_id !== null) {
+                // The existing paid finalizer writes the merchant order before
+                // its receipt/allocation. Do not require a completed projection
+                // until that transaction has finished.
+                if (! app(\Modules\User\Services\CommercePaymentAdmission::class)->finalizingSection($section)
+                    && ! in_array(\App\Services\Payments\OperationalCustomerPayment::merchant($source)['status'], ['paid', 'no_charge'], true)) {
+                    throw new InvalidArgumentException('Verified merchant checkout is required for delivery.');
+                }
+            }
             if (DeliveryWorkEligibility::lockCompanyForNewWork((int) $company->id) === null) {
                 throw new InvalidArgumentException(__('delivery_company.workspace.retry_unavailable'));
             }
@@ -89,8 +124,8 @@ final class DeliveryOrderService
                 'currency' => $pricing['currency'],
                 'status' => DeliveryOrderStatus::New->value,
                 'created_by_user_id' => $createdByUserId,
-                'source_type' => $payload['sourceType'] ?? null,
-                'source_id' => $payload['sourceId'] ?? null,
+                'source_type' => $payload['sourceType'],
+                'source_id' => $payload['sourceId'],
             ]);
 
             $this->recordStatusChange(
@@ -106,10 +141,11 @@ final class DeliveryOrderService
                     : 'تم احتساب السعر وبدأ البحث عن مندوب',
             ]);
 
+            $created = true;
             return $order->fresh();
         });
 
-        if ($dispatchImmediately) {
+        if ($created && $dispatchImmediately) {
             DispatchDeliveryOrderJob::dispatch($order->id)->afterCommit();
         }
 
@@ -126,22 +162,42 @@ final class DeliveryOrderService
 
     public function canDispatchSource(DeliveryOrder $order): bool
     {
-        if (! in_array($order->source_type, ['restaurant_order', 'supermarket_order'], true)) {
-            return true;
-        }
-        $source = $order->source;
-        if (! ($source instanceof Order || $source instanceof SmOrder)) {
+        $source = $this->matchingMerchantSource($order);
+        if ($source === null) {
             return false;
         }
         return ! $this->hasCustodyEvidence($order)
             && in_array($source->status?->value ?? (string) $source->status, ['accepted', 'preparing', 'ready_for_pickup'], true);
     }
 
+    private function matchingMerchantSource(DeliveryOrder $order): Order|SmOrder|null
+    {
+        if (! in_array($order->source_type, ['restaurant_order', 'supermarket_order'], true)) {
+            return null;
+        }
+        $source = $order->source;
+        if (! ($source instanceof Order || $source instanceof SmOrder)
+            || ($source instanceof Order && $source->order_type !== \Modules\Resturants\Enums\OrderType::Delivery)
+            || ($order->created_by_user_id !== null && (int) $order->created_by_user_id !== (int) ($source instanceof Order ? $source->user_id : $source->customer_id))) {
+            return null;
+        }
+        return $source;
+    }
+
+    /** Pickup can follow a confirmed merchant handover, unlike new dispatch. */
+    public function canPickupSource(DeliveryOrder $order): bool
+    {
+        $source = $this->matchingMerchantSource($order);
+        return $source !== null
+            && in_array($source->status?->value ?? (string) $source->status, ['ready_for_pickup', 'picked_up', 'completed'], true);
+    }
+
     private function hasCustodyEvidence(DeliveryOrder $order): bool
     {
+        $source = in_array($order->source_type, ['restaurant_order', 'supermarket_order'], true) ? $order->source : null;
         return $order->picked_up_at !== null
-            || data_get($order->source, 'picked_up_at') !== null
-            || data_get($order->source, 'store_handover_confirmed_at') !== null;
+            || data_get($source, 'picked_up_at') !== null
+            || data_get($source, 'store_handover_confirmed_at') !== null;
     }
 
     /** Read-side eligibility; cancel() still checks locked custody and state. */
@@ -326,6 +382,9 @@ final class DeliveryOrderService
             $order = DeliveryOrder::query()->lockForUpdate()->findOrFail($order->id);
             $this->assertAssignedDriver($order, $driverId);
             $this->assertCurrentStatus($order, DeliveryOrderStatus::Accepted);
+            if (! $this->canDispatchSource($order)) {
+                throw new InvalidArgumentException(__('delivery_company.workspace.recovery_unavailable'));
+            }
 
             $this->applyStatus($order, DeliveryOrderStatus::InProgress, [
                 'timestampColumn' => 'started_at',
@@ -689,16 +748,7 @@ final class DeliveryOrderService
 
     private function assertSourceReadyForPickup(DeliveryOrder $order): void
     {
-        $source = $order->relationLoaded('source') ? $order->source : $order->source()->first();
-
-        $status = $source?->status?->value ?? (string) ($source?->status ?? '');
-        $isReady = match (true) {
-            $source instanceof SmOrder => in_array($status, [SmOrderStatus::ReadyForPickup->value, SmOrderStatus::PickedUp->value, SmOrderStatus::Completed->value], true),
-            $source instanceof Order => in_array($status, [OrderStatus::ReadyForPickup->value, OrderStatus::PickedUp->value, OrderStatus::Completed->value], true),
-            default => true,
-        };
-
-        if (! $isReady) {
+        if (! $this->canPickupSource($order)) {
             throw new MerchantNotReadyException();
         }
     }

@@ -55,6 +55,16 @@ final class CreateDeliveryDispute extends CreateRecord
         return $data;
     }
 
+    protected function handleRecordCreation(array $data): \Illuminate\Database\Eloquent\Model
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($data): Dispute {
+            $companyId = app(DeliveryCompanyContextService::class)->companyIdForUser(auth()->user());
+            abort_unless(auth()->user()?->can('delivery_disputes.create'), 403);
+            DeliveryOrder::query()->where('company_id', $companyId)->lockForUpdate()->findOrFail($data['booking_id']);
+            return Dispute::query()->create($data);
+        }, 3);
+    }
+
     protected function getRedirectUrl(): string
     {
         /** @var Dispute $record */

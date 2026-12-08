@@ -93,6 +93,15 @@ final class CleaningV3AdminCatalogPublication
         // offered to new customers just because the immutable V3 hash matches.
         foreach ($version->items->where('is_enabled', true) as $item) {
             try {
+                if ($item->source_type === 'equipment') {
+                    // One out-of-service asset does not invalidate the catalog.
+                    // Selection and availability are enforced under asset locks.
+                    if (app(CleaningV3EquipmentPreviewService::class)->configuration($item) === null
+                        || app(CleaningV3EquipmentPreviewService::class)->serviceKeys($item) === null) {
+                        return null;
+                    }
+                    continue;
+                }
                 app(CleaningV3CatalogDraftValidator::class)->assertActiveSource($item->source_type, (int) $item->source_id);
                 if (app(CleaningV3MaterialSupply::class)->isCostOnly($item)) {
                     $type = \Modules\Cleaning\Models\CleaningMaterialType::query()->with('unit')->find($item->source_id);
@@ -148,6 +157,10 @@ final class CleaningV3AdminCatalogPublication
             }
         }
         foreach ($enabled as $item) {
+            if ($item->source_type === 'equipment') {
+                // Internal pools are checked by the draft validator, not the form serializer.
+                continue;
+            }
             $field = $fields->get($item->item_key);
             $key = $item->item_key;
             if (! ($field['supportedByServer'] ?? false)) {
@@ -158,6 +171,11 @@ final class CleaningV3AdminCatalogPublication
                 continue;
             }
             $rules = $item->tariffRules->where('is_enabled', true);
+            if ($item->source_type === 'property' && $item->measurement_mode === 'fixed'
+                && ! $item->required && $rules->isEmpty()
+                && $fields->contains(fn ($other) => in_array($key, $other['propertyKeys'] ?? [], true))) {
+                continue;
+            }
             $input = $item->input_rules ?? [];
             if (in_array($item->source_type, ['event_type', 'hourly_worker'], true)) {
                 // Event schedule accepts 1..20 workers, half-hour steps,
@@ -246,6 +264,15 @@ final class CleaningV3AdminCatalogPublication
                     ->orderBy('id')->lockForUpdate()->get();
                 \Modules\Cleaning\Models\CleaningMaterialTypeQuantityRule::query()
                     ->whereIn('cleaning_material_type_id', $materialTypeIds)->orderBy('id')->lockForUpdate()->get();
+            }
+            $equipmentIds = [];
+            foreach ($items->where('is_enabled', true)->where('source_type', 'equipment') as $pool) {
+                $config = app(CleaningV3EquipmentPreviewService::class)->configuration($pool);
+                $equipmentIds = array_merge($equipmentIds, $config['assetIds'] ?? []);
+            }
+            if ($equipmentIds !== []) {
+                \Modules\Cleaning\Models\CleaningSpecialServiceEquipment::query()
+                    ->whereIn('id', array_unique($equipmentIds))->orderBy('id')->lockForUpdate()->get();
             }
             $actual = $this->manifest->fingerprint($version);
             if (! hash_equals($actual, $reviewedFingerprint)) {

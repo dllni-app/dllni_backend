@@ -83,7 +83,7 @@ final class CatalogPricingEditor extends RelationManager
                 ->helperText('يجب تحديد الحجم الصريح لبند الغرفة المعدود لتوفير مواد التنظيف.')
                 ->visible(static fn (Get $get): bool => $get('source_type') === 'room' && $get('measurement_mode') === 'count'),
             Toggle::make('required')->label('إلزامي')->default(false)
-                ->visible(static fn (Get $get): bool => $get('source_type') !== 'material'),
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['material', 'equipment'], true)),
             Toggle::make('is_enabled')->label('مفعّل في المسودة')->default(true),
             TextInput::make('sort_order')->label('الترتيب')->numeric()->minValue(0)->maxValue(65535)->default(0),
             Repeater::make('presets')
@@ -118,12 +118,33 @@ final class CatalogPricingEditor extends RelationManager
                 ->numeric()->minValue(0.01)->maxValue(9999999999)
                 ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['equipment', 'material', 'hourly_worker'], true)
                     && in_array($get('measurement_mode'), ['sqm', 'linear_meter', 'hour'], true)),
+            Repeater::make('input_rules.materialServiceQuantities')
+                ->label('مواد الخدمة الخاصة')
+                ->visible(static fn (Get $get): bool => $get('source_type') === 'special_service')
+                ->schema([
+                    Select::make('materialTypeId')->label('نوع المادة')
+                        ->options(fn (): array => CleaningMaterialType::query()->where('is_active', true)
+                            ->orderBy('name')->pluck('name', 'id')->all())
+                        ->required()->searchable(),
+                    TextInput::make('quantityPerUnit')->label('الكمية لكل وحدة من الخدمة')
+                        ->numeric()->minValue(0.001)->step(0.001)->required(),
+                ])->columns(2)->defaultItems(0)->reorderable(false)->columnSpanFull(),
             Select::make('input_rules.equipmentAssetIds')
                 ->label('معدات إضافية مماثلة في المخزون')
                 ->multiple()->searchable()
                 ->options(static fn (Get $get): array => self::equipmentChoices((int) $get('source_id')))
                 ->helperText('اختر الأصول المتطابقة فقط. الأصل الرئيسي محسوب تلقائياً.')
                 ->visible(static fn (Get $get): bool => $get('source_type') === 'equipment')
+                ->columnSpanFull(),
+            Select::make('input_rules.equipmentServiceKeys')
+                ->label('الخدمات التي تتطلب هذه المعدة')
+                ->multiple()->searchable()->preload()
+                ->options(fn (): array => $this->getOwnerRecord()->items()
+                    ->where('source_type', 'special_service')->where('is_enabled', true)
+                    ->orderBy('sort_order')->pluck('label_ar', 'item_key')->all())
+                ->required(static fn (Get $get): bool => $get('source_type') === 'equipment')
+                ->visible(static fn (Get $get): bool => $get('source_type') === 'equipment')
+                ->helperText('تُضاف المعدة تلقائياً عند اختيار أي خدمة مرتبطة، مرة واحدة لكل زيارة.')
                 ->columnSpanFull(),
             TextInput::make('input_rules.equipmentUnitPriceSyp')
                 ->label('سعر طلب قطعة من المعدات لكل زيارة (ل.س)')
@@ -297,14 +318,20 @@ final class CatalogPricingEditor extends RelationManager
             || ($data['source_type'] ?? null) === 'equipment') {
             unset($data['input_rules']['splitUnitQuantity']);
         }
+        if (($data['source_type'] ?? null) === 'special_service') {
+            $data['input_rules']['materialServiceQuantities'] = array_values($data['input_rules']['materialServiceQuantities'] ?? []);
+        } else {
+            unset($data['input_rules']['materialServiceQuantities']);
+        }
         if (($data['source_type'] ?? null) === 'equipment') {
             $data['measurement_mode'] = 'piece';
-            foreach (['scopeLabels', 'min', 'max', 'step', 'maxSelections'] as $key) {
+            $data['required'] = false;
+            foreach (['scopeLabels', 'min', 'max', 'step', 'maxSelections', 'propertyKeys'] as $key) {
                 unset($data['input_rules'][$key]);
             }
             $data['input_rules']['componentId'] = 'stepper';
         } else {
-            unset($data['input_rules']['equipmentAssetIds'], $data['input_rules']['equipmentUnitPriceSyp']);
+            unset($data['input_rules']['equipmentAssetIds'], $data['input_rules']['equipmentUnitPriceSyp'], $data['input_rules']['equipmentServiceKeys']);
         }
 
         return $data;

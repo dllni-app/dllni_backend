@@ -67,15 +67,18 @@ it('provides global delivery dispute visibility and audited status intervention'
         ->assertSee('DSP-ADMIN-001');
 
     Livewire::test(ViewDeliveryDispute::class, ['record' => $dispute->getRouteKey()])
-        ->callAction('change_status', data: [
-            'status' => DisputeStatus::Resolved->value,
-            'reason' => 'Reviewed by platform operations',
-        ])
-        ->assertHasNoActionErrors();
+        ->assertActionDoesNotExist('change_status')
+        ->callAction('start_review', data: ['reason' => 'Reviewed by platform operations'])
+        ->assertHasNoActionErrors()
+        ->callAction('decide', data: [
+            'resolution' => \App\Enums\DisputeResolution::Dismissed->value,
+            'reason' => 'Evidence did not support the complaint',
+        ])->assertHasNoActionErrors();
 
     $dispute->refresh();
 
-    expect($dispute->status)->toBe(DisputeStatus::Resolved)
+    expect($dispute->status)->toBe(DisputeStatus::Rejected)
+        ->and($dispute->resolution)->toBe(\App\Enums\DisputeResolution::Dismissed)
         ->and(DisputeMessage::query()
             ->where('dispute_id', $dispute->id)
             ->where('body', 'like', '%Reviewed by platform operations%')

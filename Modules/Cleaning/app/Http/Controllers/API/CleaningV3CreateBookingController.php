@@ -335,7 +335,8 @@ final class CleaningV3CreateBookingController
                         'pricing_snapshot' => ['contractVersion' => 'v3', 'quoteId' => $quote->id,
                             'commercialRow' => $row, 'settlementBasis' => $basis,
                             'taskGroups' => $work->get($key)['taskGroups'] ?? [], 'event' => $event,
-                            'equipmentRequests' => array_map(fn ($r) => array_intersect_key($r, array_flip(['itemKey','quantity','label','unitPriceSyp'])), $requests)],
+                            'equipmentRequests' => array_map(fn ($r) => array_intersect_key($r, array_flip(['itemKey','quantity','label','unitPriceSyp'])),
+                                 app(CleaningV3EquipmentPreviewService::class)->forVisit($requests, $key))],
                     ]);
                     $visit->forceFill(['appointment_key' => $plan['appointmentKey'], 'occurrence_key' => $key,
                         'price_revision' => $snapshot['pricingRevision']])->saveQuietly();
@@ -441,7 +442,9 @@ final class CleaningV3CreateBookingController
         $fields = array_values(array_filter($fields, static fn ($f) => ! in_array($f['sourceType'], ['event_type', 'hourly_worker'], true)));
         $answers = app(\Modules\Cleaning\Services\CleaningV3PublishedFormValidator::class)->normalize($fields, $draft['answers']);
         $equipment = app(CleaningV3EquipmentPreviewService::class);
-        $requests = $equipment->requests($catalog->items, $answers);
+        $requests = $equipment->forVisits(
+            $equipment->requests($catalog->items, $answers), $data['capacityCheck']['visits'] ?? [],
+        );
         $allocation = $equipment->allocate($requests, $data['appointments'], true);
         return [$preferences, $data, $review, $snapshot, $coupon, $catalog, $answers, $requests, $allocation];
     }

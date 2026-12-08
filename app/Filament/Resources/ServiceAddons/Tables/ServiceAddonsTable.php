@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\ServiceAddons\Tables;
 
+use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Resources\ServiceAddons\ServiceAddonResource;
 use App\Models\ServiceAddon;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Support\Enums\FontWeight;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
@@ -41,9 +41,8 @@ final class ServiceAddonsTable
                     ->weight(FontWeight::Bold)
                     ->color('success')
                     ->sortable(),
-                IconColumn::make('is_active')
-                    ->label(__('cleaning_admin.service_addons.fields.is_active'))
-                    ->boolean(),
+                AdminBooleanStatus::column('is_active')
+                    ->label(__('cleaning_admin.service_addons.fields.is_active')),
             ])
             ->filters([
                 SelectFilter::make('pricing_type')

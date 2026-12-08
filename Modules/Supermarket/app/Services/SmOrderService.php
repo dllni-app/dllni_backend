@@ -272,6 +272,10 @@ final class SmOrderService
     public function handOverToCourier(SmOrder $order, ?int $actorUserId): SmOrder
     {
         return DB::transaction(function () use ($order, $actorUserId): SmOrder {
+            // Match the delivery cancellation/recovery lock order: delivery
+            // first, then merchant source. Never hold the merchant row while
+            // waiting for a competing delivery custody transition.
+            $deliveryOrder = $order->deliveryOrder()->lockForUpdate()->first();
             $lockedOrder = SmOrder::query()->lockForUpdate()->findOrFail($order->id);
 
             if ($lockedOrder->store_handover_confirmed_at !== null) {
@@ -284,7 +288,6 @@ final class SmOrderService
                 );
             }
 
-            $deliveryOrder = $lockedOrder->deliveryOrder()->lockForUpdate()->first();
             if ($deliveryOrder === null) {
                 throw new Exception('Courier handover is only available for delivery orders.');
             }

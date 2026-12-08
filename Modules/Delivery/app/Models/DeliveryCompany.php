@@ -38,6 +38,12 @@ final class DeliveryCompany extends Model
         return $this->hasMany(DeliveryDriver::class, 'company_id');
     }
 
+    public function governanceActivities(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    {
+        return $this->morphMany(\Spatie\Activitylog\Models\Activity::class, 'subject')
+            ->where('log_name', 'delivery_company_governance');
+    }
+
     public function orders(): HasMany
     {
         return $this->hasMany(DeliveryOrder::class, 'company_id');
@@ -46,6 +52,13 @@ final class DeliveryCompany extends Model
     public function financialAccount(): MorphOne
     {
         return $this->morphOne(DeliveryFinancialAccount::class, 'owner');
+    }
+
+    /** Ledger owner_type is stored as a fully qualified class, not a morph alias. */
+    public function financialAccounts(): HasMany
+    {
+        return $this->hasMany(DeliveryFinancialAccount::class, 'owner_id')
+            ->where('delivery_financial_accounts.owner_type', self::class);
     }
 
     protected static function newFactory(): DeliveryCompanyFactory
@@ -61,6 +74,7 @@ final class DeliveryCompany extends Model
             'is_active' => 'boolean',
             'is_suspended' => 'boolean',
             'suspended_until' => 'datetime',
+            'platform_dispatch_paused_at' => 'datetime',
             'financial_limit' => 'decimal:2',
         ];
     }

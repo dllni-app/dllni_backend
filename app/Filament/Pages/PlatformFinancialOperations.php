@@ -4,7 +4,17 @@ declare(strict_types=1);
 
 namespace App\Filament\Pages;
 
-use App\Filament\Concerns\AuthorizesPlatformAdminResource;
+use App\Filament\Support\AdminDeliveryAccess;
+use App\Filament\Support\DeliveryCompanyFilter;
+use App\Filament\Support\DeliveryFinanceEvidence;
+use App\Filament\Support\DeliveryStatement;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Validation\ValidationException;
+use Modules\Delivery\Models\DeliveryDriver;
+use Modules\Delivery\Enums\DeliveryFinancialTransactionType;
+use Modules\Delivery\Services\DeliveryReconciliationService;
+use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\Url;
 use App\Filament\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\SmOrders\SmOrderResource;
@@ -25,11 +35,46 @@ use Modules\Supermarket\Models\SmOrder;
 
 final class PlatformFinancialOperations extends Page
 {
-    use AuthorizesPlatformAdminResource;
-
     public string $dateRange = '30';
 
     public string $reviewReference = '';
+
+    #[Url(as: 'focus')]
+    public string $focus = '';
+
+    public function isDeliveryFocused(): bool
+    {
+        return $this->focus === 'delivery'
+            || ($this->focus === '' && ($this->companyFilter !== '' || $this->deliveryCurrency !== ''
+                || $this->deliveryOwner !== '' || $this->deliveryReference !== ''));
+    }
+
+    public function isMerchantFocused(): bool
+    {
+        return $this->focus === 'merchants';
+    }
+
+    public function updatedFocus(): void
+    {
+        $this->deliveryPage = 1;
+        $this->deliveryReconciliation = null;
+    }
+
+    #[Url(as: 'currency')]
+    public string $deliveryCurrency = '';
+    #[Url(as: 'owner')]
+    public string $deliveryOwner = '';
+    #[Url(as: 'company')]
+    public string $companyFilter = '';
+    public string $companySearch = '';
+    public string $deliveryType = '';
+    public string $deliveryDirection = '';
+    public string $deliveryBusinessReference = '';
+    public string $deliveryActor = '';
+    #[Url(as: 'transaction')]
+    public string $deliveryReference = '';
+    public string $reconciliationIssue = '';
+    public int $deliveryPage = 1;
 
     #[\Livewire\Attributes\Locked]
     public ?array $deliveryReconciliation = null;
@@ -37,7 +82,12 @@ final class PlatformFinancialOperations extends Page
     public function scanDeliveryReconciliation(): void
     {
         abort_unless(self::canAccess(), 403);
-        $this->deliveryReconciliation = app(\Modules\Delivery\Services\DeliveryReconciliationService::class)->scan();
+        $company = DeliveryCompanyFilter::resolve($this->companyFilter);
+        $currency = $this->validatedCurrency();
+        abort_unless($this->reconciliationIssue === '' || in_array($this->reconciliationIssue, DeliveryReconciliationService::issueCodes(), true), 422);
+        $this->deliveryReconciliation = app(DeliveryReconciliationService::class)->scan(
+            $company, 100, $currency, $this->reconciliationIssue ?: null);
+        $this->deliveryReconciliation['samples'] = DeliveryFinanceEvidence::samples($this->deliveryReconciliation['samples']);
     }
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBanknotes;
@@ -50,17 +100,17 @@ final class PlatformFinancialOperations extends Page
 
     public static function canReviewPaymentExceptions(): bool
     {
-        return self::canAccess() && self::dashboardAllowed('platform_finance.update');
+        return self::canAccess() && AdminDeliveryAccess::allows('platform_finance.update');
     }
 
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\AdminNavigationGroup::general();
+        return \App\Filament\Support\AdminNavigationGroup::finance();
     }
 
     public static function canAccess(): bool
     {
-        return self::dashboardAllowed('platform_finance.view');
+        return AdminDeliveryAccess::allows('platform_finance.view');
     }
 
     public function reviewPaymentException(string $kind, string $id): void
@@ -76,20 +126,57 @@ final class PlatformFinancialOperations extends Page
 
     public function getTitle(): string
     {
-        return 'العمليات المالية للمنصة';
+        return $this->isDeliveryFocused() ? 'ماليات التوصيل' : 'العمليات المالية للمنصة';
     }
 
     public function getSubheading(): ?string
     {
-        return 'عرض مالي موحد يعتمد على القيم المحفوظة في الـ backend فقط.';
+        return 'اختر القسم المالي المطلوب لعرض الأرصدة والعمليات المسجلة.';
     }
 
     public function getViewData(): array
     {
-        $days = max(7, (int) $this->dateRange);
+        abort_unless(self::canAccess(), 403);
+        abort_unless(in_array($this->focus, ['', 'payments', 'merchants', 'delivery'], true), 422);
+        $days = in_array($this->dateRange, ['7', '30', '90'], true) ? (int) $this->dateRange : 30;
         $from = now()->subDays($days - 1)->startOfDay();
         $to = now();
 
+        $data = ['rangeOptions' => ['7' => '7 أيام', '30' => '30 يوم', '90' => '90 يوم']];
+
+        if ($this->isDeliveryFocused()) {
+            return $data + $this->deliveryViewData($from, $to);
+        }
+
+        if ($this->isMerchantFocused()) {
+            return $data + $this->merchantViewData($from, $to);
+        }
+
+        return $data + ['customerPayments' => $this->customerPaymentCounts($from, $to)];
+    }
+
+    private function deliveryViewData($from, $to): array
+    {
+        $company = DeliveryCompanyFilter::resolve($this->companyFilter);
+        $currency = $this->validatedCurrency();
+        $accounts = $this->deliveryAccounts($company, $currency);
+        $recentTransactions = $this->deliveryTransactions($accounts, $from, $to)->with(['account.owner', 'createdBy'])
+            ->latest('created_at')->latest('id')->paginate(20, ['*'], 'deliveryPage', max(1, $this->deliveryPage));
+
+        return [
+            'companyOptions' => DeliveryCompanyFilter::options($this->companySearch, $company),
+            'deliveryTypes' => collect(DeliveryFinancialTransactionType::cases())->mapWithKeys(fn ($type) => [$type->value => __('delivery_company.financial.enums.transaction_type.'.$type->value)])->all(),
+            'reconciliationIssues' => DeliveryReconciliationService::issueCodes(),
+            'delivery' => $this->deliveryTotals($accounts, $from, $to),
+            'statementAccounts' => $company === null ? collect() : (clone $accounts)->orderBy('owner_type')->orderBy('currency')->orderBy('id')->limit(100)->with('owner')->get(),
+            'deliveryCurrencies' => DeliveryFinancialAccount::query()->distinct()->orderBy('currency')->pluck('currency'),
+            'recentTransactions' => $recentTransactions,
+            'transactionReferences' => DeliveryStatement::references($recentTransactions->getCollection()),
+        ];
+    }
+
+    private function merchantViewData($from, $to): array
+    {
         $restaurantCompleted = Order::query()
             ->whereBetween('created_at', [$from, $to])
             ->where('status', OrderStatus::Completed->value);
@@ -97,12 +184,6 @@ final class PlatformFinancialOperations extends Page
         $supermarketCompleted = SmOrder::query()
             ->whereBetween('created_at', [$from, $to])
             ->where('status', SmOrderStatus::Completed->value);
-
-        $deliveryTransactions = DeliveryFinancialTransaction::query()
-            ->whereBetween('created_at', [$from, $to]);
-
-        $companyAccounts = DeliveryFinancialAccount::query()
-            ->where('owner_type', DeliveryCompany::class);
 
         $restaurantFinancialSetting = RestaurantFinancialSetting::query()
             ->latest('id')
@@ -114,57 +195,215 @@ final class PlatformFinancialOperations extends Page
             default => null,
         };
 
+        $restaurantTotals = $this->merchantTotals($restaurantCompleted, 'merchant_net');
+        $supermarketTotals = $this->merchantTotals($supermarketCompleted, 'store_net');
+
         return [
-            'customerPayments' => $this->customerPaymentCounts($from, $to),
-            'rangeOptions' => ['7' => '7 أيام', '30' => '30 يوم', '90' => '90 يوم'],
             'restaurant' => [
-                'completed_orders' => (clone $restaurantCompleted)->count(),
-                'customer_total' => (float) (clone $restaurantCompleted)->sum('total_amount'),
-                'subtotal' => (float) (clone $restaurantCompleted)->sum('subtotal'),
-                'discounts' => (float) (clone $restaurantCompleted)->sum('discount_amount'),
-                'service_fees' => (float) (clone $restaurantCompleted)->sum('service_fee'),
-                'commission' => (float) (clone $restaurantCompleted)->sum('commission_amount'),
-                'merchant_net' => (float) (clone $restaurantCompleted)->sum('merchant_net_amount'),
-                'platform_coupon_cost' => (float) (clone $restaurantCompleted)->sum('platform_coupon_cost'),
-                'merchant_coupon_funding' => (float) (clone $restaurantCompleted)->sum('coupon_merchant_funded_amount'),
-                'platform_net' => (float) (clone $restaurantCompleted)->sum('platform_net_revenue'),
-                'unsnapshotted' => (clone $restaurantCompleted)->whereNull('financial_snapshot')->count(),
+                ...$restaurantTotals,
                 'cancelled_orders' => Order::query()->whereBetween('created_at', [$from, $to])->where('status', OrderStatus::Cancelled->value)->count(),
                 'commission_setting_type' => $restaurantCommissionType,
                 'commission_setting_value' => $restaurantFinancialSetting !== null ? (float) $restaurantFinancialSetting->commission_value : null,
                 'settlement_status' => $restaurantFinancialSetting !== null
                     ? 'الطلبات الجديدة تحفظ settlement snapshot عند الإنشاء، وتثبت تمويل Platform Coupon لحظة الاستخدام.'
                     : 'لا يوجد RestaurantFinancialSetting حالياً؛ الطلبات الجديدة تحفظ snapshot بعمولة صفر حتى يتم تعريف الإعداد.',
-                'url' => OrderResource::getUrl('index'),
+                'url' => OrderResource::canViewAny() ? OrderResource::getUrl('index') : null,
             ],
             'supermarket' => [
-                'completed_orders' => (clone $supermarketCompleted)->count(),
-                'customer_total' => (float) (clone $supermarketCompleted)->sum('total_amount'),
-                'subtotal' => (float) (clone $supermarketCompleted)->sum('subtotal'),
-                'discounts' => (float) (clone $supermarketCompleted)->sum('discount_amount'),
-                'service_fees' => (float) (clone $supermarketCompleted)->sum('service_fee'),
-                'commission' => (float) (clone $supermarketCompleted)->sum('commission_amount'),
-                'store_net' => (float) (clone $supermarketCompleted)->sum('merchant_net_amount'),
-                'platform_coupon_cost' => (float) (clone $supermarketCompleted)->sum('platform_coupon_cost'),
-                'merchant_coupon_funding' => (float) (clone $supermarketCompleted)->sum('coupon_merchant_funded_amount'),
-                'platform_net' => (float) (clone $supermarketCompleted)->sum('platform_net_revenue'),
-                'unsnapshotted' => (clone $supermarketCompleted)->whereNull('financial_snapshot')->count(),
-                'url' => SmOrderResource::getUrl('index'),
+                ...$supermarketTotals,
+                'url' => SmOrderResource::canViewAny() ? SmOrderResource::getUrl('index') : null,
             ],
-            'delivery' => [
-                'debits' => (float) (clone $deliveryTransactions)->where('direction', 'debit')->sum('amount'),
-                'credits' => (float) (clone $deliveryTransactions)->where('direction', 'credit')->sum('amount'),
-                'company_balance' => (float) (clone $companyAccounts)->sum('current_balance'),
-                'suspended_accounts' => (clone $companyAccounts)->where('is_suspended', true)->count(),
-                'url' => DeliveryOrderResource::getUrl('index'),
-            ],
-            'recentTransactions' => DeliveryFinancialTransaction::query()
-                ->with('account.owner')
-                ->whereBetween('created_at', [$from, $to])
-                ->latest('created_at')
-                ->limit(20)
-                ->get(),
         ];
+    }
+
+    private function merchantTotals(Builder $query, string $netKey): array
+    {
+        $totals = $query->toBase()->selectRaw(
+            'COUNT(*) AS completed_orders,
+            COALESCE(SUM(total_amount), 0) AS customer_total,
+            COALESCE(SUM(subtotal), 0) AS subtotal,
+            COALESCE(SUM(discount_amount), 0) AS discounts,
+            COALESCE(SUM(service_fee), 0) AS service_fees,
+            COALESCE(SUM(commission_amount), 0) AS commission,
+            COALESCE(SUM(merchant_net_amount), 0) AS merchant_net,
+            COALESCE(SUM(platform_coupon_cost), 0) AS platform_coupon_cost,
+            COALESCE(SUM(coupon_merchant_funded_amount), 0) AS merchant_coupon_funding,
+            COALESCE(SUM(platform_net_revenue), 0) AS platform_net,
+            COUNT(CASE WHEN financial_snapshot IS NULL THEN 1 END) AS unsnapshotted'
+        )->first();
+
+        return [
+            'completed_orders' => (int) $totals->completed_orders,
+            'customer_total' => (float) $totals->customer_total,
+            'subtotal' => (float) $totals->subtotal,
+            'discounts' => (float) $totals->discounts,
+            'service_fees' => (float) $totals->service_fees,
+            'commission' => (float) $totals->commission,
+            $netKey => (float) $totals->merchant_net,
+            'platform_coupon_cost' => (float) $totals->platform_coupon_cost,
+            'merchant_coupon_funding' => (float) $totals->merchant_coupon_funding,
+            'platform_net' => (float) $totals->platform_net,
+            'unsnapshotted' => (int) $totals->unsnapshotted,
+        ];
+    }
+
+    private function deliveryAccounts(?DeliveryCompany $company, ?string $currency): Builder
+    {
+        abort_unless(in_array($this->deliveryOwner, ['', 'company', 'driver'], true), 422);
+        return DeliveryFinancialAccount::query()
+            ->when($currency !== null, fn ($query) => $query->where('currency', $currency))
+            ->when($company, fn (Builder $query) => $query->where(fn (Builder $scope) => $scope
+                ->where(fn (Builder $q) => $q->where('owner_type', DeliveryCompany::class)->where('owner_id', $company->id))
+                ->orWhere(fn (Builder $q) => $q->where('owner_type', DeliveryDriver::class)->whereIn('owner_id',
+                    DeliveryDriver::query()->where('company_id', $company->id)->select('id')))))
+            ->when($this->deliveryOwner !== '', fn ($query) => $query->where('owner_type',
+                $this->deliveryOwner === 'company' ? DeliveryCompany::class : DeliveryDriver::class));
+    }
+
+    private function deliveryTransactions(Builder $accounts, $from, $to): Builder
+    {
+        abort_unless($this->deliveryType === '' || DeliveryFinancialTransactionType::tryFrom($this->deliveryType) !== null, 422);
+        abort_unless(in_array($this->deliveryDirection, ['', 'credit', 'debit'], true), 422);
+        $query = DeliveryFinancialTransaction::query()
+            ->whereIn('account_id', (clone $accounts)->select('id'))
+            ->when($this->deliveryReference === '', fn (Builder $query) => $query->whereBetween('created_at', [$from, $to]))
+            ->when($this->deliveryType !== '', fn (Builder $query) => $query->where('transaction_type', $this->deliveryType))
+            ->when($this->deliveryDirection !== '', fn (Builder $query) => $query->where('direction', $this->deliveryDirection))
+            ->when($this->deliveryReference !== '', fn (Builder $query) => $query->whereKey($this->validatedTransactionId()));
+        DeliveryStatement::referenceFilter($query, $this->deliveryBusinessReference);
+        return DeliveryStatement::actorFilter($query, $this->deliveryActor);
+    }
+
+    public static function canExportDeliveryStatement(): bool
+    {
+        // Reuse existing explicit finance authority; no new role grants.
+        return self::canAccess() && AdminDeliveryAccess::allows('platform_finance.update');
+    }
+
+    public function exportDeliveryStatement(): StreamedResponse
+    {
+        abort_unless(self::canExportDeliveryStatement(), 403);
+        $company = DeliveryCompanyFilter::resolve($this->companyFilter);
+        $currency = $this->validatedCurrency();
+        $days = in_array($this->dateRange, ['7', '30', '90'], true) ? (int) $this->dateRange : 30;
+        $to = now();
+        $from = $to->copy()->subDays($days - 1)->startOfDay();
+        $transactions = $this->deliveryTransactions($this->deliveryAccounts($company, $currency), $from, $to)
+            ->with(['account.owner', 'createdBy'])->latest('created_at')->latest('id')->limit(5001)->get();
+        if ($transactions->count() > 5000) {
+            throw ValidationException::withMessages(['deliveryBusinessReference' => __('delivery_admin.closure.export_limit')]);
+        }
+        $references = DeliveryStatement::references($transactions, false);
+        activity('delivery_finance')->causedBy(auth()->user())->withProperties([
+            'company_id' => $company?->id, 'currency' => $currency, 'rows' => $transactions->count(),
+            'owner_type' => $this->deliveryOwner, 'period_days' => $days, 'type' => $this->deliveryType, 'direction' => $this->deliveryDirection,
+        ])->log('delivery_statement_exported');
+
+        return response()->streamDownload(function () use ($transactions, $references): void {
+            $stream = fopen('php://output', 'wb');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, [
+                'posted_at', 'account', 'currency', 'transaction_type', 'direction', 'amount',
+                'balance_before', 'balance_after', 'reference', 'actor', 'note',
+            ], escape: '');
+            foreach ($transactions as $transaction) {
+                fputcsv($stream, [
+                    $transaction->created_at?->format('Y-m-d H:i:s'),
+                    DeliveryStatement::safeCsvText((string) ($transaction->account?->owner?->name ?? $transaction->account?->owner?->first_name ?? '')),
+                    $transaction->account?->currency,
+                    $transaction->transaction_type, $transaction->direction, $transaction->amount,
+                    $transaction->balance_before, $transaction->balance_after,
+                    DeliveryStatement::safeCsvText($references[$transaction->id]['label'] ?? ''),
+                    DeliveryStatement::safeCsvText((string) ($transaction->createdBy?->name ?? '')),
+                    DeliveryStatement::safeCsvText((string) ($transaction->note ?? '')),
+                ], escape: '');
+            }
+            fclose($stream);
+        }, 'delivery-statement-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function updatedDeliveryBusinessReference(): void { $this->deliveryPage = 1; }
+    public function updatedDeliveryActor(): void { $this->deliveryPage = 1; }
+
+    private function validatedCurrency(): ?string
+    {
+        if ($this->deliveryCurrency === '') {
+            return null;
+        }
+        abort_unless(preg_match('/^[A-Z]{3}$/D', $this->deliveryCurrency) === 1, 422);
+        return $this->deliveryCurrency;
+    }
+
+    private function validatedTransactionId(): int
+    {
+        abort_unless(ctype_digit($this->deliveryReference) && (int) $this->deliveryReference > 0, 422);
+        return (int) $this->deliveryReference;
+    }
+
+    public function updatedCompanyFilter(): void
+    {
+        $this->deliveryPage = 1;
+        $this->deliveryReconciliation = null;
+        $this->deliveryReference = '';
+    }
+
+    public function updatedReconciliationIssue(): void
+    {
+        $this->deliveryReconciliation = null;
+    }
+
+    public function updatedDeliveryType(): void { $this->deliveryPage = 1; }
+    public function updatedDeliveryDirection(): void { $this->deliveryPage = 1; }
+    public function updatedDeliveryReference(): void { $this->deliveryPage = 1; }
+
+    public function updatedDeliveryCurrency(): void
+    {
+        $this->deliveryPage = 1;
+        $this->deliveryReconciliation = null;
+    }
+
+    public function updatedDeliveryOwner(): void
+    {
+        $this->deliveryPage = 1;
+    }
+
+    public function updatedDateRange(): void
+    {
+        $this->deliveryPage = 1;
+    }
+
+    private function deliveryTotals(\Illuminate\Database\Eloquent\Builder $accounts, $from, $to): array
+    {
+        $totals = [];
+        // DB decimal SUM, grouped by account owner type and currency. Never mix units.
+        foreach ((clone $accounts)->select('owner_type', 'currency')
+            ->selectRaw('SUM(current_balance) AS balance, SUM(CASE WHEN is_suspended = 1 THEN 1 ELSE 0 END) AS restricted_accounts')
+            ->groupBy('owner_type', 'currency')->orderBy('owner_type')->orderBy('currency')->get() as $row) {
+            $key = $row->owner_type.':'.$row->currency;
+            $totals[$key] = [
+                'owner_type' => $row->owner_type,
+                'currency' => $row->currency,
+                'balance' => (string) $row->balance,
+                'restricted_accounts' => (int) $row->restricted_accounts,
+                'debits' => '0.00',
+                'credits' => '0.00',
+            ];
+        }
+        $accountIds = (clone $accounts)->select('id');
+        foreach (DeliveryFinancialTransaction::query()
+            ->join('delivery_financial_accounts as accounts', 'accounts.id', '=', 'delivery_financial_transactions.account_id')
+            ->whereIn('account_id', $accountIds)
+            ->whereBetween('delivery_financial_transactions.created_at', [$from, $to])
+            ->select('accounts.owner_type', 'accounts.currency', 'delivery_financial_transactions.direction')
+            ->selectRaw('SUM(delivery_financial_transactions.amount) AS total')
+            ->groupBy('accounts.owner_type', 'accounts.currency', 'delivery_financial_transactions.direction')->get() as $row) {
+            $key = $row->owner_type.':'.$row->currency;
+            if (isset($totals[$key]) && in_array($row->direction, ['credit', 'debit'], true)) {
+                $totals[$key][$row->direction === 'debit' ? 'debits' : 'credits'] = (string) $row->total;
+            }
+        }
+
+        return array_values($totals);
     }
 
     private function customerPaymentCounts($from, $to): ?array

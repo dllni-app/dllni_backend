@@ -20,7 +20,7 @@ it('presents accepted V2 visit workers rather than empty legacy booking assignme
     $admin = User::factory()->create(['is_active' => true]);
     $admin->assignRole(Role::findOrCreate('admin', 'web'));
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard',
         'number_of_workers' => 2,
         'status' => 'pending',
@@ -67,7 +67,7 @@ it('presents accepted V2 visit workers rather than empty legacy booking assignme
 });
 
 it('excludes released visit workers and preserves legacy-only worker counting', function (): void {
-    $booking = CleaningBooking::factory()->create(['booking_kind' => 'standard', 'number_of_workers' => 2]);
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create(['booking_kind' => 'standard', 'number_of_workers' => 2]);
     $session = $booking->sessions()->create([
         'sequence' => 1,
         'scheduled_date' => now()->addDay()->toDateString(),
@@ -88,7 +88,7 @@ it('excludes released visit workers and preserves legacy-only worker counting', 
     expect(app(CleaningBookingTeamPresentation::class)->counts($booking))
         ->toMatchArray(['required' => 2, 'accepted' => 1, 'remaining' => 1]);
 
-    $legacy = CleaningBooking::factory()->create(['booking_kind' => 'standard', 'number_of_workers' => 2]);
+    $legacy = \Tests\Support\HistoricalCleaningBookingFixture::create(['booking_kind' => 'standard', 'number_of_workers' => 2]);
     $legacy->workerAssignments()->create([
         'worker_id' => Worker::factory()->create()->id,
         'status' => CleaningBookingWorkerAssignmentStatus::AcceptedWaitingForOrderStart->value,
@@ -104,7 +104,7 @@ it('retains completed worker history in the Filament booking details', function 
     $admin = User::factory()->create(['is_active' => true]);
     $admin->assignRole(Role::findOrCreate('admin', 'web'));
 
-    $booking = CleaningBooking::factory()->create([
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'booking_kind' => 'standard',
         'number_of_workers' => 1,
         'status' => 'completed',

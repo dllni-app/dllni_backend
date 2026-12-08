@@ -6,6 +6,7 @@ use App\Enums\AlertSeverity;
 use App\Enums\AlertType;
 use App\Enums\SystemAlertStatus;
 use App\Filament\Resources\MasterProducts\MasterProductResource;
+use App\Filament\Resources\SmProducts\SmProductResource;
 use App\Filament\Resources\SystemAlerts\Pages\ViewSystemAlert;
 use App\Filament\Resources\SystemAlerts\SystemAlertResource;
 use App\Models\MasterProduct;
@@ -94,13 +95,28 @@ it('shows master product catalog metadata aliases and linked store products', fu
         'stock_quantity'=>9,
     ]);
 
+    SmProductFactory::new()->create([
+        'store_id' => $store->id,
+        'master_product_id' => null,
+        'name' => 'Unrelated Catalog Product',
+    ]);
+
+    $linkedProductsUrl = SmProductResource::getUrl('index', [
+        'filters' => ['master_product_id' => ['value' => $master->id]],
+    ]);
+
     $this->get(MasterProductResource::getUrl('view',['record'=>$master],isAbsolute:false))
         ->assertSuccessful()
         ->assertSee('Reference Milk')
         ->assertSee('1234567890123')
         ->assertSee('Milk Alias')
+        ->assertSee($linkedProductsUrl);
+
+    $this->get($linkedProductsUrl)
+        ->assertSuccessful()
         ->assertSee('Linked Store')
-        ->assertSee('Local Milk');
+        ->assertSee('Local Milk')
+        ->assertDontSee('Unrelated Catalog Product');
 
     $this->get(MasterProductResource::getUrl('index',[],isAbsolute:false))
         ->assertSuccessful()

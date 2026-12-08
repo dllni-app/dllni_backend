@@ -17,25 +17,37 @@ final class DeliveryOrderActions
 {
     public static function make(): array
     {
-        return [
-            RecoverDeliveryAssignmentAction::make(fn () => DeliveryOrderResource::getEloquentQuery()),
-            Action::make('open_dispute')
+        $actions = self::operations(
+            fn () => DeliveryOrderResource::getEloquentQuery(),
+            fn (string $ability, DeliveryOrder $record): bool => auth()->user()?->can($ability, $record) === true,
+        );
+        $actions[] = Action::make('open_dispute')
                 ->label(__('delivery_company.disputes.actions.open_for_order'))
                 ->icon('heroicon-o-exclamation-triangle')
                 ->visible(fn (DeliveryOrder $record): bool => DeliveryOrderResource::canView($record) && (auth()->user()?->can('delivery_disputes.create') ?? false))
                 ->url(fn (DeliveryOrder $record): string => DeliveryDisputeResource::getUrl('create', [
                     'order' => $record->getKey(),
-                ], panel: 'company')),
+                ], panel: 'company'));
+
+        return $actions;
+    }
+
+    /** Shared mutation presentation; callers supply their own authorized record scope. */
+    public static function operations(callable $scope, callable $allows): array
+    {
+        return [
+            RecoverDeliveryAssignmentAction::make($scope, fn (DeliveryOrder $record): bool => $allows('recoverAssignment', $record)),
             Action::make('retry_dispatch')
                 ->label(__('delivery_company.orders.actions.retry_dispatch'))
                 ->icon('heroicon-o-arrow-path')
                 ->color('warning')
-                ->visible(fn (DeliveryOrder $record): bool => auth()->user()?->can('retryDispatch', $record) === true
+                ->authorize(fn (DeliveryOrder $record): bool => $allows('retryDispatch', $record))
+                ->visible(fn (DeliveryOrder $record): bool => $allows('retryDispatch', $record)
                     && app(DeliveryOrderService::class)->canRetryDispatch($record))
                 ->requiresConfirmation()
-                ->action(function (DeliveryOrder $record): void {
-                    $fresh = DeliveryOrderResource::getEloquentQuery()->findOrFail($record->id);
-                    abort_unless(auth()->user()?->can('retryDispatch', $fresh), 403);
+                ->action(function (DeliveryOrder $record) use ($scope, $allows): void {
+                    $fresh = $scope()->findOrFail($record->id);
+                    abort_unless($allows('retryDispatch', $fresh), 403);
                     try {
                         app(DeliveryOrderService::class)->retryDispatch($fresh, auth()->id());
                         Notification::make()
@@ -48,14 +60,15 @@ final class DeliveryOrderActions
                             ->danger()
                             ->send();
                     } finally {
-                        self::refresh($record);
+                        self::refresh($record, $scope);
                     }
                 }),
             Action::make('cancel')
                 ->label(__('delivery_company.orders.actions.cancel'))
                 ->icon('heroicon-o-x-circle')
                 ->color('danger')
-                ->visible(fn (DeliveryOrder $record): bool => auth()->user()?->can('cancel', $record) === true
+                ->authorize(fn (DeliveryOrder $record): bool => $allows('cancel', $record))
+                ->visible(fn (DeliveryOrder $record): bool => $allows('cancel', $record)
                     && app(DeliveryOrderService::class)->canCancel($record))
                 ->requiresConfirmation()
                 ->form([
@@ -64,9 +77,9 @@ final class DeliveryOrderActions
                         ->required()
                         ->maxLength(1000),
                 ])
-                ->action(function (DeliveryOrder $record, array $data): void {
-                    $fresh = DeliveryOrderResource::getEloquentQuery()->findOrFail($record->id);
-                    abort_unless(auth()->user()?->can('cancel', $fresh), 403);
+                ->action(function (DeliveryOrder $record, array $data) use ($scope, $allows): void {
+                    $fresh = $scope()->findOrFail($record->id);
+                    abort_unless($allows('cancel', $fresh), 403);
                     try {
                         if (! app(DeliveryOrderService::class)->canCancel($fresh)) {
                             throw new InvalidArgumentException(__('delivery_company.workspace.recovery_unavailable'));
@@ -89,15 +102,15 @@ final class DeliveryOrderActions
                             ->danger()
                             ->send();
                     } finally {
-                        self::refresh($record);
+                        self::refresh($record, $scope);
                     }
                 }),
         ];
     }
 
-    private static function refresh(DeliveryOrder $record): void
+    private static function refresh(DeliveryOrder $record, callable $scope): void
     {
-        $fresh = DeliveryOrderResource::getEloquentQuery()->findOrFail($record->getKey());
+        $fresh = $scope()->findOrFail($record->getKey());
         $record->setRawAttributes($fresh->getAttributes(), true);
         $record->setRelations($fresh->getRelations());
     }

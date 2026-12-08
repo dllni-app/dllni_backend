@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\SmProducts\Tables;
 
-use Filament\Actions\EditAction;
+use App\Filament\Support\AdminBooleanStatus;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -35,20 +34,21 @@ final class SmProductsTable
                     ->label(__('supermarket_admin.form.product_source'))
                     ->formatStateUsing(fn ($state) => $state ? __('supermarket_admin.enums.product_source.'.$state->value) : '—')
                     ->sortable(),
-                TextColumn::make('price')->label(__('supermarket_admin.form.price'))->money(config('app.currency', 'SYP'))->sortable(),
-                TextColumn::make('discounted_price')->label(__('supermarket_admin.form.discounted_price'))->money(config('app.currency', 'SYP'))->placeholder('—')->sortable(),
-                TextColumn::make('stock_quantity')->label(__('supermarket_admin.form.stock_quantity'))->sortable(),
-                TextColumn::make('low_stock_threshold')->label(__('supermarket_admin.form.low_stock_threshold'))->sortable(),
-                TextColumn::make('expires_at')->label(__('supermarket_admin.form.expires_at'))->dateTime('Y-m-d')->placeholder('—')->sortable(),
-                IconColumn::make('is_available')->label(__('supermarket_admin.form.is_active'))->boolean(),
+                TextColumn::make('effective_price')->label('السعر الحالي')->state(fn ($record) => $record->effectivePrice())->money(config('app.currency', 'SYP')),
+                TextColumn::make('discounted_price')->label(__('supermarket_admin.form.discounted_price'))->money(config('app.currency', 'SYP'))->placeholder('—')->sortable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('stock_quantity')->label(__('supermarket_admin.form.stock_quantity'))->sortable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('low_stock_threshold')->label(__('supermarket_admin.form.low_stock_threshold'))->sortable()->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('expires_at')->label(__('supermarket_admin.form.expires_at'))->dateTime('Y-m-d')->placeholder('—')->sortable()->toggleable(isToggledHiddenByDefault: true),
+                AdminBooleanStatus::column('is_available')->label(__('admin_boolean_status.availability')),
             ])
-            ->modifyQueryUsing(fn ($query) => $query->with('store', 'media'))
+            ->modifyQueryUsing(fn ($query) => $query->with('store', 'media', 'offerProducts.offer'))
             ->filters([
                 SelectFilter::make('store_id')
                     ->relationship('store', 'name')
                     ->label(__('supermarket_admin.stores'))
                     ->searchable()
                     ->preload(),
+                SelectFilter::make('master_product_id')->relationship('masterProduct', 'name')->label('المنتج المرجعي')->searchable(),
                 SelectFilter::make('is_available')
                     ->label(__('supermarket_admin.form.is_active'))
                     ->options([1 => __('supermarket_admin.enums.boolean.yes'), 0 => __('supermarket_admin.enums.boolean.no')]),
@@ -56,7 +56,6 @@ final class SmProductsTable
             ])
             ->recordActions([
                 ViewAction::make(),
-                EditAction::make(),
             ]);
     }
 }

@@ -23,6 +23,19 @@ final class ListSystemAlerts extends ListRecords
         return __('cleaning_admin.pages.system_alerts.list');
     }
 
+    public function getDefaultActiveTab(): string|int|null
+    {
+        return 'open';
+    }
+
+    public function getTabs(): array
+    {
+        return [
+            'all' => \Filament\Schemas\Components\Tabs\Tab::make('الكل'),
+            'open' => \Filament\Schemas\Components\Tabs\Tab::make('مفتوحة')->modifyQueryUsing(fn (\Illuminate\Database\Eloquent\Builder $query) => $query->whereIn('status', [\App\Enums\SystemAlertStatus::New->value, \App\Enums\SystemAlertStatus::Acknowledged->value])),
+        ];
+    }
+
     protected function getHeaderWidgets(): array
     {
         return [
