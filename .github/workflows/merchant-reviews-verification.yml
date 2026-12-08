@@ -1,0 +1,39 @@
+name: Merchant Reviews Backend Verification
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'Modules/User/app/Http/Controllers/API/MerchantReviewController.php'
+      - 'Modules/Resturants/app/Http/Controllers/API/ReviewController.php'
+      - 'Modules/**/routes/api.php'
+      - 'Modules/Supermarket/database/migrations/*sm_reviews*'
+      - 'tests/Feature/UserModule/MerchantReviewsTest.php'
+      - '.github/workflows/merchant-reviews-verification.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, mbstring, bcmath, intl, gd
+          coverage: none
+      - run: |
+          php -l Modules/User/app/Http/Controllers/API/MerchantReviewController.php
+          php -l Modules/Resturants/app/Http/Controllers/API/ReviewController.php
+          php -l Modules/Supermarket/database/migrations/2026_12_08_080000_create_sm_reviews_table.php
+          php -l tests/Feature/UserModule/MerchantReviewsTest.php
+          php -l Modules/User/routes/api.php
+          php -l Modules/Resturants/routes/api.php
+          php -l Modules/Supermarket/routes/api.php
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php vendor/bin/pest -c phpunit.xml tests/Feature/UserModule/MerchantReviewsTest.php
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'

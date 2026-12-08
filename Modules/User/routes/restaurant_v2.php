@@ -11,8 +11,9 @@ use Modules\User\Http\Controllers\API\RestaurantV2ReorderController;
 use Modules\User\Http\Controllers\API\RestaurantV2SearchController;
 use Modules\User\Http\Middleware\EnsureRestaurantV2Enabled;
 use Modules\User\Http\Middleware\SetRestaurantV2CacheHeaders;
+use Modules\User\Http\Middleware\SetRestaurantV2Locale;
 
-Route::middleware([EnsureRestaurantV2Enabled::class, SetRestaurantV2CacheHeaders::class])->group(function (): void {
+Route::middleware([EnsureRestaurantV2Enabled::class, SetRestaurantV2CacheHeaders::class, SetRestaurantV2Locale::class])->group(function (): void {
     Route::middleware('auth:sanctum')->prefix('orders/{orderId}')->whereNumber('orderId')->group(function (): void {
         Route::post('reorder-preview', [RestaurantV2ReorderController::class, 'preview'])->name('orders.reorder-preview');
         Route::post('reorder', [RestaurantV2ReorderController::class, 'apply'])->name('orders.reorder');

@@ -118,14 +118,22 @@ it('scopes legacy categories offers coupons inventory and products to the owned 
     $this->getJson("/api/v1/products/{$otherProduct->id}")->assertForbidden();
 });
 
-it('forces newly created legacy categories to the authenticated restaurant', function (): void {
-    $response = $this->postJson('/api/v1/categories', [
-        'restaurantId' => $this->otherRestaurant->id,
+it('rejects a foreign restaurant category and scopes creation to the authenticated restaurant', function (): void {
+    $payload = [
         'name' => 'Scoped Category',
         'slug' => 'scoped-category',
         'sortOrder' => 1,
+    ];
+    $this->postJson('/api/v1/categories', [
+        ...$payload,
+        'restaurantId' => $this->otherRestaurant->id,
+    ])->assertUnprocessable()->assertJsonValidationErrors('restaurantId');
+    $this->assertDatabaseMissing('categories', [
+        'restaurant_id' => $this->otherRestaurant->id,
+        'name' => 'Scoped Category',
     ]);
 
+    $response = $this->postJson('/api/v1/categories', $payload);
     $response->assertCreated();
 
     $this->assertDatabaseHas('categories', [

@@ -93,6 +93,7 @@ Route::prefix('v1')->middleware(['auth:sanctum', InjectStoreIdFromOwnerContext::
         Route::get('offers/weekly-summary', StoreOwnerOfferWeeklySummaryController::class)
             ->middleware($offersPermission)
             ->name('offers.weekly-summary');
+        Route::get('reviews', [\Modules\User\Http\Controllers\API\MerchantReviewController::class, 'supermarketIndex'])->middleware($ordersPermission);
         Route::get('permissions', StoreOwnerPermissionsController::class)
             ->middleware($staffPermission)
             ->name('permissions');

@@ -177,7 +177,7 @@ final class StoreOwnerInventoryController
             $userId = $request->user()?->id;
 
             $auditResults = $this->inventoryService->performAudit($data, $storeId, $userId);
-            $auditedItemsCount = count($data->items ?? []);
+            $auditedItemsCount = (int) $auditResults['total_audited'];
             $this->activityLogService->logSmInventoryAudit($storeId, $auditedItemsCount);
 
             return response()->json([

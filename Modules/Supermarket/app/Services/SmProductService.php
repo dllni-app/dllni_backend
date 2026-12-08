@@ -203,23 +203,36 @@ final class SmProductService
 
         return DB::transaction(function () use ($rows, $storeId, $categoryId): array {
             $importedCount = 0;
-            $failedRows = [];
+            $rowErrors = [];
+            $seenRows = [];
             $resolvedCategoryId = $categoryId ?? $this->resolveDefaultCategoryIdForStore($this->findStoreOrFail($storeId));
 
             foreach ($rows as $index => $row) {
                 $name = mb_trim((string) ($row['name'] ?? ''));
+                $rowNumber = $index + 2;
 
                 if ($name === '') {
-                    $failedRows[] = $index + 2;
+                    $rowErrors[] = ['row' => $rowNumber, 'code' => 'missing_name'];
 
                     continue;
                 }
+
+                $description = mb_trim((string) ($row['description'] ?? ''));
+                $imageUrl = mb_trim((string) ($row['image'] ?? ''));
+                // Products with the same name but different details can be distinct.
+                $rowKey = hash('sha256', serialize([mb_strtolower($name), $description, $imageUrl]));
+                if (isset($seenRows[$rowKey])) {
+                    $rowErrors[] = ['row' => $rowNumber, 'code' => 'duplicate_row'];
+
+                    continue;
+                }
+                $seenRows[$rowKey] = true;
 
                 $product = SmProduct::query()->create([
                     'store_id' => $storeId,
                     'category_id' => $resolvedCategoryId,
                     'name' => $name,
-                    'description' => mb_trim((string) ($row['description'] ?? '')) ?: null,
+                    'description' => $description ?: null,
                     'source_type' => SmProductSource::BulkImport->value,
                     'price' => 0,
                     'stock_quantity' => 0,
@@ -227,7 +240,6 @@ final class SmProductService
                     'is_available' => true,
                 ]);
 
-                $imageUrl = mb_trim((string) ($row['image'] ?? ''));
                 if ($imageUrl !== '' && filter_var($imageUrl, FILTER_VALIDATE_URL)) {
                     try {
                         $product->addMediaFromUrl($imageUrl)->toMediaCollection(SmProduct::IMAGE_COLLECTION);
@@ -242,7 +254,8 @@ final class SmProductService
             return [
                 'totalRows' => $rows->count(),
                 'importedCount' => $importedCount,
-                'failedRows' => $failedRows,
+                'failedRows' => array_column($rowErrors, 'row'),
+                'rowErrors' => $rowErrors,
             ];
         });
     }

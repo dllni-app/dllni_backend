@@ -314,6 +314,16 @@ describe('Inventory Audit', function (): void {
         expect($product1->refresh()->stock_quantity)->toBe(45);
         expect($product2->refresh()->stock_quantity)->toBe(35);
 
+        $activity = \Spatie\Activitylog\Models\Activity::query()
+            ->where('log_name', 'inventory')
+            ->where('causer_id', $this->seller->id)
+            ->where('description', 'like', 'أجرى جرداً للمخزون%')
+            ->latest('id')
+            ->firstOrFail();
+
+        expect($activity->properties->get('store_id'))->toBe($store->id)
+            ->and($activity->properties->get('audited_items_count'))->toBe(2);
+
         assertDatabaseHas('sm_inventory_logs', [
             'product_id' => $product1->id,
             'type' => SmInventoryLogType::AuditCorrection->value,
