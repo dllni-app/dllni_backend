@@ -141,7 +141,7 @@ final class CleaningBookingSchedulePresenter
             ? $acceptedAssignments->firstWhere('worker_id', (int) $viewerWorker->id)
             : null;
         $myAssignmentPayload = $myAssignment instanceof CleaningBookingSessionWorkerAssignment
-            ? $this->assignmentPayload($myAssignment)
+            ? $this->assignmentPayload($myAssignment, data_get($session->pricing_snapshot, 'settlementBasis.inclusiveCommission') === true)
             : null;
         $startsAt = $session->startsAt();
         $endsAt = $session->endsAt();
@@ -485,7 +485,7 @@ final class CleaningBookingSchedulePresenter
             'workerAssignments' => ($viewerWorker instanceof Worker
                 ? $acceptedAssignments->where('worker_id', (int) $viewerWorker->id)
                 : $acceptedAssignments)
-                ->map(fn (CleaningBookingSessionWorkerAssignment $assignment): array => $this->assignmentPayload($assignment))
+                ->map(fn (CleaningBookingSessionWorkerAssignment $assignment): array => $this->assignmentPayload($assignment, data_get($session->pricing_snapshot, 'settlementBasis.inclusiveCommission') === true))
                 ->values()
                 ->all(),
             'myWorkerAssignment' => $myAssignmentPayload,
@@ -542,10 +542,11 @@ final class CleaningBookingSchedulePresenter
     }
 
     /** @return array<string, mixed> */
-    private function assignmentPayload(CleaningBookingSessionWorkerAssignment $assignment): array
+    private function assignmentPayload(CleaningBookingSessionWorkerAssignment $assignment, bool $inclusiveCommission = false): array
     {
         $worker = $assignment->worker;
         $user = $worker?->user;
+        $net = round(max(0, (float) $assignment->worker_amount - ($inclusiveCommission ? (float) $assignment->admin_margin_amount : 0)), 2);
 
         return [
             'id' => (int) $assignment->id,
@@ -570,9 +571,9 @@ final class CleaningBookingSchedulePresenter
             'serviceShareAmount' => (float) $assignment->service_share_amount,
             'travelFee' => (float) $assignment->travel_fee,
             'adminMarginAmount' => (float) $assignment->admin_margin_amount,
-            'workerAmount' => (float) $assignment->worker_amount,
+            'workerAmount' => $net,
             'grossAmount' => round((float) $assignment->service_share_amount + (float) $assignment->travel_fee, 2),
-            'netAmount' => (float) $assignment->worker_amount,
+            'netAmount' => $net,
             'currency' => (string) ($assignment->currency ?: config('app.currency', 'SYP')),
         ];
     }

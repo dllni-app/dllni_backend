@@ -21,6 +21,7 @@ use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\RelationManagers\RelationManager;
@@ -51,6 +52,10 @@ final class CatalogPricingEditor extends RelationManager
             TextInput::make('item_key')->label('المعرّف الثابت')->required()->regex('/^[a-z][a-z0-9_.-]{0,99}$/')->maxLength(100),
             TextInput::make('label_ar')->label('العنوان بالعربية')->required()->maxLength(180),
             TextInput::make('label_en')->label('العنوان بالإنجليزية')->maxLength(180),
+            Textarea::make('input_rules.descriptionAr')->label('وصف البند بالعربية')->rows(2)->maxLength(1000)
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['property', 'special_service', 'event_type', 'material', 'equipment'], true)),
+            Textarea::make('input_rules.descriptionEn')->label('وصف البند بالإنجليزية')->rows(2)->maxLength(1000)
+                ->visible(static fn (Get $get): bool => ! in_array($get('source_type'), ['material', 'equipment'], true)),
             Select::make('source_type')->label('المصدر الأصلي')->required()->options([
                 'property' => 'نوع العقار',
                 'room' => 'غرفة أو منطقة',
@@ -178,7 +183,7 @@ final class CatalogPricingEditor extends RelationManager
                         ->numeric()->minValue(0)->required(),
                     TextInput::make('quantity_max')->label('الكمية إلى')
                         ->numeric()->gt('quantity_min')->required(),
-                    TextInput::make('unit_price')->label('سعر الوحدة (ل.س)')
+                    TextInput::make('unit_price')->label('سعر الوحدة للعميل (ل.س)')->helperText('السعر شامل حصة الإدارة؛ لا تُضاف العمولة فوقه.')
                         ->numeric()->minValue(0.01)
                         ->disabled(static fn (Get $get): bool => $get('../../source_type') === 'material')
                         ->required(static fn (Get $get): bool => $get('../../source_type') !== 'material')

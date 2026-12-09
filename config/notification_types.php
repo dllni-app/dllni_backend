@@ -151,6 +151,23 @@ return [
         // V3 shortage escalation is not V2's retry-or-cancel timeout.
         // Only durable in-app database delivery is enabled at this phase;
         // Push is a separate transport with its own delivery verification.
+        'cleaning.v3.visit.preferred_worker_decision' => [
+            'legacy_type' => 'cleaning_v3_preferred_worker_decision',
+            'module' => 'cleaning',
+            'category' => 'orders',
+            'priority' => 'high',
+            'channels' => ['database'],
+            'templates' => [
+                'ar' => [
+                    'title' => 'اختر عاملاً بديلاً',
+                    'body' => 'لم يؤكد جميع العمال المفضلين زيارة طلب :booking_number. اختر بديلاً قبل انتهاء المهلة أو اسمح بالبحث عن عامل متاح.',
+                ],
+                'en' => [
+                    'title' => 'Choose a replacement worker',
+                    'body' => 'Not all preferred workers accepted booking :booking_number. Choose a replacement before the deadline or open the remaining seats.',
+                ],
+            ],
+        ],
         'cleaning.v3.visit.shortage_customer' => [
             'legacy_type' => 'cleaning_v3_visit_shortage_customer',
             'module' => 'cleaning',

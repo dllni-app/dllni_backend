@@ -14,6 +14,7 @@ use Modules\Cleaning\Models\CleaningBookingTemplate;
 use Modules\Cleaning\Models\CleaningHomeType;
 use Modules\Cleaning\Models\CleaningV3CatalogItem;
 use Modules\Cleaning\Services\SupervisedTeamService;
+use Modules\Cleaning\Support\CleaningCatalogIcons;
 use Modules\User\Models\UserAddress;
 
 final class CleaningBookingTemplateController
@@ -128,6 +129,9 @@ final class CleaningBookingTemplateController
             'propertySourceId' => $property?->id,
             'propertyBookingValue' => $property?->booking_value,
             'propertyLabel' => $property?->title,
+            'propertyIconUrl' => $property === null ? null : CleaningCatalogIcons::url(
+                ($property->getAttributes()['icon_key'] ?? null) ?: $property->booking_value
+            ),
             'id' => $item->id, 'name' => $item->name, 'revision' => $item->revision,
             'schemaVersion' => $item->schema_version,
             'propertyKey' => $item->inputs['propertyKey'],

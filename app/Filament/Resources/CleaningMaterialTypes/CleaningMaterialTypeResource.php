@@ -61,6 +61,12 @@ final class CleaningMaterialTypeResource extends Resource
     {
         return $schema->components([
             TextInput::make('name')->label(__('cleaning_catalog.materials.fields.name'))->required(),
+            Select::make('icon_key')
+                ->label('أيقونة المادة')
+                ->options(fn (?CleaningMaterialType $record): array => \Modules\Cleaning\Support\CleaningCatalogIcons::htmlOptions($record?->icon_key))
+                ->allowHtml()->searchable()->native(false)->optionsLimit(60)
+                ->rule(fn (?CleaningMaterialType $record) => \Illuminate\Validation\Rule::in(array_keys(\Modules\Cleaning\Support\CleaningCatalogIcons::htmlOptions($record?->icon_key))))
+                ->default('hero_sparkles')->required(),
             Select::make('cleaning_material_unit_id')->label(__('cleaning_catalog.materials.fields.unit'))->relationship('unit', 'name')->searchable()->preload()->required()
                 ->disabled(fn (?CleaningMaterialType $record): bool => $record?->hasInventoryOrCatalogReferences() ?? false),
             TextInput::make('price_per_unit')->label(__('cleaning_catalog.materials.fields.price_per_unit'))->numeric()->minValue(0)->required(),

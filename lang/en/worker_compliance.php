@@ -3,9 +3,20 @@
 declare(strict_types=1);
 
 return [
-    'nav' => 'Worker Compliance Review',
-    'case' => 'Review case',
-    'cases' => 'Review cases',
+    'nav' => 'Worker proximity observations',
+    'case' => 'Proximity observation',
+    'cases' => 'Proximity observations',
+    'empty' => 'No proximity observations',
+    'duration' => [
+        'minutes' => ':minutes min',
+        'hours_minutes' => ':hours h :minutes min',
+    ],
+    'gps' => [
+        'enabled' => 'GPS enabled and location permission available',
+        'disabled' => 'GPS disabled at last report',
+        'permission' => 'GPS enabled but location permission unavailable',
+        'unknown' => 'GPS status unknown — no recent report',
+    ],
     'overview' => [
         'enrolled' => 'Enrolled workers',
         'recent_contact' => 'Recent contact with location permission',
@@ -21,10 +32,12 @@ return [
     'fields' => [
         'case_id' => 'Case ID',
         'worker' => 'Worker',
+        'nearby_customer' => 'Nearby customer',
         'status' => 'Status',
         'reason' => 'Referral reason',
         'observation_start' => 'Observation start',
         'observation_end' => 'Observation end',
+        'duration' => 'Observed duration',
         'samples' => 'Sample count',
         'opened_at' => 'Opened at',
         'booking_reference' => 'Historical booking reference',

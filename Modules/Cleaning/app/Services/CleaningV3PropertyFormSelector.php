@@ -81,6 +81,17 @@ final class CleaningV3PropertyFormSelector
                 }
                 return $hourly;
             }
+
+            // Standalone occasion bookings use the selected event tariff and
+            // have no property answers. Older property-scoped drafts still
+            // pass through the normal membership checks below.
+            if ($propertyKey === null && ($timedRule['propertyKey'] ?? null) === null) {
+                $events = array_values(array_filter($fields, static fn ($field) =>
+                    $field['key'] === $timedRule['eventItemKey'] && $field['sourceType'] === 'event_type'));
+                if (count($events) === 1 && $events[0]['supportedByServer'] && ! $events[0]['required']) {
+                    return $events;
+                }
+            }
         }
         return $this->select($fields, $propertyKey);
     }

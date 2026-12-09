@@ -60,6 +60,7 @@ final class CleaningV3VisitDispatchService
                 'deadline_at' => $now->addMinutes(self::THRESHOLD_MINUTES),
                 'first_fully_covered_at' => $covered ? $now : null,
                 'resolved_at' => $covered ? $now : null,
+                ...app(CleaningV3PreferredWorkerDispatchService::class)->initial($visit, $now),
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);

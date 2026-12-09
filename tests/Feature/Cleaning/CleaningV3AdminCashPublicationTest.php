@@ -140,7 +140,7 @@ test('admin publishes the exact reviewed priced catalog and copies it without mu
     $this->getJson('/api/v1/cleaning/catalog/v3')->assertStatus(503);
 });
 
-test('cost-only V3 materials are server-derived, frozen per day and automatically allocated after verified payment', function (bool $shortage): void {
+test('cost-only V3 materials are server-derived, frozen per day and automatically allocated after verified payment', function (bool $shortage, bool $mixed = false): void {
     [$admin, $draft] = adminCashCatalogFixture();
     Illuminate\Support\Facades\Queue::fake();
     Illuminate\Support\Facades\Notification::fake();
@@ -176,7 +176,7 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
     foreach (['regular', 'deep'] as $mode) {
         $roomItem->tariffRules()->create([
             'rule_key' => $mode, 'cleaning_mode' => $mode, 'scope_key' => 'whole', 'quantity_min' => '1', 'quantity_max' => '6',
-            'unit_price' => '1000.00', 'unit_effort_minutes' => '10.00', 'is_enabled' => true,
+            'unit_price' => $mixed && $mode === 'deep' ? '2000.00' : '1000.00', 'unit_effort_minutes' => '10.00', 'is_enabled' => true,
         ]);
     }
     $units = [];
@@ -191,7 +191,7 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
         ]);
         $rule = Modules\Cleaning\Models\CleaningMaterialTypeQuantityRule::query()->create([
             'cleaning_material_type_id' => $type->id, 'room_type' => $room->code, 'room_size' => 'medium',
-            'cleaning_mode' => 'regular', 'quantity_per_room' => $quantity, 'is_active' => true,
+            'cleaning_mode' => $mixed ? null : 'regular', 'quantity_per_room' => $quantity, 'is_active' => true,
         ]);
         $draft->items()->create([
             'item_key' => 'qa.material-'.$index, 'source_type' => 'material', 'source_id' => $type->id,
@@ -228,8 +228,9 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
     $revision = $this->getJson('/api/v1/cleaning/v3/customer-preferences')->assertOk()->json('data.addresses.0.revision');
     $identity = ['catalogVersionKey' => $version->version_key, 'catalogRevision' => $version->published_digest];
     $answers = ['qa.room' => 1, 'qa.supply-room' => 3];
+    $roomModes = $mixed ? ['qa.supply-room' => ['regular' => 1, 'deep' => 2]] : null;
     $work = app(Modules\Cleaning\Services\CleaningV3PublishedWorkloadPreviewService::class)->previewForm(
-        $version, $version->published_digest, $answers, 'regular', requestedWorkers: 1,
+        $version, $version->published_digest, $answers, 'regular', requestedWorkers: 1, roomModeCounts: $roomModes,
     );
     expect($work['estimatedEffortMinutes'])->toBe('60.00')
         ->and($work['materialsPreview']['items'][0]['quantity'])->toBe('0.375')
@@ -244,6 +245,7 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
     $recurrence = app(Modules\Cleaning\Services\CleaningV3WeeklyRecurrencePreviewService::class)->preview($rule);
     $form = [
         ...$identity, 'contractVersion' => 3, 'cleaningMode' => 'regular', 'answers' => $answers, 'pricingPreviewRequested' => true,
+        ...($roomModes === null ? [] : ['roomModeCounts' => $roomModes]),
         'preferences' => ['addressId' => $address->id, 'addressRevision' => $revision, 'genderPreference' => 'any', 'excludedWorkerIds' => []],
         'recurrenceRule' => $rule,
         'appointments' => array_map(fn ($appointment) => [
@@ -259,6 +261,17 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
     $none = $this->postJson($previewUrl, $customerForm)->assertOk()->json('data');
     $allForm = [...$form, 'materials' => ['choice' => 'platform_all', 'materialTypeIds' => []]];
     $all = $this->postJson($previewUrl, $allForm)->assertOk()->json('data');
+    if ($mixed) {
+        expect($all['capacityCheck']['roomCleaningMode'])->toBe('mixed')
+            ->and($all['capacityCheck']['roomModeCounts'])->toBe($roomModes);
+        $this->postJson('/api/v1/cleaning/v3/workload/preview', [
+            ...$identity, 'answers' => $answers, 'cleaningMode' => 'regular',
+            'roomModeCounts' => $roomModes, 'requestedWorkers' => 1,
+        ])->assertOk()->assertJsonPath('data.roomCleaningMode', 'mixed')
+            ->assertJsonPath('data.estimatedBaseAmountSyp', '105000.00');
+        $this->postJson($previewUrl, [...$allForm, 'roomModeCounts' => ['qa.supply-room' => ['regular' => 1, 'deep' => 1]]])
+            ->assertUnprocessable()->assertJsonPath('code', 'INVALID_ROOM_MODE_ALLOCATION');
+    }
     $missingForm = [...$form, 'materials' => ['choice' => 'platform_missing', 'materialTypeIds' => [$types[0]->id]]];
     $missing = $this->postJson($previewUrl, $missingForm)->assertOk()->json('data');
     expect($none['capacityCheck']['materialRequirements']['totalAmountSyp'])->toBe('0.00')
@@ -313,6 +326,14 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
         if ($entry['admissionStatus'] !== 'approved') {
             throw new RuntimeException(json_encode(app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionReview::class)->inspect($booking->id), JSON_THROW_ON_ERROR));
         }
+        if ($mixed) {
+            expect($booking->property_details['room_mode_counts'])->toBe($roomModes);
+            $groups = collect($booking->sessions()->sole()->pricing_snapshot['taskGroups'])
+                ->where('itemKey', 'qa.supply-room')->keyBy('cleaningMode');
+            expect($groups->count())->toBe(2)
+                ->and($groups['regular']['quantity'])->toBe('1.00')
+                ->and($groups['deep']['quantity'])->toBe('2.00');
+        }
         expect($booking->materialKit()->sole()->status)->toBe($shortage ? 'preparing' : 'ready')
             ->and($prep->projection($booking)['lines'][0]['required'])->toEqual(0.375);
         expect($prep->allocate($booking))->toBe($shortage ? 'allocated' : 'already_allocated');
@@ -348,7 +369,7 @@ test('cost-only V3 materials are server-derived, frozen per day and automaticall
     $this->postJson($receive, $body)->assertOk()->assertJsonPath('data.materialStatus', 'received');
     expect($booking->materialKit()->sole()->received_at->equalTo($receivedAt))->toBeTrue()
         ->and($stock[0]->fresh()->stock_quantity)->toEqual(9.25);
-})->with(['ordinary paid allocation' => [false], 'stock changed after initiation' => [true]]);
+})->with(['ordinary paid allocation' => [false], 'stock changed after initiation' => [true], 'mixed room paid allocation' => [false, true]]);
 
 test('incomplete pricing and non-administrators cannot publish', function (): void {
     [, $draft, $item] = adminCashCatalogFixture();
@@ -414,7 +435,7 @@ test('published cash quote is signed unpaid and replays without creating funding
         ->and(DB::table('cleaning_visit_funding_reservations')->count())->toBe(0);
 });
 
-test('paid team bookings dispatch before supervisor assignment and receive materials and equipment atomically', function (): void {
+test('paid team bookings dispatch before supervisor assignment and receive materials and equipment atomically', function (string $preferredScenario): void {
     [$admin, $draft] = adminCashCatalogFixture();
     Illuminate\Support\Facades\Queue::fake();
     Illuminate\Support\Facades\Notification::fake();
@@ -487,18 +508,60 @@ test('paid team bookings dispatch before supervisor assignment and receive mater
     $address = Modules\User\Models\UserAddress::factory()->create([
         'user_id' => $customer->id, 'street' => 'QA street', 'latitude' => '36.20', 'longitude' => '37.15',
     ]);
+    $preferredWorkers = [];
+    if ($preferredScenario !== 'ordinary') {
+        foreach (['preferred', 'replacement', 'busy'] as $kind) {
+            $worker = App\Models\Worker::factory()->financiallyEligible()->create([
+                'user_id' => User::factory()->create(['is_active' => true])->id,
+                'gender' => 'male', 'trust_score' => 90,
+                'is_active' => true, 'is_suspended' => false,
+            ]);
+            $preferredWorkers[$kind] = $worker;
+            // Historical completed legacy data, not an unpaid new booking.
+            // The current order below still goes through actual Sham Cash verification.
+            Modules\Cleaning\Models\CleaningBooking::withoutEvents(fn () =>
+                Modules\Cleaning\Models\CleaningBooking::factory()->create([
+                    'customer_id' => $customer->id, 'worker_id' => $worker->id,
+                    'status' => 'completed', 'scheduled_date' => now()->subWeek(),
+                    'scheduled_time' => '09:00', 'total_hours' => 2,
+                ]));
+        }
+        Modules\Cleaning\Models\CleaningBooking::withoutEvents(fn () =>
+            Modules\Cleaning\Models\CleaningBooking::factory()->create([
+                'customer_id' => User::factory()->create()->id,
+                'worker_id' => $preferredWorkers['busy']->id, 'status' => 'worker_assigned',
+                'scheduled_date' => now('Asia/Damascus')->addDay()->toDateString(),
+                'scheduled_time' => '08:00', 'total_hours' => 3,
+            ]));
+        $history = $this->getJson('/api/v1/cleaning/v3/customer-preferences')->assertOk()->json('data.previousWorkers');
+        expect(collect($history)->pluck('workerId')->all())->toEqual(array_values(array_map(fn ($w) => $w->id, $preferredWorkers)));
+        $availability = $this->postJson('/api/v1/cleaning/v3/customer-preferences/availability', ['visits' => [[
+            'date' => now('Asia/Damascus')->addDay()->toDateString(), 'time' => '09:00', 'durationMinutes' => 150,
+        ]]])->assertOk()->json('data.previousWorkers');
+        $byId = collect($availability)->keyBy('workerId');
+        expect($byId[$preferredWorkers['preferred']->id]['available'])->toBeTrue()
+            ->and($byId[$preferredWorkers['busy']->id]['available'])->toBeFalse()
+            ->and(substr($byId[$preferredWorkers['busy']->id]['conflicts'][0]['nextStartAt'], 11, 5))->toBe('11:00');
+    }
     $revision = $this->getJson('/api/v1/cleaning/v3/customer-preferences')->assertOk()->json('data.addresses.0.revision');
     $form = [
         'contractVersion' => 3, 'catalogVersionKey' => $version->version_key,
         'catalogRevision' => $version->published_digest, 'cleaningMode' => 'regular',
         'propertyKey' => 'qa.property', 'answers' => ['qa.room' => 2, 'qa.material' => 2], 'pricingPreviewRequested' => true,
         'preferences' => ['addressId' => $address->id, 'addressRevision' => $revision,
-            'genderPreference' => 'any', 'excludedWorkerIds' => []],
+            'genderPreference' => 'any', 'excludedWorkerIds' => [],
+            ...($preferredScenario !== 'ordinary' ? ['preferredWorkerIds' => [$preferredWorkers['preferred']->id]] : [])],
         'appointments' => [['appointmentKey' => 'appointment', 'visits' => [[
             'occurrenceKey' => 'visit', 'scheduledDate' => now('Asia/Damascus')->addDay()->toDateString(),
             'scheduledTime' => '09:00', 'durationMinutes' => 150, 'requiredWorkers' => 2,
         ]]]],
     ];
+    if ($preferredScenario !== 'ordinary') {
+        $busy = $form;
+        $busy['preferences']['preferredWorkerIds'] = [$preferredWorkers['busy']->id];
+        $this->postJson('/api/v1/cleaning/v3/visit-plan/preview', $busy)
+            ->assertUnprocessable()->assertJsonPath('code', 'V3_PREFERRED_WORKER_UNAVAILABLE');
+    }
     $form['expectedPricingFingerprint'] = $this->postJson('/api/v1/cleaning/v3/visit-plan/preview', $form)
         ->assertOk()->json('data.commercialPricePreview.pricingFingerprint');
     $key = cleaningPaymentSandboxFixture();
@@ -533,9 +596,57 @@ test('paid team bookings dispatch before supervisor assignment and receive mater
     $headers = ['X-Cleaning-V3-Capabilities' => 'visit-v3-r1'];
     for ($i = 0; $i < 2; $i++) {
         $workerUser = User::factory()->create(['is_active' => true]);
-        App\Models\Worker::factory()->financiallyEligible()->create([
+        $worker = App\Models\Worker::factory()->financiallyEligible()->create([
             'user_id' => $workerUser->id, 'trust_score' => 90, 'is_active' => true, 'is_suspended' => false,
         ]);
+        if ($i === 1 && $preferredScenario !== 'ordinary') {
+            $dispatch = app(Modules\Cleaning\Services\CleaningV3PreferredWorkerDispatchService::class);
+            $path = '/api/v1/cleaning-bookings/'.$booking->id.'/sessions/'.$visit->id.'/dispatch';
+            expect($dispatch->allows($visit->fresh(), $worker))->toBeFalse()
+                ->and($dispatch->allows($visit->fresh(), $preferredWorkers['preferred']))->toBeTrue();
+            Sanctum::actingAs($customer);
+            $this->getJson($path)->assertOk()->assertJsonPath('data.preferredWorkerDecision.phase', 'waiting');
+            $window = DB::table('cleaning_v3_visit_dispatches')->where('cleaning_booking_session_id', $visit->id)->first();
+            $started = \Carbon\CarbonImmutable::parse($window->first_search_started_at, 'UTC');
+            $end = \Carbon\CarbonImmutable::parse($window->deadline_at, 'UTC');
+            $cutoff = $visit->startsAt()->utc()->subHour();
+            $end = $end->lte($cutoff) ? $end : $cutoff;
+            $seconds = $end->getTimestamp() - $started->getTimestamp();
+            expect(\Carbon\CarbonImmutable::parse($window->preferred_deadline_at, 'UTC')->getTimestamp())
+                ->toBe($started->getTimestamp() + intdiv($seconds, 3))
+                ->and(\Carbon\CarbonImmutable::parse($window->preferred_decision_until, 'UTC')->getTimestamp())
+                ->toBe($started->getTimestamp() + intdiv(2 * $seconds, 3));
+            $this->travelTo(\Carbon\CarbonImmutable::parse($window->preferred_deadline_at, 'UTC')->subSecond());
+            expect($dispatch->processDue())->toBe(0);
+            $this->travelTo(\Carbon\CarbonImmutable::parse($window->preferred_deadline_at, 'UTC'));
+            expect($dispatch->processDue())->toBe(1)
+                ->and($dispatch->processDue())->toBe(0)
+                ->and($dispatch->allows($visit->fresh(), $worker))->toBeFalse()
+                ->and($dispatch->allows($visit->fresh(), $preferredWorkers['preferred']))->toBeFalse();
+            $this->getJson($path)->assertOk()->assertJsonPath('data.preferredWorkerDecision.phase', 'decision');
+            expect(DB::table('cleaning_v3_dispatch_notice_intents')->where('event_key', 'preferred_worker_decision')->count())->toBe(1);
+            expect(app(Modules\Cleaning\Services\CleaningV3DispatchNoticeDeliveryService::class)->deliverPending()['delivered'])->toBe(1);
+            Illuminate\Support\Facades\Notification::assertSentTo($customer, Modules\Cleaning\Notifications\CleaningV3VisitShortageNotification::class);
+            if ($preferredScenario === 'replacement') {
+                Sanctum::actingAs($workerUser);
+                $this->postJson($path.'/preferred-workers', ['workerIds' => [$preferredWorkers['replacement']->id]])->assertNotFound();
+                Sanctum::actingAs($customer);
+                $this->postJson($path.'/preferred-workers', ['workerIds' => [$worker->id]])->assertUnprocessable();
+                $this->postJson($path.'/preferred-workers', ['workerIds' => [$preferredWorkers['busy']->id]])->assertUnprocessable();
+                $this->postJson($path.'/preferred-workers', ['workerIds' => [$preferredWorkers['replacement']->id]])
+                    ->assertOk()->assertJsonPath('data.preferredWorkerDecision.phase', 'replacement');
+                expect($dispatch->allows($visit->fresh(), $worker))->toBeFalse();
+                $workerUser = $preferredWorkers['replacement']->user;
+            } else {
+                $this->travelTo(\Carbon\CarbonImmutable::parse($window->preferred_decision_until, 'UTC')->subSecond());
+                expect($dispatch->processDue())->toBe(0);
+                $this->travelTo(\Carbon\CarbonImmutable::parse($window->preferred_decision_until, 'UTC'));
+                expect($dispatch->processDue())->toBe(1)
+                    ->and($dispatch->allows($visit->fresh(), $worker))->toBeTrue();
+                $this->getJson($path)->assertOk()->assertJsonPath('data.preferredWorkerDecision.phase', 'open');
+                $this->postJson($path.'/preferred-workers', ['workerIds' => []])->assertUnprocessable();
+            }
+        }
         $workerUsers[] = $workerUser;
         Sanctum::actingAs($workerUser);
         (new App\Jobs\NotifyEligibleWorkersNewOrderJob($booking->id))->handle();
@@ -600,7 +711,7 @@ test('paid team bookings dispatch before supervisor assignment and receive mater
     expect($report->preparationReviewBookingsQuery(Modules\Cleaning\Models\CleaningBooking::query())->whereKey($booking->id)->exists())->toBeFalse()
         ->and($booking->fresh()->total_price)->toEqual($quote['snapshot']['totalWithAdditionalWorkerFees'])
         ->and($product->fresh()->stock_quantity)->toEqual(8);
-});
+})->with(['ordinary', 'replacement', 'timeout']);
 test('Filament administrator can approve and publish a reviewed version', function (): void {
     [, $draft] = adminCashCatalogFixture();
     $hash = app(CleaningV3CatalogReviewManifestService::class)->fingerprint($draft);

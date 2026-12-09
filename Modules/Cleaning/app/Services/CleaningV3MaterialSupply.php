@@ -99,7 +99,7 @@ final class CleaningV3MaterialSupply
     }
 
     /** Return only applicable types. Unsupported room mappings never imply zero need. */
-    public function options(CleaningV3CatalogVersion $catalog, array $fields, array $answers, string $mode, array $scopes): ?array
+    public function options(CleaningV3CatalogVersion $catalog, array $fields, array $answers, string $mode, array $scopes, ?array $roomModeCounts = null): ?array
     {
         $items = $catalog->items->keyBy('item_key');
         $materialFields = array_values(array_filter($fields, fn ($field) => ($field['costOnlyMaterial'] ?? false) === true));
@@ -115,13 +115,18 @@ final class CleaningV3MaterialSupply
             $count = (string) $answers[$field['key']];
             if ($item === null || ! $this->roomMappingValid($item)
                 || ! preg_match('/^[1-9][0-9]*(?:\.0{1,2})?$/D', $count)
-                || ($scopes[$field['key']] ?? ['whole']) !== ['whole']) {
+                || ($scopes[$field['key']] ?? ['whole']) !== ['whole']
+                || isset($roomModeCounts[$field['key']]['deepScopes'])) {
                 return ['available' => false, 'items' => []];
             }
             $rules = $item->input_rules;
             $code = $rules['materialRoomCode'];
             $size = $rules['materialRoomSize'];
-            $rooms[$code][$size] = ($rooms[$code][$size] ?? 0) + (int) $count;
+            foreach ($roomModeCounts[$field['key']] ?? [$mode => (int) $count] as $roomMode => $units) {
+                if ($units > 0) {
+                    $rooms[$roomMode][$code][$size] = ($rooms[$roomMode][$code][$size] ?? 0) + $units;
+                }
+            }
         }
         $specialQuantities = [];
         $specialSelected = false;
@@ -159,8 +164,8 @@ final class CleaningV3MaterialSupply
                 throw new DomainException('V3_MATERIAL_CONFIGURATION_UNAVAILABLE');
             }
             try {
-                $quantity = app(CleaningMaterialQuoteService::class)->snapshotQuantity(
-                    array_map(static fn ($rule) => (object) $rule, $config['rules']), $rooms, $mode, $config['unitCode'],
+                $quantity = app(CleaningMaterialQuoteService::class)->snapshotQuantityForModes(
+                    array_map(static fn ($rule) => (object) $rule, $config['rules']), $rooms, $config['unitCode'],
                     $specialQuantities[$typeId] ?? '0.00000',
                 );
             } catch (\InvalidArgumentException) {

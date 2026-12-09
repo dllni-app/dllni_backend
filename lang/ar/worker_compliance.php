@@ -3,9 +3,20 @@
 declare(strict_types=1);
 
 return [
-    'nav' => 'مراجعة التزام العاملين',
-    'case' => 'حالة مراجعة',
-    'cases' => 'حالات المراجعة',
+    'nav' => 'رصد قرب العاملين من العملاء',
+    'case' => 'حالة رصد',
+    'cases' => 'حالات الرصد',
+    'empty' => 'لا توجد حالات رصد',
+    'duration' => [
+        'minutes' => ':minutes دقيقة',
+        'hours_minutes' => ':hours ساعة و:minutes دقيقة',
+    ],
+    'gps' => [
+        'enabled' => 'GPS مفعّل وإذن الموقع متاح',
+        'disabled' => 'GPS غير مفعّل بحسب آخر تحديث',
+        'permission' => 'GPS مفعّل لكن إذن الموقع غير متاح',
+        'unknown' => 'حالة GPS غير معروفة — لا يوجد تحديث حديث',
+    ],
     'overview' => [
         'enrolled' => 'العاملون المسجلون',
         'recent_contact' => 'تواصل حديث بإذن موقع',
@@ -21,10 +32,12 @@ return [
     'fields' => [
         'case_id' => 'رقم الحالة',
         'worker' => 'العامل',
+        'nearby_customer' => 'العميل القريب',
         'status' => 'الحالة',
         'reason' => 'سبب الإحالة',
-        'observation_start' => 'بداية المدة المرصودة',
-        'observation_end' => 'نهاية المدة المرصودة',
+        'observation_start' => 'بداية الرصد',
+        'observation_end' => 'آخر رصد',
+        'duration' => 'مدة التواجد المرصودة',
         'samples' => 'عدد العينات',
         'opened_at' => 'تاريخ إنشاء الحالة',
         'booking_reference' => 'مرجع الحجز السابق',

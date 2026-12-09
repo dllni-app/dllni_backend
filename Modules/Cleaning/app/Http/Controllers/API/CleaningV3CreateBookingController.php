@@ -238,10 +238,16 @@ final class CleaningV3CreateBookingController
                     'address' => $address['address'], 'location_name' => $address['label'],
                     'address_details' => $address['details'], 'v3_address_id' => $address['addressId'],
                     'v3_excluded_worker_ids' => $preferences['excludedWorkerIds'],
+                    ...(! empty($preferences['preferredWorkerIds']) ? [
+                        'v3_preferred_worker_ids' => $preferences['preferredWorkerIds'],
+                    ] : []),
                     'v3_admission_hold' => true, 'v3_acceptance_hash' => $acceptanceHash,
                     'v3_current_quote_id' => $quote->id, 'v3_quote_accepted_at' => $acceptedAt,
                     'v3_answers' => $answers, 'v3_scope_selections' => $draft['scopeSelections'] ?? [],
                     'cleaning_mode' => $draft['cleaningMode'] ?? null,
+                    ...(isset($data['capacityCheck']['roomModeCounts']) ? [
+                        'room_mode_counts' => $data['capacityCheck']['roomModeCounts'],
+                    ] : []),
                     ...($customerNotes !== '' ? ['notes' => $customerNotes] : []),
                     'schedule' => ['mode' => $data['recurrenceRule'] === null ? 'single' : 'recurring',
                         'rule' => $data['recurrenceRule'], 'skippedOccurrences' => $data['skippedOccurrences']],

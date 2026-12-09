@@ -70,7 +70,9 @@ final class CleaningV3DispatchNoticeDeliveryService
                     // If coverage was restored before an intent was delivered,
                     // do not send a stale six-hour shortage notification.
                     if ($visit->isTerminal() || $remaining === 0
-                        || $dispatch->resolved_at !== null) {
+                        || $dispatch->resolved_at !== null
+                        || ($intent->event_key === 'preferred_worker_decision'
+                            && (app(CleaningV3PreferredWorkerDispatchService::class)->customerState($visit)['phase'] ?? null) !== 'decision')) {
                         DB::table('cleaning_v3_dispatch_notice_intents')->where('id', $id)
                             ->update(['cancelled_at' => now(), 'updated_at' => now()]);
 
@@ -97,6 +99,7 @@ final class CleaningV3DispatchNoticeDeliveryService
                                 recipientKind: (string) $intent->recipient_kind,
                                 intentId: (int) $intent->id,
                                 recipientUserId: (int) $recipient->id,
+                                eventKey: (string) $intent->event_key,
                             ),
                         );
                     }

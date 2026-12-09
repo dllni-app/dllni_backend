@@ -72,7 +72,7 @@ final class CleaningV3CashSettlementCalculator
         $labor = $base + $addons - $material;
         // Legacy commission is a separate worker debt, not a second charge
         // to the customer or an increase based on the extra-worker surcharge.
-        $commission = CleaningV3CashSettlementBasis::commissionCents($base + $addons, $basis['commissionType'], $cents($basis['commission']));
+        $commission = CleaningV3CashSettlementBasis::workerCommissionCents($basis, $visit, $base + $addons);
         // New signed quotes cap the company-funded discount at the final
         // commission too, including shortened time-based services.
         if (($basis['couponCommissionCapped'] ?? false) === true) {
@@ -88,6 +88,8 @@ final class CleaningV3CashSettlementCalculator
             : 0;
         if ($manualTeam) {
             $supervisor = $cents($visit['supervisorVisitCompensation']);
+        } elseif ($supervised && ($basis['inclusiveCommission'] ?? false) === true) {
+            $supervisor = CleaningV3CashSettlementBasis::supervisorPayableCents($basis, $supervisorActiveSeconds);
         }
         $entries = [];
         usort($attendance, static fn ($a, $b) => $a['workerId'] <=> $b['workerId']);
@@ -106,6 +108,10 @@ final class CleaningV3CashSettlementCalculator
             // the quoted budget is a platform liability, not a customer surcharge.
             $travelShare = intdiv($travel * ($i + 1), $workers) - intdiv($travel * $i, $workers);
             $commissionShare = $fraction($commission, $next) - $fraction($commission, $cursor);
+            if (($basis['inclusiveCommission'] ?? false) === true) {
+                $commissionShare = CleaningV3CashSettlementBasis::commissionForGrossPrefix($labor, $commission, $paidLabor + $share)
+                    - CleaningV3CashSettlementBasis::commissionForGrossPrefix($labor, $commission, $paidLabor);
+            }
             $cursor = $next;
             $paidLabor += $share;
             $paidTravel += $travelShare;

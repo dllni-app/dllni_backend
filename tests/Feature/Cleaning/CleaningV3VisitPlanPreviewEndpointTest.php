@@ -37,6 +37,8 @@ function v3VisitPreviewFixture(): array
         'published_at' => now(),
         'published_digest' => $digest,
     ]);
+    // This is a synthetic historical-publication fixture, not an admin publication.
+    config()->set('cleaning_v3_catalog.admin_publication_enabled', false);
     config()->set('cleaning_v3_catalog.read_enabled', true);
     config()->set('cleaning_v3_catalog.approved_publication_digest', $digest);
 
@@ -119,12 +121,19 @@ test('V3 customer preferences verify address revision, gender and own completed 
     ]);
     $worker = \App\Models\Worker::factory()->create();
     $otherWorker = \App\Models\Worker::factory()->create();
-    $booking = \Modules\Cleaning\Models\CleaningBooking::factory()->create([
-        'customer_id' => $owner->id, 'worker_id' => $worker->id, 'status' => 'completed',
-    ]);
-    \Modules\Cleaning\Models\CleaningBooking::factory()->create([
-        'customer_id' => $outsider->id, 'worker_id' => $otherWorker->id, 'status' => 'completed',
-    ]);
+    // Import the historical completed records before testing today's paid-only API.
+    $required = config('shamcash.cleaning_required');
+    config()->set('shamcash.cleaning_required', false);
+    try {
+        $booking = \Modules\Cleaning\Models\CleaningBooking::factory()->create([
+            'customer_id' => $owner->id, 'worker_id' => $worker->id, 'status' => 'completed',
+        ]);
+        \Modules\Cleaning\Models\CleaningBooking::factory()->create([
+            'customer_id' => $outsider->id, 'worker_id' => $otherWorker->id, 'status' => 'completed',
+        ]);
+    } finally {
+        config()->set('shamcash.cleaning_required', $required);
+    }
     $optionsUrl = '/api/v1/cleaning/v3/customer-preferences';
     $this->getJson($optionsUrl)->assertUnauthorized();
     Sanctum::actingAs($owner);

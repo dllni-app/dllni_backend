@@ -163,8 +163,9 @@ test('public quote and V3 booking routes stay guarded even with an accepted prev
     $this->postJson('/api/v1/cleaning/v3/workload/preview', $payload)->assertOk();
     $this->postJson('/api/v1/cleaning/v3/quotes', [])->assertStatus(503)
         ->assertJsonPath('code', 'V3_FINANCIAL_APPROVAL_REQUIRED');
-    $this->postJson('/api/v1/cleaning/v3/bookings', [])->assertStatus(503)
-        ->assertJsonPath('code', 'V3_FINANCIAL_APPROVAL_REQUIRED');
+    // A preview is never permission to bypass verified electronic collection.
+    $this->postJson('/api/v1/cleaning/v3/bookings', [])->assertStatus(409)
+        ->assertJsonPath('code', 'PAYMENT_REQUIRED');
 });
 
 
@@ -465,11 +466,12 @@ test('commercial price preview uses persisted transport and minimum once per app
     $this->postJson($url, $form)->assertStatus(422)->assertJsonPath('code', 'V3_COUPON_FUNDING_POLICY_REVIEW_REQUIRED');
     $coupon->update(['funding_type' => 'platform', 'max_platform_funding_amount' => null, 'discount_value' => 999999]);
     $settings->update(['v3_supervisor_visit_compensation' => 12000]);
-    $team = $this->postJson($url, $form)->assertOk()
-        ->assertJsonPath('data.commercialPricePreview.totals.supervisorAmountSyp', '12000.00')
-        ->assertJsonPath('data.commercialPricePreview.visits.0.commissionAmountSyp', '10000.00')
-        ->assertJsonPath('data.commercialPricePreview.visits.1.commissionAmountSyp', '0.00')
-        ->assertJsonPath('data.commercialPricePreview.settlementBasis.visits.first.supervisorVisitCompensation', '12000.00')
+    $this->postJson($url, $form)->assertOk()
+        ->assertJsonPath('data.commercialPricePreview.totals.supervisorAmountSyp', '10000.00')
+        ->assertJsonMissingPath('data.commercialPricePreview.visits.0.commissionAmountSyp')
+        ->assertJsonMissingPath('data.commercialPricePreview.settlementBasis.visits.first.commissionAdded')
+        ->assertJsonPath('data.commercialPricePreview.settlementBasis.inclusiveCommission', true)
+        ->assertJsonPath('data.commercialPricePreview.settlementBasis.supervisorHourlyCompensation', '1800.00')
         ->assertJsonPath('data.commercialPricePreview.totals.discountAmountSyp', '15000.00');
     $coupon->update(['is_active' => false]);
     $this->postJson($url, $form)->assertStatus(422)->assertJsonPath('code', 'V3_COUPON_NOT_ELIGIBLE');

@@ -35,9 +35,11 @@ final class CleaningV3CommercialPricePreviewService
         $transport = $this->money((string) $setting->travel_markup_value);
         $minimum = $this->money((string) $setting->cleaning_minimum_order_price);
         $supervisorRate = $this->money((string) $setting->supervisor_hourly_rate);
-        $commissionType = (string) $setting->commission_type;
-        $commission = $this->money((string) ($commissionType === 'fixed'
-            ? $setting->commission_fixed_amount : $setting->default_commission_rate));
+        // A new quote always includes the commission in the published tariff.
+        $commissionType = 'percent';
+        $commission = $this->money((string) $setting->default_commission_rate);
+        $policy = ['inclusiveCommission' => true, 'commissionType' => $commissionType,
+            'commission' => $commission, 'supervisorHourlyRate' => $supervisorRate];
         if (! in_array($commissionType, ['fixed', 'percent'], true)
             || ($commissionType === 'percent' && bccomp($commission, '100', 2) > 0)
             || (string) $setting->travel_markup_type !== 'worker_allowance') {
@@ -89,9 +91,8 @@ final class CleaningV3CommercialPricePreviewService
         $equipment = collect($capacity['equipmentPreview']['visits'] ?? [])->keyBy('occurrenceKey');
         $rows = [];
         $settlementVisits = [];
-        $supervisorCompensation = $this->money((string) $setting->supervisor_compensation_hourly_rate);
-        $fixedVisitCompensation = $setting->v3_supervisor_visit_compensation === null ? null
-            : $this->money((string) $setting->v3_supervisor_visit_compensation);
+        $supervisorCompensation = CleaningV3CashSettlementBasis::money(
+            CleaningV3CashSettlementBasis::supervisorPayableCents($policy, 3600));
         $totalEligible = '0.00';
         $totalBeforeDiscount = '0.00';
         foreach ($plan['appointments'] as $appointment) {
@@ -138,34 +139,27 @@ final class CleaningV3CommercialPricePreviewService
                 }
                 $eq = $this->money($e['estimatedEquipmentAmountSyp']);
                 $workers = $visit['requiredWorkers'];
-                $supervisor = $event === null && $workers > 1 ? $this->ceil(bcdiv(bcmul($supervisorRate, (string) $visit['durationMinutes'], 2), '60', 6)) : '0.00';
-                $manualTeam = $fixedVisitCompensation !== null && $event === null && $workers > 1;
-                $companyCommission = $manualTeam ? CleaningV3CashSettlementBasis::money(CleaningV3CashSettlementBasis::commissionCents(
-                    CleaningV3CashSettlementBasis::cents($base) + CleaningV3CashSettlementBasis::cents($addons),
-                    $commissionType, CleaningV3CashSettlementBasis::cents($commission)
-                )) : '0.00';
-                if ($manualTeam) {
-                    $supervisor = $fixedVisitCompensation;
-                }
+                $supervisor = $event === null && $workers > 1
+                    ? CleaningV3CashSettlementBasis::money(CleaningV3CashSettlementBasis::supervisorGrossCents($policy, $visit['durationMinutes'] * 60))
+                    : '0.00';
                 $travel = $this->ceil(bcmul($transport, (string) $workers, 2));
                 // Preserve exact published tariff amounts; legacy whole-lira
                 // rounding applies to transport and scheduled supervisor fee.
-                $eligible = bcadd(bcadd(bcadd($base, $addons, 2), bcadd($eq, $supervisor, 2), 2), $companyCommission, 2);
+                $eligible = bcadd(bcadd($base, $addons, 2), bcadd($eq, $supervisor, 2), 2);
                 $gross = bcadd($eligible, $travel, 2);
                 $rows[$key] = [
                     'appointmentKey' => $appointment['appointmentKey'], 'occurrenceKey' => $key,
                     'pricedWorkers' => $workers, 'baseAmountSyp' => $base, 'addonsAmountSyp' => $addons,
                     'equipmentAmountSyp' => $eq, 'supervisorAmountSyp' => $supervisor,
-                    ...($fixedVisitCompensation === null ? [] : ['commissionAmountSyp' => $companyCommission]),
                     'minimumTopUpSyp' => '0.00', 'travelAmountSyp' => $travel,
                     'eligibleBeforeDiscountSyp' => $eligible,
                 ];
                 $settlementVisits[$key] = [
+                    'inclusiveCommission' => true,
                     'billingMode' => $hourly ? 'hourly' : ($event === null ? 'task' : 'event'),
                     'plannedMinutes' => $visit['durationMinutes'],
                     'materialAmountSyp' => $material,
                     ...($materialRequirements === null ? [] : ['materialRequirements' => $materialRequirements]),
-                    ...($manualTeam ? ['supervisorVisitCompensation' => $fixedVisitCompensation, 'commissionAdded' => true] : []),
                     'eventRateSyp' => $eventTariff['unitPriceSyp'] ?? $eventRate,
                     'eventRateMinutes' => $eventTariff !== null ? 60 : ($eventRate !== null ? 30 : null),
                 ];
@@ -228,10 +222,9 @@ final class CleaningV3CommercialPricePreviewService
         }
         $commissionCaps = [];
         foreach ($rows as $key => $row) {
-            $commissionCaps[$key] = CleaningV3CashSettlementBasis::money(CleaningV3CashSettlementBasis::commissionCents(
-                CleaningV3CashSettlementBasis::cents($row['baseAmountSyp']) + CleaningV3CashSettlementBasis::cents($row['addonsAmountSyp']),
-                $commissionType, CleaningV3CashSettlementBasis::cents($commission),
-            ));
+            $commissionCaps[$key] = CleaningV3CashSettlementBasis::money(
+                CleaningV3CashSettlementBasis::workerCommissionCents($policy, $settlementVisits[$key],
+                    CleaningV3CashSettlementBasis::cents($row['baseAmountSyp']) + CleaningV3CashSettlementBasis::cents($row['addonsAmountSyp'])));
         }
         $allocated = $this->discounts->allocate(array_map(static fn ($row) => [
             'visitKey' => $row['occurrenceKey'], 'pricedWorkers' => $row['pricedWorkers'],
@@ -242,9 +235,6 @@ final class CleaningV3CommercialPricePreviewService
         }
         $totals = array_fill_keys(['baseAmountSyp', 'addonsAmountSyp', 'equipmentAmountSyp', 'supervisorAmountSyp',
             'minimumTopUpSyp', 'travelAmountSyp', 'discountAmountSyp', 'additionalWorkerFeeSyp', 'totalAmountSyp'], '0.00');
-        if ($fixedVisitCompensation !== null) {
-            $totals['commissionAmountSyp'] = '0.00';
-        }
         foreach ($allocated['visits'] as $allocatedRow) {
             $key = $allocatedRow['visitKey'];
             $row = &$rows[$key];
@@ -268,8 +258,8 @@ final class CleaningV3CommercialPricePreviewService
             'canCharge' => false, 'canCreateBooking' => false,
             'requiresCommercialApproval' => true, 'requiresFundingAdmission' => true,
             'couponCode' => $coupon?->code, 'totals' => $totals, 'visits' => array_values($rows),
-            'settlementBasis' => ['version' => 1, 'commissionType' => $commissionType,
-                'commission' => $commission, 'supervisorHourlyCompensation' => $supervisorCompensation,
+            'settlementBasis' => ['version' => 1, ...$policy,
+                'supervisorHourlyCompensation' => $supervisorCompensation,
                 'couponCommissionCapped' => true,
                 'visits' => $settlementVisits],
         ];

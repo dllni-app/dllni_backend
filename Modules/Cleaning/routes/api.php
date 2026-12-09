@@ -144,6 +144,7 @@ Route::prefix('v1')->group(function () {
         // V3 quote and booking writes stay explicitly fail-closed.
         Route::get('cleaning/v3/worker/visits', \Modules\Cleaning\Http\Controllers\API\CleaningV3WorkerVisitsController::class)->middleware('throttle:60,1');
         Route::get('cleaning/v3/customer-preferences', \Modules\Cleaning\Http\Controllers\API\CleaningV3CustomerPreferencesController::class)->middleware('throttle:30,1');
+        Route::post('cleaning/v3/customer-preferences/availability', [\Modules\Cleaning\Http\Controllers\API\CleaningV3CustomerPreferencesController::class, 'availability'])->middleware('throttle:30,1');
         Route::post('cleaning/v3/visit-plan/preview', CleaningV3VisitPlanPreviewController::class)->middleware('throttle:30,1');
         Route::post('cleaning/v3/recurrence/preview', CleaningV3RecurringPreviewController::class)->middleware('throttle:20,1');
         Route::post('cleaning/v3/event-schedule/preview', CleaningV3EventSchedulePreviewController::class)->middleware('throttle:20,1');
@@ -156,6 +157,8 @@ Route::prefix('v1')->group(function () {
         // Exact-visit, customer-only V3 dispatch progress; never resets the search deadline.
         Route::get('cleaning-bookings/{booking}/sessions/{session}/dispatch', CleaningV3VisitDispatchController::class)
             ->whereNumber('booking')->whereNumber('session')->middleware('throttle:60,1');
+        Route::post('cleaning-bookings/{booking}/sessions/{session}/dispatch/preferred-workers', [CleaningV3VisitDispatchController::class, 'decide'])
+            ->whereNumber('booking')->whereNumber('session')->middleware('throttle:20,1');
         Route::get('cleaning-bookings/{booking}/sessions/{session}/supervisor-execution/{action}', \Modules\Cleaning\Http\Controllers\API\CleaningV3SupervisorVisitExecutionController::class)
             ->whereNumber('booking')->whereNumber('session')->where('action', 'state')->middleware('throttle:60,1');
         Route::post('cleaning-bookings/{booking}/sessions/{session}/supervisor-execution/{action}', \Modules\Cleaning\Http\Controllers\API\CleaningV3SupervisorVisitExecutionController::class)

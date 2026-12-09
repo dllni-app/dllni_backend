@@ -54,11 +54,10 @@ final class CleaningV3CatalogController
 
         $locale = str_starts_with(mb_strtolower((string) $request->header('Accept-Language', 'ar')), 'en')
             ? 'en' : 'ar';
-        $cashCapability = config('cleaning_v3_catalog.admin_publication_enabled', false)
-            && config('cleaning_v3_catalog.cash_quote_enabled', false)
-            && config('cleaning_v3_catalog.new_quote_archive_enabled', false);
-        $etag = '"'.hash('sha256', $version->version_key.':'.$version->published_digest.':'.$locale.':renderer-1:cash-'.(int) $cashCapability
-            .':sham-'.(int) config('shamcash.cleaning_required').':checkout-'.(int) config('shamcash.checkout_enabled')).'"';
+        // Include live presentation changes in the HTTP cache identity without
+        // changing the signed pricing catalog revision.
+        $data = $serializer->serialize($version, $locale);
+        $etag = '"'.hash('sha256', json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)).'"';
         $headers['ETag'] = $etag;
 
         if ($request->header('If-None-Match') === $etag) {
@@ -67,7 +66,7 @@ final class CleaningV3CatalogController
 
         return response()->json([
             'success' => true,
-            'data' => $serializer->serialize($version, $locale),
+            'data' => $data,
         ], 200, $headers);
     }
 }

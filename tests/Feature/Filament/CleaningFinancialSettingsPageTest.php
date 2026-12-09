@@ -51,8 +51,6 @@ it('removes global worker finance controls and persists only shared trust settin
         ->set('commissionType', 'percent')
         ->set('travelMarkupType', 'worker_allowance')
         ->set('travelMarkupValue', 2000)
-        ->set('coverageLow', 2)
-        ->set('coverageOk', 5)
         ->set('timeBillingMode', 'actual')
         ->set('minBillableMinutes', 30)
         ->set('timeWarningMinutesBeforeEnd', 10)
@@ -61,6 +59,12 @@ it('removes global worker finance controls and persists only shared trust settin
         ->set('trustMinimumForDispatch', 60)
         ->call('save')
         ->assertHasNoErrors();
+
+    expect(CleaningFinancialSetting::query()->findOrFail(1)->coverage_thresholds)->toBe(['low' => 2, 'ok' => 5]);
+    $this->get(FinancialSettings::getUrl([], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertDontSee('wire:model.live="coverageLow"', false)
+        ->assertDontSee('wire:model.live="coverageOk"', false);
 
     $this->assertDatabaseHas('cleaning_financial_settings', [
         'id' => 1,
@@ -100,7 +104,7 @@ it('persists the per-worker transport allowance travel markup option', function 
         ->assertHasErrors(['travelMarkupType']);
 });
 
-it('persists supervisor customer billing separately from supervisor compensation', function (): void {
+it('derives supervisor compensation from the inclusive customer rate', function (): void {
     Livewire::test(FinancialSettings::class)
         ->set('defaultCommissionRate', 25)
         ->set('commissionType', 'percent')
@@ -116,11 +120,12 @@ it('persists supervisor customer billing separately from supervisor compensation
         ->and((string) $setting->travel_markup_type)->toBe('worker_allowance')
         ->and((float) $setting->travel_markup_value)->toBe(10.0)
         ->and((float) $setting->supervisor_hourly_rate)->toBe(400.0)
-        ->and((float) $setting->supervisor_compensation_hourly_rate)->toBe(200.0);
+        ->and((float) $setting->supervisor_compensation_hourly_rate)->toBe(300.0)
+        ->and($setting->v3_supervisor_visit_compensation)->toBeNull();
 
     $this->get(FinancialSettings::getUrl([], isAbsolute: false))
         ->assertSuccessful()
-        ->assertSee('أجر ساعة المشرف المستحق');
+        ->assertSee('صافي المشرف')->assertDontSee('v3SupervisorVisitCompensation');
 });
 
 it('persists minimum order price and room pricing, deep multiplier, and times', function (): void {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\UserModuleType;
 use App\Filament\Resources\WorkerComplianceCases\WorkerComplianceCaseResource;
+use App\Filament\Resources\Workers\Support\WorkerGpsIndicator;
 use App\Models\User;
 use App\Models\Worker;
 use Filament\Facades\Filament;
@@ -68,19 +69,43 @@ it('denies direct queue and case URLs without the dedicated review permission', 
     $this->get(WorkerComplianceCaseResource::getUrl('view', ['record' => $case], isAbsolute: false))->assertForbidden();
 });
 
-it('shows only coarse case evidence to authorized reviewers and records detail access', function (): void {
+it('shows the previous customer name without exposing addresses or technical evidence', function (): void {
     $case = complianceCase();
+    $customer = User::factory()->create(['name' => 'Proximity Customer Fixture']);
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
+        'customer_id' => $customer->id,
+        'status' => \Modules\Cleaning\Enums\CleaningBookingStatus::Completed->value,
+        'address_latitude' => 33.5138,
+        'address_longitude' => 36.2765,
+    ]);
+    $case->update(['cleaning_booking_id' => $booking->id]);
     $reviewer = complianceReviewer(['cleaning.worker_compliance.cases.view']);
     $this->actingAs($reviewer);
 
     $this->get(WorkerComplianceCaseResource::getUrl('index', [], isAbsolute: false))
         ->assertSuccessful()
-        ->assertSee($case->worker->first_name)
+        ->assertSee($case->worker->user->name)
+        ->assertSee($customer->name)
+        ->assertSee($case->observedDurationLabel())
+        ->assertDontSee(__('worker_compliance.fields.booking_reference'))
+        ->assertDontSee('33.5138')
+        ->assertDontSee(__('worker_compliance.fields.samples'))
         ->assertDontSee($case->site_key);
+
+    \Livewire\Livewire::test(\App\Filament\Resources\WorkerComplianceCases\Pages\ListWorkerComplianceCases::class)
+        ->searchTable($case->worker->user->name)
+        ->assertCanSeeTableRecords([$case]);
+    \Livewire\Livewire::test(\App\Filament\Resources\WorkerComplianceCases\Pages\ListWorkerComplianceCases::class)
+        ->searchTable($customer->name)
+        ->assertCanSeeTableRecords([$case]);
 
     $this->get(WorkerComplianceCaseResource::getUrl('view', ['record' => $case], isAbsolute: false))
         ->assertSuccessful()
-        ->assertSee((string) $case->sample_count)
+        ->assertSee($customer->name)
+        ->assertSee($case->observedDurationLabel())
+        ->assertDontSee(__('worker_compliance.fields.booking_reference'))
+        ->assertDontSee('33.5138')
+        ->assertDontSee(__('worker_compliance.fields.samples'))
         ->assertDontSee($case->site_key);
 
     $event = $case->events()->where('event_type', 'evidence_viewed')->first();
@@ -173,7 +198,7 @@ it('notifies only authorized active administrators without exposing locations', 
 });
 
 
-it('renders the authorized monitoring overview without a lazy placeholder', function (): void {
+it('renders only proximity observations without the retired aggregate statistics', function (): void {
     $reviewer = complianceReviewer([
         'cleaning.worker_compliance.cases.view',
         'cleaning.worker_compliance.overview.view',
@@ -185,9 +210,10 @@ it('renders the authorized monitoring overview without a lazy placeholder', func
 
     $this->get(WorkerComplianceCaseResource::getUrl('index', [], isAbsolute: false))
         ->assertSuccessful()
-        ->assertSee(__('worker_compliance.overview.enrolled'))
-        ->assertSee(__('worker_compliance.overview.recent_contact'))
-        ->assertSee(__('worker_compliance.overview.unresolved'));
+        ->assertSee(__('worker_compliance.empty'))
+        ->assertDontSee(__('worker_compliance.overview.enrolled'))
+        ->assertDontSee(__('worker_compliance.overview.recent_contact'))
+        ->assertDontSee(__('worker_compliance.overview.unresolved'));
 
     expect(array_key_exists('matching_enabled', config('cleaning.worker_compliance')))->toBeFalse()
         ->and(array_key_exists('notifications_enabled', config('cleaning.worker_compliance')))->toBeFalse();
@@ -198,14 +224,15 @@ it('renders the authorized monitoring overview without a lazy placeholder', func
         ->assertDontSee(__('worker_compliance.overview.enrolled'));
 });
 
-it('does not count revoked expired suspended or unapproved sessions as healthy contact', function (): void {
+it('shows GPS health only from a current authorized device report', function (): void {
     config()->set('cleaning.worker_compliance.enabled', true);
     config()->set('cleaning.worker_compliance.privacy_policy_url', 'https://example.test/worker-privacy');
     config()->set('cleaning.worker_compliance.enabled_platforms', ['android']);
     config()->set('cleaning.worker_compliance.minimum_supported_build', '1');
     config()->set('cleaning.worker_compliance.notice_version', 'notice-test');
 
-    $createState = function (array $overrides = [], array $workerOverrides = []): void {
+    $this->actingAs(complianceReviewer(['cleaning.worker_compliance.overview.view']));
+    $createState = function (array $overrides = [], array $workerOverrides = []): Worker {
         $user = User::factory()->create(['module_type' => UserModuleType::CleaningWorker->value]);
         $worker = Worker::factory()->create([
             'user_id' => $user->id, 'is_active' => true, 'is_suspended' => false,
@@ -225,24 +252,43 @@ it('does not count revoked expired suspended or unapproved sessions as healthy c
             'last_reported_location_services_enabled' => true,
             ...$overrides,
         ]);
+        return WorkerGpsIndicator::withHealth(Worker::query()->with('user'))->findOrFail($worker->id);
     };
 
-    $createState();
-    $createState(['revoked_at' => now()]);
-    $createState(['lease_expires_at' => now()->subMinute()]);
-    $createState(['notice_version' => 'old-notice']);
-    $createState([], ['is_suspended' => true]);
-    $createState(['last_reported_permission_state' => 'denied']);
-    $createState(['last_contact_at' => now()->subHour()]);
-    $createState(['epoch' => null]);
-    $createState(['build' => '0.9']);
-    $createState(['platform' => 'ios']);
+    $enabled = $createState();
+    expect(WorkerGpsIndicator::status($enabled))->toBe('enabled')
+        ->and(WorkerGpsIndicator::status($createState(['last_reported_location_services_enabled' => false])))->toBe('disabled')
+        ->and(WorkerGpsIndicator::status($createState(['last_reported_permission_state' => 'denied'])))->toBe('permission')
+        ->and(WorkerGpsIndicator::status($createState(['last_reported_location_services_enabled' => null])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['revoked_at' => now()])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['lease_expires_at' => now()->subMinute()])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['notice_version' => 'old-notice'])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState([], ['is_suspended' => true])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['last_contact_at' => now()->subMinutes(6)])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['epoch' => null])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['build' => '0.9'])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['platform' => 'ios'])))->toBe('unknown')
+        ->and(WorkerGpsIndicator::status($createState(['is_enrolled' => false])))->toBe('unknown');
 
-    $widget = new \App\Filament\Resources\WorkerComplianceCases\Widgets\WorkerComplianceOverviewStats();
-    $stats = fn () => array_map(fn ($stat) => (int) $stat->getValue(), (new \ReflectionMethod($widget, 'getStats'))->invoke($widget));
+    expect((string) WorkerGpsIndicator::name($enabled, '<script>alert(1)</script>'))
+        ->toContain('#22c55e', '&lt;script&gt;')
+        ->not->toContain('<script>');
 
-    expect($stats())->toBe([10, 1, 2, 7, 0]);
+    // Exercise the real Filament worker list as well as the status resolver.
+    $admin = complianceReviewer(['workers.view', 'cleaning.worker_compliance.overview.view']);
+    $admin->assignRole(Role::findOrCreate('admin', 'web'));
+    $this->actingAs($admin);
+    $this->get(\App\Filament\Resources\Workers\WorkerResource::getUrl('index', [], isAbsolute: false))
+        ->assertSuccessful()
+        ->assertSee('role="img" aria-label="'.__('worker_compliance.gps.enabled').'"', false)
+        ->assertSee('role="img" aria-label="'.__('worker_compliance.gps.disabled').'"', false)
+        ->assertSee('role="img" aria-label="'.__('worker_compliance.gps.permission').'"', false)
+        ->assertSee('role="img" aria-label="'.__('worker_compliance.gps.unknown').'"', false);
 
     config()->set('cleaning.worker_compliance.privacy_policy_url', '');
-    expect($stats())->toBe([10, 0, 0, 10, 0]);
+    expect(WorkerGpsIndicator::status($enabled))->toBe('unknown');
+
+    $this->actingAs(complianceReviewer());
+    expect(WorkerGpsIndicator::status($enabled))->toBe('unknown')
+        ->and(WorkerGpsIndicator::name($enabled, 'Worker'))->toBe('Worker');
 });

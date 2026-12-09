@@ -57,6 +57,22 @@ final class WorkerComplianceReviewCase extends Model
         return $this->hasMany(WorkerComplianceReviewEvent::class, 'case_id')->orderBy('created_at');
     }
 
+    public function observedDurationLabel(): string
+    {
+        if ($this->observation_started_at === null || $this->observation_ended_at === null
+            || $this->observation_ended_at->lt($this->observation_started_at)) {
+            return '—';
+        }
+
+        $minutes = (int) floor($this->observation_started_at->diffInSeconds($this->observation_ended_at) / 60);
+        $hours = intdiv($minutes, 60);
+        $remainingMinutes = $minutes % 60;
+
+        return $hours > 0
+            ? __('worker_compliance.duration.hours_minutes', ['hours' => $hours, 'minutes' => $remainingMinutes])
+            : __('worker_compliance.duration.minutes', ['minutes' => $minutes]);
+    }
+
     public function casts(): array
     {
         return [

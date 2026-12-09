@@ -29,10 +29,6 @@ final class FinancialSettings extends Page
 
     public float $travelMarkupValue = 0.0;
 
-    public int $coverageLow = 3;
-
-    public int $coverageOk = 7;
-
     public array $extensionRanges = [];
 
     public string $timeBillingMode = 'actual';
@@ -136,12 +132,10 @@ final class FinancialSettings extends Page
         if ($setting) {
             $this->defaultCommissionRate = (float) $setting->default_commission_rate;
             $this->vatRate = (float) $setting->vat_rate;
-            $this->commissionType = (string) ($setting->commission_type ?? 'percent');
+            $this->commissionType = 'percent';
             $this->commissionFixedAmount = $setting->commission_fixed_amount !== null ? (float) $setting->commission_fixed_amount : null;
             $this->travelMarkupType = 'worker_allowance';
             $this->travelMarkupValue = (float) $setting->travel_markup_value;
-            $this->coverageLow = (int) data_get($setting->coverage_thresholds, 'low', 3);
-            $this->coverageOk = (int) data_get($setting->coverage_thresholds, 'ok', 7);
             $this->timeBillingMode = (string) ($setting->time_billing_mode ?? 'actual');
             $this->minBillableMinutes = $setting->min_billable_minutes !== null ? (int) $setting->min_billable_minutes : null;
             $this->timeWarningMinutesBeforeEnd = $setting->time_warning_minutes_before_end !== null ? (int) $setting->time_warning_minutes_before_end : null;
@@ -153,8 +147,8 @@ final class FinancialSettings extends Page
             $this->cleaningMinimumOrderPrice = (float) ($setting->cleaning_minimum_order_price ?? CleaningFinancialDefaults::MINIMUM_ORDER_PRICE);
             $this->cleaningDeepMultiplier = (float) ($setting->cleaning_deep_multiplier ?? CleaningFinancialDefaults::DEEP_CLEANING_MULTIPLIER);
             $this->supervisorHourlyRate = max(0.0, (float) ($setting->supervisor_hourly_rate ?? 0));
-            $this->supervisorCompensationHourlyRate = max(0.0, (float) ($setting->supervisor_compensation_hourly_rate ?? 0));
-            $this->v3SupervisorVisitCompensation = $setting->v3_supervisor_visit_compensation === null ? null : (float) $setting->v3_supervisor_visit_compensation;
+            $this->supervisorCompensationHourlyRate = $this->supervisorHourlyRate - round($this->supervisorHourlyRate * $this->defaultCommissionRate / 100, 2);
+            $this->v3SupervisorVisitCompensation = null;
             $this->userCancellationFee = (float) ($setting->user_cancellation_fee ?? 0.0);
         }
 
@@ -170,14 +164,11 @@ final class FinancialSettings extends Page
     public function save(): void
     {
         $this->validate([
-            'defaultCommissionRate' => ['required', 'numeric', 'min:0'],
+            'defaultCommissionRate' => ['required', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
             'vatRate' => ['required', 'numeric', 'min:0'],
-            'commissionType' => ['required', 'in:percent,fixed'],
-            'commissionFixedAmount' => ['nullable', 'numeric', 'min:0', 'required_if:commissionType,fixed'],
+            'commissionType' => ['required', 'in:percent'],
             'travelMarkupType' => ['required', 'in:worker_allowance'],
             'travelMarkupValue' => ['required', 'numeric', 'min:0'],
-            'coverageLow' => ['required', 'integer', 'min:0'],
-            'coverageOk' => ['required', 'integer', 'gte:coverageLow'],
             'timeBillingMode' => ['required', 'in:full_booked,actual'],
             'minBillableMinutes' => ['nullable', 'integer', 'min:0'],
             'timeWarningMinutesBeforeEnd' => ['nullable', 'integer', 'min:0'],
@@ -192,9 +183,8 @@ final class FinancialSettings extends Page
             'cleaningBaseUnitPrice' => ['required', 'numeric', 'min:0'],
             'cleaningMinimumOrderPrice' => ['required', 'numeric', 'min:0'],
             'cleaningDeepMultiplier' => ['required', 'numeric', 'min:1'],
-            'supervisorHourlyRate' => ['required', 'numeric', 'min:0'],
-            'supervisorCompensationHourlyRate' => ['required', 'numeric', 'min:0'],
-            'v3SupervisorVisitCompensation' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99', 'decimal:0,2'],
+            'supervisorHourlyRate' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+
             'userCancellationFee' => ['required', 'numeric', 'min:0'],
             'roomPricingSettings' => ['required', 'array'],
             'roomPricingSettings.*' => ['required', 'array'],
@@ -204,6 +194,8 @@ final class FinancialSettings extends Page
             'roomPricingSettings.*.*.deepMinutes' => ['required', 'integer', 'min:1'],
         ]);
 
+        $this->supervisorCompensationHourlyRate = $this->supervisorHourlyRate - round($this->supervisorHourlyRate * $this->defaultCommissionRate / 100, 2);
+        $this->v3SupervisorVisitCompensation = null;
         $this->assertRoomPricingSettingsShape();
         $this->extensionRatePer30Minutes = round($this->eventAssistanceHourlyRatePerWorker / 2, 2);
 
@@ -215,10 +207,9 @@ final class FinancialSettings extends Page
                 'default_commission_rate' => $this->defaultCommissionRate,
                 'vat_rate' => $this->vatRate,
                 'commission_type' => $this->commissionType,
-                'commission_fixed_amount' => $this->commissionType === 'fixed' ? $this->commissionFixedAmount : null,
+                'commission_fixed_amount' => null,
                 'travel_markup_type' => 'worker_allowance',
                 'travel_markup_value' => $this->travelMarkupValue,
-                'coverage_thresholds' => ['low' => $this->coverageLow, 'ok' => $this->coverageOk],
                 'time_billing_mode' => $this->timeBillingMode,
                 'min_billable_minutes' => $this->minBillableMinutes,
                 'time_warning_minutes_before_end' => $this->timeWarningMinutesBeforeEnd,

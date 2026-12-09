@@ -7,6 +7,7 @@ namespace App\Filament\Resources\Workers\Tables;
 use App\Filament\Support\AdminBooleanStatus;
 use App\Filament\Resources\SystemUsers\Support\ResetAccountPasswordAction;
 use App\Filament\Resources\Workers\Support\WorkerSuspensionActions;
+use App\Filament\Resources\Workers\Support\WorkerGpsIndicator;
 use App\Models\Worker;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -14,6 +15,7 @@ use Filament\Actions\ViewAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
 use Modules\Cleaning\Services\WorkerCompliancePilotEnrollmentService;
 
@@ -22,6 +24,8 @@ final class WorkersTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => WorkerGpsIndicator::withHealth($query))
+            ->poll(WorkerGpsIndicator::canView() ? '60s' : null)
             ->columns([
                 TextColumn::make('id')
                     ->label(self::headerLabel(
@@ -31,6 +35,7 @@ final class WorkersTable
                     ->sortable(),
                 TextColumn::make('first_name')
                     ->label(__('cleaning_admin.workers.fields.first_name'))
+                    ->formatStateUsing(fn (string $state, Worker $record) => WorkerGpsIndicator::name($record, $state))
                     ->searchable(),
                 TextColumn::make('user.name')
                     ->label(__('cleaning_admin.workers.fields.user_name'))

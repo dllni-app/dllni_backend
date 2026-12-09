@@ -23,19 +23,34 @@ final class CleaningV3CashSettlementBasis
             throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
         }
         self::cents($basis['supervisorHourlyCompensation'] ?? null);
+        $inclusive = ($basis['inclusiveCommission'] ?? false) === true;
+        if (array_key_exists('inclusiveCommission', $basis) && (! $inclusive
+            || $basis['commissionType'] !== 'percent'
+            || self::cents($basis['supervisorHourlyCompensation']) !== self::supervisorPayableCents($basis, 3600))) {
+            throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
+        }
         if (array_key_exists('couponCommissionCapped', $basis) && $basis['couponCommissionCapped'] !== true) {
             throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
         }
         foreach ($snapshot['commercialReview']['visits'] as $row) {
-            if (($basis['couponCommissionCapped'] ?? false) === true
-                && self::cents($row['discountAmountSyp']) > self::commissionCents(
-                    self::cents($row['baseAmountSyp']) + self::cents($row['addonsAmountSyp']), $basis['commissionType'], $commission)) {
-                throw new DomainException('V3_COUPON_EXCEEDS_COMMISSION');
-            }
             $visit = $basis['visits'][$row['occurrenceKey']] ?? null;
             if (! is_array($visit) || ! in_array($visit['billingMode'] ?? null, ['task', 'event', 'hourly'], true)
                 || ! is_int($visit['plannedMinutes'] ?? null) || $visit['plannedMinutes'] < 1 || $visit['plannedMinutes'] > 480
                 || self::cents($visit['materialAmountSyp'] ?? null) > self::cents($row['addonsAmountSyp'])) {
+                throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
+            }
+            if (($basis['couponCommissionCapped'] ?? false) === true
+                && self::cents($row['discountAmountSyp']) > self::workerCommissionCents(
+                    $basis, $visit, self::cents($row['baseAmountSyp']) + self::cents($row['addonsAmountSyp']))) {
+                throw new DomainException('V3_COUPON_EXCEEDS_COMMISSION');
+            }
+            if (array_key_exists('inclusiveCommission', $visit)
+                && ($visit['inclusiveCommission'] !== true || ! $inclusive)) {
+                throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
+            }
+            if ($inclusive && (array_key_exists('commissionAdded', $visit)
+                || self::cents($row['supervisorAmountSyp']) !== ($visit['billingMode'] === 'task' && $row['pricedWorkers'] > 1
+                    ? self::supervisorGrossCents($basis, $visit['plannedMinutes'] * 60) : 0))) {
                 throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
             }
             if (array_key_exists('materialRequirements', $visit)) {
@@ -93,6 +108,45 @@ final class CleaningV3CashSettlementBasis
             throw new DomainException('V3_SETTLEMENT_AMOUNT_OVERFLOW');
         }
         return (int) $amount;
+    }
+
+    /** Split the gross tariff without increasing it. */
+    public static function inclusiveCommissionCents(int $gross, int $rate): int
+    {
+        if ($gross < 0 || $rate < 0 || $rate > 10000) {
+            throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
+        }
+        return (int) bcdiv(bcadd(bcmul((string) $gross, (string) $rate, 0), '5000', 0), '10000', 0);
+    }
+
+    /** Allocate commission against cumulative gross cents so no worker can owe
+     * more than their own rounded gross share, even for tiny amounts. */
+    public static function commissionForGrossPrefix(int $gross, int $commission, int $prefix): int
+    {
+        if ($gross < 0 || $commission < 0 || $commission > $gross || $prefix < 0 || $prefix > $gross) {
+            throw new DomainException('INVALID_V3_SETTLEMENT_BASIS');
+        }
+        return $gross === 0 ? 0 : (int) bcdiv(bcmul((string) $commission, (string) $prefix, 0), (string) $gross, 0);
+    }
+
+    public static function workerCommissionCents(array $policy, array $visit, int $gross): int
+    {
+        $rate = self::cents($policy['commission']);
+        return ($policy['inclusiveCommission'] ?? false) === true
+            ? self::inclusiveCommissionCents($gross - self::cents($visit['materialAmountSyp']), $rate)
+            : self::commissionCents($gross, $policy['commissionType'], $rate);
+    }
+
+    public static function supervisorGrossCents(array $policy, int $seconds): int
+    {
+        $rate = self::cents($policy['supervisorHourlyRate']);
+        return (int) bcdiv(bcadd(bcmul((string) $rate, (string) $seconds, 0), '1800', 0), '3600', 0);
+    }
+
+    public static function supervisorPayableCents(array $policy, int $seconds): int
+    {
+        $gross = self::supervisorGrossCents($policy, $seconds);
+        return $gross - self::inclusiveCommissionCents($gross, self::cents($policy['commission']));
     }
 
     /** Match the existing commission policy exactly (whole-lira ceiling for a percentage). */

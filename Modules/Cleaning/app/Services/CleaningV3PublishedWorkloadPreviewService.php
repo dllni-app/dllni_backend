@@ -40,7 +40,7 @@ final class CleaningV3PublishedWorkloadPreviewService
     }
 
     /** Build atomic tasks once from the full approved tariff tier, without requiring one visit to fit. */
-    private function prepare(CleaningV3CatalogVersion $catalog, string $publishedDigest, array $lines): array
+    private function prepare(CleaningV3CatalogVersion $catalog, string $publishedDigest, array $lines, bool $modeAware = false): array
     {
         $priced = $this->tariffs->evaluate($catalog, $publishedDigest, $lines);
         $tasks = [];
@@ -57,6 +57,7 @@ final class CleaningV3PublishedWorkloadPreviewService
                 'itemKey' => $row['itemKey'],
                 'scopeKey' => $row['scopeKey'],
                 'measurementMode' => $row['measurementMode'],
+                ...($modeAware ? ['cleaningMode' => $row['cleaningMode']] : []),
             ];
             if (in_array($row['measurementMode'], ['count', 'piece'], true)) {
                 $units = (int) $row['quantity'];
@@ -183,9 +184,10 @@ final class CleaningV3PublishedWorkloadPreviewService
         int $maximumWorkers = 20,
         int $windowMinutes = 480,
         ?int $requestedWorkers = null,
+        mixed $roomModeCounts = null,
     ): array {
         return $this->withCapacity(
-            $this->prepareForm($catalog, $digest, $answers, $mode, $scopeSelections, $propertyKey),
+            $this->prepareForm($catalog, $digest, $answers, $mode, $scopeSelections, $propertyKey, $roomModeCounts),
             $maximumWorkers, $windowMinutes, $requestedWorkers,
         );
     }
@@ -198,6 +200,7 @@ final class CleaningV3PublishedWorkloadPreviewService
         mixed $mode,
         mixed $scopeSelections = [],
         mixed $propertyKey = null,
+        mixed $roomModeCounts = null,
     ): array {
         if (! in_array($mode, ['regular', 'deep'], true)) {
             throw new \DomainException('V3_CLEANING_MODE_REQUIRED');
@@ -214,6 +217,19 @@ final class CleaningV3PublishedWorkloadPreviewService
             }
         }
         $normalized = $this->forms->normalize($fields, $answers);
+        if ($roomModeCounts !== null) {
+            $roomModeCounts = app(CleaningRoomModeAllocation::class)->normalize($fields, $normalized, $roomModeCounts);
+            $selectedMode = app(CleaningRoomModeAllocation::class)->selectedMode($roomModeCounts);
+            // Non-room tariffs retain the existing default mode. A mixed
+            // room booking uses regular for these independent extras.
+            if ($mode !== ($selectedMode === 'deep' ? 'deep' : 'regular')) {
+                throw new \DomainException('INVALID_ROOM_MODE_ALLOCATION');
+            }
+            // Whole-room selections cannot be combined with ambiguous room-wide custom scopes.
+            if (array_intersect_key($scopeSelections, $roomModeCounts) !== []) {
+                throw new \DomainException('ROOM_MODE_CUSTOM_SCOPE_UNSUPPORTED');
+            }
+        }
         $items = $catalog->items->keyBy('item_key');
         $equipmentRequests = app(CleaningV3EquipmentPreviewService::class)->requests($items, $normalized);
         $lines = [];
@@ -239,6 +255,25 @@ final class CleaningV3PublishedWorkloadPreviewService
             }
             if (! in_array($field['componentId'], ['numeric', 'stepper'], true)) {
                 throw new \DomainException('V3_FORM_PRICING_RULE_UNSUPPORTED');
+            }
+            if (isset($roomModeCounts[$key])) {
+                $row = $roomModeCounts[$key];
+                if ($row['regular'] > 0) {
+                    $lines[] = ['itemKey' => $key, 'cleaningMode' => 'regular',
+                        'scopeKey' => 'whole', 'quantity' => (string) $row['regular']];
+                }
+                $scopeCounts = [];
+                foreach ($row['deepScopes'] ?? array_fill(0, $row['deep'], ['whole']) as $scopes) {
+                    foreach ($scopes as $scope) {
+                        $scopeCounts[$scope] = ($scopeCounts[$scope] ?? 0) + 1;
+                    }
+                }
+                ksort($scopeCounts, SORT_STRING);
+                foreach ($scopeCounts as $scope => $count) {
+                    $lines[] = ['itemKey' => $key, 'cleaningMode' => 'deep',
+                        'scopeKey' => $scope, 'quantity' => (string) $count];
+                }
+                continue;
             }
             $scopes = ['whole'];
             if ($mode === 'deep') {
@@ -276,14 +311,18 @@ final class CleaningV3PublishedWorkloadPreviewService
             throw new \DomainException('V3_FORM_HAS_NO_PRICED_ITEMS');
         }
 
-        $result = $this->prepare($catalog, $digest, $lines);
-        $materials = app(CleaningV3MaterialSupply::class)->options($catalog, $fields, $normalized, $mode, $resolvedScopes);
+        $result = $this->prepare($catalog, $digest, $lines, $roomModeCounts !== null);
+        $materials = app(CleaningV3MaterialSupply::class)->options($catalog, $fields, $normalized, $mode, $resolvedScopes, $roomModeCounts);
 
         return [
             ...$result,
             'equipmentRequests' => $equipmentRequests,
             ...($materials === null ? [] : ['materialsPreview' => $materials]),
             'cleaningMode' => $mode,
+            ...($roomModeCounts === null ? [] : [
+                'roomModeCounts' => $roomModeCounts,
+                'roomCleaningMode' => app(CleaningRoomModeAllocation::class)->selectedMode($roomModeCounts),
+            ]),
             'propertyKey' => $propertyKey,
             'pricedItemKeys' => array_values(array_unique(array_column($lines, 'itemKey'))),
             'scopeSelections' => $resolvedScopes,
@@ -294,6 +333,7 @@ final class CleaningV3PublishedWorkloadPreviewService
                 'propertyKey' => $propertyKey,
                 'answers' => $normalized,
                 'scopeSelections' => $resolvedScopes,
+                ...($roomModeCounts === null ? [] : ['roomModeCounts' => $roomModeCounts]),
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
         ];
     }

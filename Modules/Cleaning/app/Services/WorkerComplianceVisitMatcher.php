@@ -29,12 +29,14 @@ final class WorkerComplianceVisitMatcher
         }
 
         $eligibilities = DB::table('worker_compliance_site_eligibilities')
-            ->where('worker_id', $workerId)
+            ->join('cleaning_bookings', 'cleaning_bookings.id', '=', 'worker_compliance_site_eligibilities.cleaning_booking_id')
+            ->where('worker_compliance_site_eligibilities.worker_id', $workerId)
+            ->whereNotNull('cleaning_bookings.customer_id')
             ->whereNotNull('served_at')
             ->where('eligible_until', '>', now())
             ->orderByDesc('served_at')
             ->limit(500)
-            ->get();
+            ->get(['worker_compliance_site_eligibilities.*', 'cleaning_bookings.customer_id']);
         if ($eligibilities->isEmpty() || $eligibilities->count() >= 500) {
             return 0;
         }
@@ -73,13 +75,16 @@ final class WorkerComplianceVisitMatcher
                 'id' => (int) $eligibility->id,
                 'site_key' => (string) $eligibility->site_key,
                 'booking_id' => (int) $eligibility->cleaning_booking_id,
+                'customer_id' => (int) $eligibility->customer_id,
                 'session_id' => $eligibility->cleaning_booking_session_id !== null
                     ? (int) $eligibility->cleaning_booking_session_id
                     : null,
                 'served_at' => CarbonImmutable::parse($eligibility->served_at),
                 'latitude' => (float) Crypt::decryptString($eligibility->latitude_encrypted),
                 'longitude' => (float) Crypt::decryptString($eligibility->longitude_encrypted),
-            ])->unique('site_key')->values()->all();
+            // One customer can have several completed bookings at the same
+            // site. Different customers sharing that site remain ambiguous.
+            ])->unique(static fn (array $site): string => $site['site_key'].':'.$site['customer_id'])->values()->all();
         } catch (Throwable) {
             return 0;
         }
@@ -92,7 +97,7 @@ final class WorkerComplianceVisitMatcher
                     ->greaterThanOrEqualTo($site['served_at']),
             ));
             $run = $this->evaluator->qualifyingRun($siteSamples, $site['latitude'], $site['longitude']);
-            if ($run === null || $this->overlapsAnotherSite($samples, $sites, $site['site_key'], $run)) {
+            if ($run === null || $this->overlapsAnotherSite($samples, $sites, $site['id'], $run)) {
                 continue;
             }
 
@@ -115,7 +120,7 @@ final class WorkerComplianceVisitMatcher
     }
 
     /** @param array<int, array{captured_at: mixed, latitude: float, longitude: float, accuracy_m: float}> $samples */
-    private function overlapsAnotherSite(array $samples, array $sites, string $candidateSiteKey, array $run): bool
+    private function overlapsAnotherSite(array $samples, array $sites, int $candidateSiteId, array $run): bool
     {
         foreach ($samples as $sample) {
             $capturedAt = CarbonImmutable::parse($sample['captured_at']);
@@ -125,7 +130,7 @@ final class WorkerComplianceVisitMatcher
 
             $matches = 0;
             foreach ($sites as $site) {
-                if ($site['site_key'] === $candidateSiteKey) {
+                if ($site['id'] === $candidateSiteId) {
                     continue;
                 }
 
@@ -147,7 +152,7 @@ final class WorkerComplianceVisitMatcher
         return false;
     }
 
-    /** @param array{site_key: string, booking_id: int, session_id: ?int, served_at: CarbonImmutable, latitude: float, longitude: float} $site */
+    /** @param array{id: int, site_key: string, booking_id: int, customer_id: int, session_id: ?int, served_at: CarbonImmutable, latitude: float, longitude: float} $site */
     private function recordReviewCase(int $workerId, string $epoch, array $site, array $run): bool
     {
         return DB::transaction(function () use ($workerId, $epoch, $site, $run): bool {
@@ -159,14 +164,25 @@ final class WorkerComplianceVisitMatcher
                 return false;
             }
 
-            DB::table('worker_compliance_site_eligibilities')
+            $eligibility = DB::table('worker_compliance_site_eligibilities')
+                ->where('id', $site['id'])
                 ->where('worker_id', $workerId)
                 ->where('site_key', $site['site_key'])
+                ->where('cleaning_booking_id', $site['booking_id'])
                 ->whereNotNull('served_at')
                 ->where('served_at', '<=', $run['started_at'])
                 ->where('eligible_until', '>', now())
                 ->lockForUpdate()
-                ->get(['id']);
+                ->first(['id']);
+
+            // The previously verified service must still exist when the case
+            // is saved; an expired or removed snapshot cannot authorize it.
+            if ($eligibility === null || ! DB::table('cleaning_bookings')
+                ->where('id', $site['booking_id'])
+                ->where('customer_id', $site['customer_id'])
+                ->exists()) {
+                return false;
+            }
 
             if ($this->officialBookingExclusion->explainsVisit(
                 $workerId,
@@ -188,7 +204,13 @@ final class WorkerComplianceVisitMatcher
                 ->first();
 
             if ($existing !== null) {
-                if (in_array($existing->status, ['new', 'under_review'], true)) {
+                // Only extend the same observed visit. A separate run must never
+                // inflate the displayed duration by including the gap between visits.
+                if (in_array($existing->status, ['new', 'under_review'], true)
+                    && DB::table('cleaning_bookings')->where('id', $existing->cleaning_booking_id)
+                        ->where('customer_id', $site['customer_id'])->exists()
+                    && $run['started_at']->lessThanOrEqualTo(CarbonImmutable::parse($existing->observation_ended_at))
+                    && $run['ended_at']->greaterThanOrEqualTo(CarbonImmutable::parse($existing->observation_started_at))) {
                     DB::table('worker_compliance_review_cases')->where('id', $existing->id)->update([
                         'observation_started_at' => CarbonImmutable::parse($existing->observation_started_at)
                             ->min($run['started_at']),

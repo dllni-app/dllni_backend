@@ -416,6 +416,8 @@ final class CleaningV3CashSettlementService
             $next = (int) bcdiv(bcadd(bcmul((string) $rate, (string) $cursor, 0), '1800', 0), '3600', 0);
             if (($calc['cashCollectionMode'] ?? null) === 'supervisor_manual') {
                 $next = CleaningV3CashSettlementBasis::cents($calc['supervisorPayableSyp']);
+            } elseif (($snapshot['settlementBasis']['inclusiveCommission'] ?? false) === true) {
+                $next = CleaningV3CashSettlementBasis::supervisorPayableCents($snapshot['settlementBasis'], $cursor);
             }
             $key = 'supervisor:'.$proof['supervisor_user_id'];
             $supervisorPayables[$key] = ($supervisorPayables[$key] ?? 0) + $next - $previous;

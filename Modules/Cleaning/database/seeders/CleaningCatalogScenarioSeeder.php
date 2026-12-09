@@ -68,6 +68,8 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                 [
                     'cleaning_material_unit_id' => $unitIds[$type['unit']],
                     'price_per_unit' => $type['price'],
+                    ...((Schema::hasColumn('cleaning_material_types', 'icon_key'))
+                        ? ['icon_key' => self::materialIcons()[$type['name']] ?? 'hero_sparkles'] : []),
                     ...((Schema::hasColumn('cleaning_material_types', 'category_key'))
                         ? ['category_key' => $type['category'] ?? 'other'] : []),
                     'is_active' => true,
@@ -117,31 +119,67 @@ final class CleaningCatalogScenarioSeeder extends Seeder
         }
     }
 
-    private function seedMaterialTypeRules($typeIds): void
+    public static function materialIcons(): array
+    {
+        return [
+            'منظف أرضيات' => 'hero_squares_2x2', 'مطهر أسطح' => 'hero_beaker',
+            'منظف زجاج' => 'hero_window', 'مزيل دهون' => 'hero_sparkles',
+            'مبيض كلور' => 'hero_beaker', 'أكياس نفايات' => 'hero_trash',
+            'قماش مايكروفايبر' => 'hero_rectangle_group', 'إسفنج تنظيف' => 'hero_cube',
+            'قفازات تنظيف' => 'hero_hand_raised', 'منظف سجاد ومفروشات' => 'living_room',
+        ];
+    }
+
+    public static function specialServiceIcons(): array
+    {
+        return [
+            'oven-interior' => 'hero_fire', 'fridge-interior' => 'hero_archive_box',
+            'sofa-steam' => 'living_room', 'carpet-wash' => 'hero_rectangle_group',
+            'window-cleaning' => 'hero_window', 'post-renovation' => 'hero_paint_brush',
+        ];
+    }
+
+    public static function materialTypeRules(): array
     {
         $rules = [
-            ['منظف أرضيات', 'living_room', 'medium', 'regular', 0.10],
-            ['منظف أرضيات', 'living_room', 'large', 'regular', 0.18],
-            ['مطهر أسطح', 'bathroom', null, 'regular', 0.08],
-            ['منظف زجاج', 'living_room', null, 'regular', 0.05],
-            ['مزيل دهون', 'kitchen', null, 'regular', 0.10],
-            ['مبيض كلور', 'bathroom', null, 'deep', 0.12],
-            ['أكياس نفايات', null, null, 'regular', 0.25],
-            ['قماش مايكروفايبر', null, null, 'regular', 0.20],
-            ['إسفنج تنظيف', 'kitchen', null, 'regular', 0.25],
-            ['قفازات تنظيف', null, null, 'regular', 0.10],
+            ['منظف أرضيات', 'living_room', 'medium', 'regular', 1],
+            ['منظف أرضيات', 'living_room', 'large', 'regular', 2],
+            ['مطهر أسطح', 'bathroom', null, 'regular', 0.5],
+            ['منظف زجاج', 'living_room', null, 'regular', 0.5],
+            ['مزيل دهون', 'kitchen', null, 'regular', 0.5],
+            ['مبيض كلور', 'bathroom', null, 'deep', 0.5],
+            ['أكياس نفايات', null, null, 'regular', 1],
+            ['قماش مايكروفايبر', null, null, 'regular', 1],
+            ['إسفنج تنظيف', 'kitchen', null, 'regular', 1],
+            ['قفازات تنظيف', null, null, 'regular', 1],
         ];
 
-        // Keep the previous demo's regular-mode fallback quantity, but place
-        // it on the material type rather than duplicating it per stock SKU.
+        // Explicit demo quantities are in the canonical material unit. Do not
+        // invent a default for administrator-created material types.
+        $defaults = [
+            'منظف أرضيات' => 1,
+            'مطهر أسطح' => 0.5,
+            'منظف زجاج' => 0.5,
+            'مزيل دهون' => 0.5,
+            'مبيض كلور' => 0.5,
+            'أكياس نفايات' => 1,
+            'قماش مايكروفايبر' => 1,
+            'إسفنج تنظيف' => 1,
+            'قفازات تنظيف' => 1,
+            'منظف سجاد ومفروشات' => 0.5,
+        ];
         $explicitDefaults = collect($rules)->filter(fn (array $rule): bool => $rule[1] === null && $rule[2] === null)->pluck(0);
-        foreach ($typeIds->keys() as $typeName) {
+        foreach ($defaults as $typeName => $quantity) {
             if (! $explicitDefaults->contains($typeName)) {
-                $rules[] = [$typeName, null, null, 'regular', 0.10];
+                $rules[] = [$typeName, null, null, 'regular', $quantity];
             }
         }
+        return $rules;
+    }
 
-        foreach ($rules as [$typeName, $roomType, $roomSize, $mode, $quantity]) {
+    private function seedMaterialTypeRules($typeIds): void
+    {
+        foreach (self::materialTypeRules() as [$typeName, $roomType, $roomSize, $mode, $quantity]) {
             DB::table('cleaning_material_type_quantity_rules')->updateOrInsert(
                 [
                     'cleaning_material_type_id' => $typeIds[$typeName],
@@ -254,14 +292,7 @@ final class CleaningCatalogScenarioSeeder extends Seeder
         $prices = ['oven-interior' => 35000, 'fridge-interior' => 30000,
             'sofa-steam' => 18000, 'carpet-wash' => 9000,
             'window-cleaning' => 12000, 'post-renovation' => 15000];
-        $quantities = [
-            'oven-interior' => ['مزيل دهون' => 0.250, 'إسفنج تنظيف' => 1],
-            'fridge-interior' => ['مطهر أسطح' => 0.150, 'قماش مايكروفايبر' => 1],
-            'sofa-steam' => ['منظف سجاد ومفروشات' => 0.150],
-            'carpet-wash' => ['منظف سجاد ومفروشات' => 0.080],
-            'window-cleaning' => ['منظف زجاج' => 0.100],
-            'post-renovation' => ['منظف أرضيات' => 0.025, 'أكياس نفايات' => 0.050],
-        ];
+        $quantities = self::specialServiceMaterialQuantities();
         $typeIds = CleaningMaterialType::query()->pluck('id', 'name');
         foreach (CleaningSpecialService::query()->where('is_active', true)->orderBy('id')->get() as $service) {
             $price = $prices[$service->slug] ?? null;
@@ -314,6 +345,20 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                     'equipmentUnitPriceSyp' => (string) $price, 'equipmentServiceKeys' => $services],
             ]);
         }
+    }
+
+    public static function specialServiceMaterialQuantities(): array
+    {
+        return [
+            'oven-interior' => ['مزيل دهون' => 0.5, 'إسفنج تنظيف' => 1],
+            'fridge-interior' => ['مطهر أسطح' => 0.5, 'قماش مايكروفايبر' => 1],
+            'sofa-steam' => ['منظف سجاد ومفروشات' => 0.5],
+            // Per-square-meter coefficients are actual consumption rates;
+            // keep them proportional rather than inflating every square meter.
+            'carpet-wash' => ['منظف سجاد ومفروشات' => 0.080],
+            'window-cleaning' => ['منظف زجاج' => 0.5],
+            'post-renovation' => ['منظف أرضيات' => 0.025, 'أكياس نفايات' => 0.050],
+        ];
     }
 
     private function seedEventReviewItems(CleaningV3CatalogVersion $draft, array $propertyKeys, int &$order): void
@@ -415,6 +460,8 @@ final class CleaningCatalogScenarioSeeder extends Seeder
                     'cleaning_special_service_category_id' => $categoryIds[$category],
                     'name' => $name,
                     'description' => 'خدمة احترافية تنفذ وفق مستوى الاتساخ ومتطلبات الموقع.',
+                    ...((Schema::hasColumn('cleaning_special_services', 'icon_key'))
+                        ? ['icon_key' => self::specialServiceIcons()[$slug]] : []),
                     'pricing_unit' => $unit,
                     'input_type' => 'quantity',
                     'unit_code' => $unit,

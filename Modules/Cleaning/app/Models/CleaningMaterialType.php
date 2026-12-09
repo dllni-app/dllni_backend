@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 final class CleaningMaterialType extends Model
 {
-    protected $fillable = ['name', 'cleaning_material_unit_id', 'price_per_unit', 'category_key', 'is_active'];
+    protected $fillable = ['name', 'cleaning_material_unit_id', 'price_per_unit', 'category_key', 'icon_key', 'is_active'];
 
     public function hasInventoryOrCatalogReferences(): bool
     {

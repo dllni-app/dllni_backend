@@ -11,6 +11,7 @@ use App\Filament\Resources\Workers\WorkerResource;
 use App\Filament\Resources\Workers\Tables\WorkersTable;
 use App\Filament\Resources\Workers\Support\WorkerDashboardData as Data;
 use App\Filament\Resources\Workers\Support\WorkerDashboardHistory as History;
+use App\Filament\Resources\Workers\Support\WorkerGpsIndicator;
 use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
 use App\Enums\WorkerCustomerRatingType;
 use App\Filament\Resources\CleaningWorkers\Support\WorkerDepositActions;
@@ -33,11 +34,14 @@ final class CleaningWorkersTable
     public static function configure(Table $table, bool $unified = false): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => WorkerGpsIndicator::withHealth($query))
+            ->poll(WorkerGpsIndicator::canView() ? '60s' : null)
             ->searchPlaceholder('ابحث باسم العامل، المستخدم، رقم الهاتف أو الحي')
             ->columns([
                 TextColumn::make('id')->label(__('cleaning_admin.workers.fields.id'))->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('first_name')->label(__('cleaning_admin.worker_workspace.name'))
                     ->state(fn (Worker $record): string => $record->user?->name ?: $record->first_name ?: '—')
+                    ->formatStateUsing(fn (string $state, Worker $record) => WorkerGpsIndicator::name($record, $state))
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(fn (Builder $q) => $q
                         ->where('first_name', 'like', '%'.$search.'%')->orWhereHas('user', fn (Builder $user) => $user->where('name', 'like', '%'.$search.'%'))))
                     ->wrap(),

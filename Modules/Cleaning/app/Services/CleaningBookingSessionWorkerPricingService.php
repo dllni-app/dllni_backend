@@ -84,19 +84,27 @@ final class CleaningBookingSessionWorkerPricingService
         $labor = $base - $cents($basis['materialAmountSyp']);
         $travel = $cents($row['travelAmountSyp']);
         $policy = $snapshot['settlementBasis'];
-        $rate = $cents($policy['commission']);
-        $commission = CleaningV3CashSettlementBasis::commissionCents($base, $policy['commissionType'], $rate);
+        $commission = CleaningV3CashSettlementBasis::workerCommissionCents($policy, $basis, $base);
         $share = static fn (int $pool): int => intdiv($pool * ($acceptedBefore + 1), $workers)
             - intdiv($pool * $acceptedBefore, $workers);
         $service = $share($labor);
         $transport = $share($travel);
+        $commissionShare = $share($commission);
+        if (($policy['inclusiveCommission'] ?? false) === true) {
+            $commissionShare = CleaningV3CashSettlementBasis::commissionForGrossPrefix($labor, $commission, intdiv($labor * ($acceptedBefore + 1), $workers))
+                - CleaningV3CashSettlementBasis::commissionForGrossPrefix($labor, $commission, intdiv($labor * $acceptedBefore, $workers));
+        }
 
         return [
             'serviceShareAmount' => $service / 100.0,
             'travelFee' => $transport / 100.0,
-            'adminMarginAmount' => (($basis['commissionAdded'] ?? false) === true ? 0 : $share($commission)) / 100.0,
+            'adminMarginAmount' => (($basis['commissionAdded'] ?? false) === true ? 0 : $commissionShare) / 100.0,
             'workerAmount' => ($service + $transport) / 100.0,
             'workerAmountSyp' => CleaningV3CashSettlementBasis::money($service + $transport),
+            ...(($policy['inclusiveCommission'] ?? false) === true ? [
+                'netWorkerAmountSyp' => CleaningV3CashSettlementBasis::money($service + $transport - $commissionShare),
+                'netServiceShareAmount' => ($service - $commissionShare) / 100.0,
+            ] : []),
             'currency' => 'SYP',
         ];
     }

@@ -17,25 +17,21 @@ final class WorkerComplianceCaseInfolist
             Section::make(__('worker_compliance.sections.case'))
                 ->columns(2)
                 ->schema([
-                    TextEntry::make('id')->label(__('worker_compliance.fields.case_id')),
                     TextEntry::make('status')
                         ->label(__('worker_compliance.fields.status'))
                         ->badge()
                         ->formatStateUsing(fn (string $state): string => __('worker_compliance.status.'.$state)),
                     TextEntry::make('worker.first_name')
                         ->label(__('worker_compliance.fields.worker'))
-                        ->formatStateUsing(fn (?string $state, $record): string => mb_trim((string) $state.' '.($record->worker->last_name ?? ''))),
-                    TextEntry::make('reason_code')->label(__('worker_compliance.fields.reason')),
-                    TextEntry::make('cleaning_booking_id')->label(__('worker_compliance.fields.booking_reference'))->placeholder('—'),
-                    TextEntry::make('cleaning_booking_session_id')->label(__('worker_compliance.fields.session_reference'))->placeholder('—'),
+                        ->formatStateUsing(fn (?string $state, $record): string => $record->worker->user?->name ?: (string) $state),
+                    TextEntry::make('booking.customer.name')
+                        ->label(__('worker_compliance.fields.nearby_customer'))
+                        ->placeholder('—'),
                     TextEntry::make('observation_started_at')->label(__('worker_compliance.fields.observation_start'))->dateTime(),
                     TextEntry::make('observation_ended_at')->label(__('worker_compliance.fields.observation_end'))->dateTime(),
-                    TextEntry::make('sample_count')->label(__('worker_compliance.fields.samples')),
-                    TextEntry::make('distance_band')->label(__('worker_compliance.fields.distance_band')),
-                    TextEntry::make('accuracy_band')->label(__('worker_compliance.fields.accuracy_band')),
-                    TextEntry::make('rule_version')->label(__('worker_compliance.fields.rule_version')),
-                    TextEntry::make('claimedBy.name')->label(__('worker_compliance.fields.claimed_by'))->placeholder('—'),
-                    TextEntry::make('created_at')->label(__('worker_compliance.fields.opened_at'))->dateTime(),
+                    TextEntry::make('observed_duration')
+                        ->label(__('worker_compliance.fields.duration'))
+                        ->state(fn (\Modules\Cleaning\Models\WorkerComplianceReviewCase $record): string => $record->observedDurationLabel()),
                 ]),
             Section::make(__('worker_compliance.sections.audit'))
                 ->schema([

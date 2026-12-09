@@ -57,6 +57,12 @@ final class CleaningV3LiveExtensionPricing
         $money = CleaningV3CashSettlementBasis::money(...);
         $cents = CleaningV3CashSettlementBasis::cents(...);
         $row['baseAmountSyp'] = $money($newBase);
+        if (($verifiedSnapshot['settlementBasis']['inclusiveCommission'] ?? false) === true
+            && $visit['billingMode'] === 'task' && $row['pricedWorkers'] > 1) {
+            $newSupervisor = CleaningV3CashSettlementBasis::supervisorGrossCents($verifiedSnapshot['settlementBasis'], $visit['plannedMinutes'] * 60);
+            $increment += $newSupervisor - $cents($row['supervisorAmountSyp']);
+            $row['supervisorAmountSyp'] = $money($newSupervisor);
+        }
         $row['eligibleBeforeDiscountSyp'] = $money($cents($row['eligibleBeforeDiscountSyp']) + $increment);
         $row['totalAmountSyp'] = $money($cents($oldTotal) + $increment);
         $supervised = $visit['billingMode'] === 'task' && $row['pricedWorkers'] > 1;
@@ -66,6 +72,8 @@ final class CleaningV3LiveExtensionPricing
             : 0;
         if (($visit['commissionAdded'] ?? false) === true) {
             $supervisor = $cents($visit['supervisorVisitCompensation']);
+        } elseif ($supervised && ($verifiedSnapshot['settlementBasis']['inclusiveCommission'] ?? false) === true) {
+            $supervisor = CleaningV3CashSettlementBasis::supervisorPayableCents($verifiedSnapshot['settlementBasis'], $visit['plannedMinutes'] * 60);
         }
         $worker = $newBase + $cents($row['addonsAmountSyp']) - $cents($visit['materialAmountSyp']) + $cents($row['travelAmountSyp']);
         return [

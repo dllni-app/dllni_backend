@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace Modules\Cleaning\Services;
 
 use Modules\Cleaning\Models\CleaningV3CatalogVersion;
+use Modules\Cleaning\Models\CleaningHomeType;
+use Modules\Cleaning\Models\CleaningRoomType;
+use Modules\Cleaning\Models\CleaningSpecialService;
+use Modules\Cleaning\Models\CleaningMaterialType;
+use Modules\Cleaning\Models\CleaningEventType;
 
 /**
  * Sanitizes a published catalog snapshot for a public, non-financial read.
@@ -20,11 +25,25 @@ final class CleaningV3CatalogPublicSerializer
     public function serialize(CleaningV3CatalogVersion $version, string $locale): array
     {
         $version->loadMissing('items.presets', 'items.tariffRules');
-        $items = $version->items
+        $enabled = $version->items
             ->where('is_enabled', true)
             ->where('source_type', '!=', 'equipment')
-            ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
-            ->map(fn ($item): array => $this->item($item, $locale))
+            ->sortBy([['sort_order', 'asc'], ['id', 'asc']]);
+        // Presentation belongs to the existing master definitions, not the
+        // immutable financial snapshot. Load each definition type once.
+        $sources = [];
+        foreach ([
+            'property' => CleaningHomeType::class,
+            'room' => CleaningRoomType::class,
+            'special_service' => CleaningSpecialService::class,
+            'material' => CleaningMaterialType::class,
+            'event_type' => CleaningEventType::class,
+        ] as $type => $model) {
+            $ids = $enabled->where('source_type', $type)->pluck('source_id')->unique();
+            $sources[$type] = $ids->isEmpty() ? collect() : $model::query()->whereIn('id', $ids)->get()->keyBy('id');
+        }
+        $items = $enabled
+            ->map(fn ($item): array => $this->item($item, $locale, ($sources[$item->source_type] ?? collect())->get($item->source_id)))
             ->values()
             ->all();
 
@@ -34,6 +53,7 @@ final class CleaningV3CatalogPublicSerializer
             'catalogVersionKey' => (string) $version->version_key,
             'catalogRevision' => (string) $version->published_digest,
             'locale' => $locale,
+            'presentation' => CleaningBookingPresentation::texts(),
             'capabilities' => [
                 'readOnlyPreview' => true,
                 'quoteEnabled' => false,
@@ -57,7 +77,7 @@ final class CleaningV3CatalogPublicSerializer
         ];
     }
 
-    private function item(mixed $item, string $locale): array
+    private function item(mixed $item, string $locale, mixed $source = null): array
     {
         $rules = is_array($item->input_rules) ? $item->input_rules : [];
         $defaultComponent = match ((string) $item->measurement_mode) {
@@ -81,6 +101,12 @@ final class CleaningV3CatalogPublicSerializer
             ? (string) $item->label_en : (string) $item->label_ar;
         $description = $rules[$locale === 'en' ? 'descriptionEn' : 'descriptionAr']
             ?? $rules['descriptionAr'] ?? null;
+        if ($source !== null && ! $source instanceof CleaningRoomType
+            && ! $source instanceof CleaningMaterialType
+            && ($locale !== 'en' || blank($rules['descriptionEn'] ?? null))
+            && filled($source->description)) {
+            $description = (string) $source->description;
+        }
 
         $constraints = [];
         foreach (['min', 'max', 'step'] as $name) {
@@ -111,6 +137,12 @@ final class CleaningV3CatalogPublicSerializer
             'componentId' => $component,
             'label' => $label,
             'description' => is_string($description) ? $description : null,
+            ...($source instanceof CleaningRoomType ? [
+                'roomName' => (string) $source->name,
+                'roomSizeKey' => $rules['materialRoomSize'] ?? null,
+                'regularDescription' => $source->regular_description,
+                'deepDescription' => $source->deep_description,
+            ] : []),
             'sourceType' => (string) $item->source_type,
             ...($costOnlyMaterial ? ['costOnlyMaterial' => true] : []),
             'sourceId' => (int) $item->source_id,
@@ -128,7 +160,15 @@ final class CleaningV3CatalogPublicSerializer
                 : [],
             'deepScopeChoices' => ! $unsupportedRules && in_array($component, ['numeric', 'stepper'], true)
                 ? $scopeCatalog->choices($item) : [],
-            'mediaUrl' => null,
+            'mediaUrl' => match (true) {
+                $source instanceof CleaningRoomType => \Modules\Cleaning\Support\CleaningCatalogIcons::url($source->icon_key),
+                $source instanceof CleaningHomeType => \Modules\Cleaning\Support\CleaningCatalogIcons::url($source->icon_key),
+                $source instanceof CleaningEventType => \Modules\Cleaning\Support\CleaningCatalogIcons::url($source->icon_key, 'other'),
+                $source instanceof CleaningMaterialType => \Modules\Cleaning\Support\CleaningCatalogIcons::url($source->icon_key, 'hero_sparkles'),
+                $source instanceof CleaningSpecialService => $source->imageUrl()
+                    ?? \Modules\Cleaning\Support\CleaningCatalogIcons::url($source->icon_key, 'hero_sparkles'),
+                default => null,
+            },
             'supportedByServer' => in_array($component, self::SUPPORTED_COMPONENT_IDS, true) && ! $unsupportedRules,
             'unsupportedRules' => $unsupportedRules,
         ];

@@ -69,9 +69,9 @@ final class CleaningBookingWorkerScheduleService
                     $session, $worker, $session->acceptedWorkerCount(),
                 );
                 $previews[(int) $session->id] = [
-                    'workerAmount' => $quote['workerAmount'],
-                    ...isset($quote['workerAmountSyp']) ? ['workerAmountSyp' => $quote['workerAmountSyp']] : [],
-                    'serviceShareAmount' => $quote['serviceShareAmount'],
+                    'workerAmount' => isset($quote['netWorkerAmountSyp']) ? (float) $quote['netWorkerAmountSyp'] : $quote['workerAmount'],
+                    ...isset($quote['workerAmountSyp']) ? ['workerAmountSyp' => $quote['netWorkerAmountSyp'] ?? $quote['workerAmountSyp']] : [],
+                    'serviceShareAmount' => $quote['netServiceShareAmount'] ?? $quote['serviceShareAmount'],
                     'travelFee' => $quote['travelFee'],
                     'currency' => $quote['currency'],
                 ];

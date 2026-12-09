@@ -133,7 +133,7 @@ it('does not mark a multi-worker site eligible without verified attendance evide
         ->and($snapshot->eligible_until)->not->toBeNull();
 });
 
-it('does not create an actionable case when a sample run qualifies and no official job overlaps', function (): void {
+it('creates one review lead when verified prior service and a qualifying run exist', function (): void {
     $worker = Worker::factory()->create();
     $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
@@ -189,6 +189,88 @@ it('does not create an actionable case when a sample run qualifies and no offici
     expect(DB::table('worker_compliance_review_events')->where('case_reference', $case->public_reference)->count())->toBe(1);
     expect(app(WorkerComplianceVisitMatcher::class)->evaluateWorker((int) $worker->id))->toBe(0)
         ->and(DB::table('worker_compliance_review_cases')->where('worker_id', $worker->id)->count())->toBe(1);
+
+    // A later overlapping run extends the original observed visit.
+    $originalStart = $case->observation_started_at;
+    $this->travel(4)->minutes();
+    createComplianceSampleBatch($worker, $epoch, 33.5138, 36.2765, [3]);
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+    $extended = DB::table('worker_compliance_review_cases')->where('id', $case->id)->first();
+    expect($extended->observation_started_at)->toBe($originalStart)
+        ->and($extended->observation_ended_at)->not->toBe($case->observation_ended_at);
+
+    // A new disconnected visit in the existing cooldown must not be
+    // represented as a single continuous stay.
+    $this->travel(35)->minutes();
+    createComplianceSampleBatch($worker, $epoch, 33.5138, 36.2765);
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+    $unchanged = DB::table('worker_compliance_review_cases')->where('id', $case->id)->first();
+    expect($unchanged->observation_started_at)->toBe($extended->observation_started_at)
+        ->and($unchanged->observation_ended_at)->toBe($extended->observation_ended_at);
+});
+
+it('only records proximity after this exact worker previously served the customer', function (): void {
+    $worker = Worker::factory()->create();
+    $otherWorker = Worker::factory()->create();
+    $booking = \Tests\Support\HistoricalCleaningBookingFixture::create([
+        'status' => CleaningBookingStatus::Completed->value,
+        'address_latitude' => 33.5138,
+        'address_longitude' => 36.2765,
+        'number_of_workers' => 1,
+    ]);
+    $epoch = (string) Str::uuid();
+    DB::table('worker_compliance_states')->insert([
+        'worker_id' => $worker->id,
+        'is_enrolled' => true,
+        'platform' => 'android',
+        'build' => '1',
+        'epoch' => $epoch,
+        'lease_expires_at' => now()->addHour(),
+        'notice_version' => config('cleaning.worker_compliance.notice_version'),
+        'last_reported_permission_state' => 'always',
+        'last_reported_location_services_enabled' => true,
+    ]);
+    $otherBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
+        'customer_id' => $booking->customer_id,
+        'status' => CleaningBookingStatus::Completed->value,
+        'address_latitude' => $booking->address_latitude,
+        'address_longitude' => $booking->address_longitude,
+        'number_of_workers' => 1,
+    ]);
+    CleaningBookingWorkerAssignment::query()->create([
+        'cleaning_booking_id' => $otherBooking->id,
+        'worker_id' => $otherWorker->id,
+        'status' => CleaningBookingWorkerAssignmentStatus::Completed->value,
+        'accepted_at' => now()->subDays(2),
+        'started_travel_at' => now()->subDay()->subHour(),
+        'arrived_at' => now()->subDay()->subMinutes(45),
+        'work_finished_at' => now()->subDay(),
+    ]);
+    createComplianceSampleBatch($worker, $epoch, 33.5138, 36.2765);
+    $matcher = app(WorkerComplianceVisitMatcher::class);
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+
+    $assignment = CleaningBookingWorkerAssignment::query()->create([
+        'cleaning_booking_id' => $booking->id,
+        'worker_id' => $worker->id,
+        'status' => CleaningBookingWorkerAssignmentStatus::AcceptedWaitingForOrderStart->value,
+        'accepted_at' => now()->subDays(2),
+    ]);
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(0);
+    expect(DB::table('worker_compliance_review_cases')->count())->toBe(0);
+
+    $assignment->forceFill([
+        'status' => CleaningBookingWorkerAssignmentStatus::Completed->value,
+        'started_travel_at' => now()->subDay()->subHour(),
+        'arrived_at' => now()->subDay()->subMinutes(45),
+        'work_finished_at' => now()->subDay(),
+    ])->save();
+
+    expect($matcher->evaluateWorker((int) $worker->id))->toBe(1);
+    $case = \Modules\Cleaning\Models\WorkerComplianceReviewCase::query()->sole();
+    expect((int) $case->worker_id)->toBe((int) $worker->id)
+        ->and((int) $case->cleaning_booking_id)->toBe((int) $booking->id)
+        ->and((int) $case->booking->customer->id)->toBe((int) $booking->customer_id);
 });
 
 it('suppresses proximity when an official active same-site booking overlaps the observation', function (): void {
@@ -286,7 +368,7 @@ it('fails closed when an overlapping official assignment has no verifiable site 
         ->and(DB::table('worker_compliance_review_cases')->count())->toBe(0);
 });
 
-it('suppresses ambiguous proximity to two distinct eligible sites', function (): void {
+it('suppresses ambiguous proximity to two previously served customers', function (bool $sharedSite): void {
     $worker = Worker::factory()->create();
     $firstBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
         'status' => CleaningBookingStatus::Completed->value,
@@ -296,8 +378,9 @@ it('suppresses ambiguous proximity to two distinct eligible sites', function ():
         'scheduled_time' => '10:00:00',
     ]);
     $secondBooking = \Tests\Support\HistoricalCleaningBookingFixture::create([
+        'customer_id' => \App\Models\User::factory()->create()->id,
         'status' => CleaningBookingStatus::Completed->value,
-        'address_latitude' => 33.5139,
+        'address_latitude' => $sharedSite ? 33.5138 : 33.5139,
         'address_longitude' => 36.2765,
         'scheduled_date' => now()->subDays(3)->toDateString(),
         'scheduled_time' => '10:00:00',
@@ -317,9 +400,9 @@ it('suppresses ambiguous proximity to two distinct eligible sites', function ():
         'updated_at' => now(),
     ]);
     createComplianceEligibleSite($worker, $firstBooking, str_repeat('a', 64));
-    createComplianceEligibleSite($worker, $secondBooking, str_repeat('b', 64));
+    createComplianceEligibleSite($worker, $secondBooking, str_repeat($sharedSite ? 'a' : 'b', 64));
     createComplianceSampleBatch($worker, $epoch, 33.5138, 36.2765);
 
     expect(app(WorkerComplianceVisitMatcher::class)->evaluateWorker((int) $worker->id))->toBe(0)
         ->and(DB::table('worker_compliance_review_cases')->count())->toBe(0);
-});
+})->with([false, true]);

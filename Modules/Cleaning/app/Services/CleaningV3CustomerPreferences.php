@@ -13,6 +13,12 @@ use Modules\User\Models\UserAddress;
 
 final class CleaningV3CustomerPreferences
 {
+    public static function avatarUrl(Worker $worker): ?string
+    {
+        return ($worker->getFirstMediaUrl('avatar') ?: null)
+            ?? ($worker->user?->getFirstMediaUrl('primary-image') ?: null);
+    }
+
     public function history(int $customerId, ?array $ids = null)
     {
         $completed = CleaningBookingStatus::Completed->value;
@@ -71,7 +77,7 @@ final class CleaningV3CustomerPreferences
         if ($lock && DB::transactionLevel() < 1) {
             throw new \DomainException('V3_BOOKING_TRANSACTION_REQUIRED');
         }
-        if (! is_array($input) || array_diff(array_keys($input), ['addressId', 'addressRevision', 'genderPreference', 'excludedWorkerIds']) !== []
+        if (! is_array($input) || array_diff(array_keys($input), ['addressId', 'addressRevision', 'genderPreference', 'excludedWorkerIds', 'preferredWorkerIds']) !== []
             || ! is_int($input['addressId'] ?? null) || $input['addressId'] < 1
             || ! is_string($input['addressRevision'] ?? null)
             || ! is_string($input['genderPreference'] ?? null)
@@ -90,6 +96,17 @@ final class CleaningV3CustomerPreferences
             throw new CleaningV3VisitPlanException('excludedWorkerIds', 'V3_EXCLUDED_WORKER_INVALID');
         }
         sort($ids, SORT_NUMERIC);
+        $preferred = $input['preferredWorkerIds'] ?? [];
+        if (! is_array($preferred) || ! array_is_list($preferred) || count($preferred) > 20
+            || count(array_filter($preferred, static fn ($id) => is_int($id) && $id > 0)) !== count($preferred)
+            || count(array_unique($preferred)) !== count($preferred)
+            || array_intersect($preferred, $ids) !== []
+            || ($preferred !== [] && $this->history($customerId, $preferred)
+                ->when($input['genderPreference'] !== 'any', fn ($q) => $q->where('gender', $input['genderPreference']))
+                ->count() !== count($preferred))) {
+            throw new CleaningV3VisitPlanException('preferredWorkerIds', 'V3_PREFERRED_WORKER_INVALID');
+        }
+        sort($preferred, SORT_NUMERIC);
         $query = UserAddress::query()->where('user_id', $customerId)->whereKey($input['addressId']);
         $address = ($lock ? $query->lockForUpdate() : $query)->first();
         if ($address === null || ! $this->validAddress($address)) {
@@ -102,6 +119,7 @@ final class CleaningV3CustomerPreferences
         return [
             'address' => $snapshot, 'genderPreference' => $input['genderPreference'],
             'excludedWorkerIds' => $ids, 'checked' => true, 'requiresActualWorkerConflictCheck' => true,
+            ...($preferred !== [] ? ['preferredWorkerIds' => $preferred] : []),
         ];
     }
 }

@@ -98,34 +98,73 @@ final class CleaningRoomTypeResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
-        return $schema->components([
-            Section::make('كتالوج الغرف وأسعار العمل')
-                ->description('سعر مستقل لكل ساعة عمل للغرفة في وضع الحوسة والتعزيل. مدة الغرفة المقترحة تحسب آلياً ويمكن تعديلها في الحجز.')
-                ->columns(2)
-                ->schema([
-                    TextInput::make('name')->label('الاسم الظاهر')->required()->maxLength(150),
-                    Select::make('icon_key')->label('الأيقونة')->options(fn (?CleaningRoomType $record): array => CleaningCatalogIcons::htmlOptions($record?->icon_key))->allowHtml()->searchable()->native(false)->required()->default('home'),
-                    TextInput::make('regular_hourly_rate')->label('سعر ساعة الحوسة (ل.س)')->required()->numeric()->minValue(0)->step(0.01),
-                    TextInput::make('deep_hourly_rate')->label('سعر ساعة التعزيل (ل.س)')->required()->numeric()->minValue(0)->step(0.01),
-                    Toggle::make('is_active')->label('ظاهر في تطبيق المستخدم')->default(true),
-                ]),
-            Section::make('تفاصيل العمل التي يراها العميل')
-                ->description('اشرح بدقة الأعمال المشمولة في الحوسة والتعزيل لهذا النوع من الغرف. تظهر النصوص في نافذة المساعدة داخل تطبيق المستخدم؛ وتُستثنى خدمات الغسيل المتخصصة ما لم تُطلب منفصلة.')
+        return $schema->columns(2)->components([
+            Section::make('بيانات الغرفة')
+                ->description('حدد الاسم والأيقونة اللذين يراهما العميل عند اختيار الغرف.')
+                ->icon('heroicon-o-home-modern')
                 ->columns(1)
                 ->schema([
-                    Textarea::make('regular_description')->label('ماذا تشمل الحوسة في هذه الغرفة؟')->rows(4)->maxLength(3000)->required(),
-                    Textarea::make('deep_description')->label('ماذا يشمل التعزيل الإضافي في هذه الغرفة؟')->rows(4)->maxLength(3000)->required(),
+                    TextInput::make('name')
+                        ->label('اسم نوع الغرفة')
+                        ->placeholder('مثال: غرفة دراسة')
+                        ->helperText('اختر اسماً واضحاً للعميل. يمكن إضافة أي نوع جديد دون تعديل التطبيق.')
+                        ->required()->maxLength(150),
+                    Select::make('icon_key')
+                        ->label('أيقونة الغرفة')
+                        ->placeholder('ابحث عن أيقونة واخترها')
+                        ->options(fn (?CleaningRoomType $record): array => CleaningCatalogIcons::htmlOptions($record?->icon_key))
+                        ->allowHtml()->searchable()->native(false)->optionsLimit(60)
+                        ->rule(fn (?CleaningRoomType $record) => \Illuminate\Validation\Rule::in(array_keys(CleaningCatalogIcons::htmlOptions($record?->icon_key))))
+                        ->helperText('اختر من مكتبة الأيقونات بالبحث عن الاسم العربي أو الإنجليزي. تُعرض الأيقونة المختارة مباشرة في التطبيق.')
+                        ->required()->default('home'),
+                    Toggle::make('is_active')
+                        ->label('إظهار الغرفة في تطبيق المستخدم')
+                        ->helperText('عند الإخفاء لا يمكن اختيار هذه الغرفة في طلب جديد، وتبقى الحجوزات السابقة محفوظة.')
+                        ->default(true),
                 ]),
-            Section::make('الدقائق المقترحة لكل حجم')
-                ->description('هذه المدد تظهر تلقائياً في التطبيق عند إضافة الغرفة، ويمكن للعميل تعديلها قبل تأكيد السعر.')
+            Section::make('تعرفة ساعة التنظيف')
+                ->description('سعر الساعة الذي يدفعه العميل، شاملاً حصة الإدارة. لا تُضاف العمولة فوقه.')
+                ->icon('heroicon-o-calculator')
+                ->columns(1)
+                ->schema([
+                    TextInput::make('regular_hourly_rate')
+                        ->label('سعر ساعة الحوسة')->suffix('ل.س / ساعة')
+                        ->helperText('سعر التنظيف الاعتيادي. تُحسب تكلفة الغرفة بضرب سعر الساعة في مدة العمل بالدقائق ÷ 60.')
+                        ->required()->numeric()->minValue(0)->step(0.01),
+                    TextInput::make('deep_hourly_rate')
+                        ->label('سعر ساعة التعزيل')->suffix('ل.س / ساعة')
+                        ->helperText('سعر التنظيف العميق لنفس الغرفة، دون احتساب المواد والخدمات الخاصة المطلوبة بشكل منفصل.')
+                        ->required()->numeric()->minValue(0)->step(0.01),
+                ]),
+            Section::make('ما الذي يشمله التنظيف؟')
+                ->description('اكتب وصفاً مختصراً لما سيحصل عليه العميل. تظهر هذه النصوص في التطبيق عند اختيار نوع التنظيف.')
+                ->icon('heroicon-o-document-text')
+                ->columnSpanFull()
                 ->columns(2)
                 ->schema([
-                    TextInput::make('suggested_minutes_by_size.small.regular')->label('صغيرة · حوسة')->integer()->required()->minValue(1)->default(25),
-                    TextInput::make('suggested_minutes_by_size.small.deep')->label('صغيرة · تعزيل')->integer()->required()->minValue(1)->default(50),
-                    TextInput::make('suggested_minutes_by_size.medium.regular')->label('متوسطة · حوسة')->integer()->required()->minValue(1)->default(35),
-                    TextInput::make('suggested_minutes_by_size.medium.deep')->label('متوسطة · تعزيل')->integer()->required()->minValue(1)->default(70),
-                    TextInput::make('suggested_minutes_by_size.large.regular')->label('كبيرة · حوسة')->integer()->required()->minValue(1)->default(45),
-                    TextInput::make('suggested_minutes_by_size.large.deep')->label('كبيرة · تعزيل')->integer()->required()->minValue(1)->default(90),
+                    Textarea::make('regular_description')
+                        ->label('الحوسة (التنظيف الاعتيادي)')
+                        ->placeholder('مثال: تنظيف الأرضيات والأسطح المتاحة وإزالة الغبار والترتيب ضمن نطاق الغرفة.')
+                        ->helperText('اذكر الأعمال المشمولة بوضوح. لا تذكر خدمة خاصة تُطلب وتُسعّر منفصلة ضمن هذا الوصف.')
+                        ->rows(4)->maxLength(3000)->required(),
+                    Textarea::make('deep_description')
+                        ->label('التعزيل (التنظيف العميق)')
+                        ->placeholder('مثال: تشمل الحوسة مع تنظيف الزوايا والحواف والأوساخ المتراكمة في الأماكن التي يمكن الوصول إليها بأمان.')
+                        ->helperText('وضح ما يزيده التعزيل على الحوسة، وأي حدود مهمة للخدمة.')
+                        ->rows(4)->maxLength(3000)->required(),
+                ]),
+            Section::make('مدة العمل المقترحة')
+                ->description('حدد الوقت الافتراضي بالدقائق لكل حجم ونوع تنظيف. يساعد ذلك العميل على تقدير التكلفة، ويمكن تعديل المدة قبل تأكيد السعر.')
+                ->icon('heroicon-o-clock')
+                ->columnSpanFull()
+                ->columns(2)
+                ->schema([
+                    TextInput::make('suggested_minutes_by_size.small.regular')->label('صغيرة - حوسة')->suffix('دقيقة')->integer()->required()->minValue(1)->default(25),
+                    TextInput::make('suggested_minutes_by_size.small.deep')->label('صغيرة - تعزيل')->suffix('دقيقة')->integer()->required()->minValue(1)->default(50),
+                    TextInput::make('suggested_minutes_by_size.medium.regular')->label('متوسطة - حوسة')->suffix('دقيقة')->integer()->required()->minValue(1)->default(35),
+                    TextInput::make('suggested_minutes_by_size.medium.deep')->label('متوسطة - تعزيل')->suffix('دقيقة')->integer()->required()->minValue(1)->default(70),
+                    TextInput::make('suggested_minutes_by_size.large.regular')->label('كبيرة - حوسة')->suffix('دقيقة')->integer()->required()->minValue(1)->default(45),
+                    TextInput::make('suggested_minutes_by_size.large.deep')->label('كبيرة - تعزيل')->suffix('دقيقة')->integer()->required()->minValue(1)->default(90),
                 ]),
         ]);
     }

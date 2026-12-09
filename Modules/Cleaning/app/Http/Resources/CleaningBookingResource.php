@@ -400,6 +400,7 @@ final class CleaningBookingResource extends JsonResource
             foreach (['myAssignment', 'worker_assignment'] as $field) {
                 if (is_array($payload[$field] ?? null)) {
                     $payload[$field]['serviceShareAmount'] = $ownNetService;
+                    $payload[$field]['workerAmount'] = $ownNet;
                     unset(
                         $payload[$field]['adminMarginAmount'],
                         $payload[$field]['adminMarginPercentage'],
@@ -432,6 +433,7 @@ final class CleaningBookingResource extends JsonResource
             foreach (['workerOffer', 'worker_offer'] as $field) {
                 if (is_array($payload[$field] ?? null)) {
                     $payload[$field]['serviceShareAmount'] = $ownNetService;
+                    $payload[$field]['workerAmount'] = $ownNet;
                     foreach (['adminMarginAmount', 'adminMarginPercentage', 'bookingBaseServiceAmount',
                         'bookingTotalPrice', 'bookingAdminMarginAmount'] as $internalField) {
                         unset($payload[$field][$internalField]);
@@ -555,6 +557,7 @@ final class CleaningBookingResource extends JsonResource
             'event_type', 'event_type_label', 'venue_type', 'venue_type_label',
             'eventType', 'eventTypeLabel', 'venueType', 'venueTypeLabel',
             'cleaningMode', 'cleaningModeLabel', 'hours', 'is_hot_order',
+            'room_mode_counts', 'deep_room_count', 'regular_room_count',
         ]));
     }
 
@@ -740,9 +743,22 @@ final class CleaningBookingResource extends JsonResource
         // Legacy cleaning_mode remains the default/fallback for old clients.
         // Its display labels must reflect real room choices on mixed bookings.
         $roomModes = $details['room_cleaning_modes'] ?? null;
-        if (is_array($roomModes) && $roomModes !== []) {
+        $counts = $details['room_mode_counts'] ?? null;
+        $regularCount = 0;
+        $deepCount = 0;
+        if (is_array($counts) && $counts !== []) {
+            foreach ($counts as $count) {
+                if (! is_array($count)) {
+                    continue;
+                }
+                $regularCount += max(0, (int) ($count['regular'] ?? 0));
+                $deepCount += max(0, (int) ($count['deep'] ?? 0));
+            }
+        } elseif (is_array($roomModes) && $roomModes !== []) {
             $deepCount = count(array_filter($roomModes, static fn (mixed $mode): bool => $mode === 'deep'));
             $regularCount = count($roomModes) - $deepCount;
+        }
+        if ($regularCount + $deepCount > 0) {
             $modeLabel = $deepCount > 0 && $regularCount > 0
                 ? 'حوسة وتعزيل'
                 : ($deepCount > 0 ? 'تعزيل' : 'حوسة');
@@ -1063,7 +1079,9 @@ final class CleaningBookingResource extends JsonResource
                 'grossAmount' => round($service + $transport, 2),
                 'adminMarginAmount' => $margin,
                 'adminMarginPercentage' => $service > 0 ? round(100 * $margin / $service, 2) : null,
-                'workerAmount' => round((float) $sessionAssignments->sum('worker_amount'), 2),
+                'workerAmount' => round((float) $sessionAssignments->sum(static fn ($assignment): float => max(0,
+                    (float) $assignment->worker_amount - (data_get($assignment->session?->pricing_snapshot, 'settlementBasis.inclusiveCommission') === true
+                        ? (float) $assignment->admin_margin_amount : 0))), 2),
                 'currency' => (string) ($sessionAssignments->first()?->currency ?: config('app.currency', 'SYP')),
                 'isPricingFinal' => $isDistributionFinal || empty($this->property_details['_time_period_v2']),
                 'isPreview' => ! $isDistributionFinal && ! empty($this->property_details['_time_period_v2']),

@@ -20,6 +20,7 @@ final class CleaningSpecialService extends Model
         'slug',
         'image_url',
         'image_path',
+        'icon_key',
         'pricing_unit',
         'input_type',
         'unit_code',

@@ -101,7 +101,7 @@ final class CleaningV3WorkRequirements
                 $requirements = [];
                 foreach ($this->safeGroups($persisted['taskGroups']) as $group) {
                     $requirements[] = [
-                        'lineId' => $visit->id.':'.hash('sha256', $group['itemKey'].'|'.$group['scopeKey']),
+                        'lineId' => $visit->id.':'.hash('sha256', $group['itemKey'].'|'.$group['scopeKey'].(isset($group['cleaningMode']) ? '|'.$group['cleaningMode'] : '')),
                         ...$group,
                     ];
                 }
@@ -148,7 +148,10 @@ final class CleaningV3WorkRequirements
                 || ! is_int($group['effortMinutes'] ?? null) || $group['effortMinutes'] <= 0) {
                 throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
             }
-            $key = $group['itemKey'].'|'.$group['scopeKey'];
+            if (array_key_exists('cleaningMode', $group) && ! in_array($group['cleaningMode'], ['regular', 'deep'], true)) {
+                throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
+            }
+            $key = $group['itemKey'].'|'.$group['scopeKey'].(isset($group['cleaningMode']) ? '|'.$group['cleaningMode'] : '');
             if (isset($safe[$key])) {
                 throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
             }
@@ -158,6 +161,7 @@ final class CleaningV3WorkRequirements
                 'itemKey' => $group['itemKey'], 'scopeKey' => $group['scopeKey'],
                 'label' => $group['label'], 'measurementMode' => $group['measurementMode'],
                 'quantity' => $group['quantity'], 'effortMinutes' => $group['effortMinutes'],
+                ...(isset($group['cleaningMode']) ? ['cleaningMode' => $group['cleaningMode']] : []),
             ];
         }
         ksort($safe, SORT_STRING);

@@ -14,14 +14,34 @@
         <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">تتم إدارة أنواع الغرف وأيقوناتها وسعر ساعة الحوسة وسعر ساعة التعزيل والدقائق المقترحة لكل حجم من صفحة «أنواع الغرف وأسعار الساعة» في كتالوج التنظيف. السعر النهائي لكل غرفة = الساعات المختارة × سعر الساعة المقابل.</p>
     </x-filament::section>
 
-    <x-filament::section :heading="__('cleaning_admin.financial.sections.revenue_model')">
-        <div class="grid gap-4 md:grid-cols-2">
-            <div class="flex flex-col gap-2"><span class="text-sm font-medium">{{ __('cleaning_admin.financial.fields.commission_type') }}</span><select class="fi-select block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="commissionType"><option value="percent">{{ __('cleaning_admin.financial.options.commission_percent') }}</option><option value="fixed">{{ __('cleaning_admin.financial.options.commission_fixed') }}</option></select></div>
-            @if($commissionType === 'percent')
-                <label class="flex flex-col gap-1"><span class="text-sm">{{ __('cleaning_admin.financial.fields.default_commission_rate') }}</span><input type="number" min="0" step="0.01" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="defaultCommissionRate">@error('defaultCommissionRate') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror</label>
-            @else
-                <label class="flex flex-col gap-1"><span class="text-sm">{{ __('cleaning_admin.financial.fields.commission_fixed_amount') }}</span><input type="number" min="0" step="0.01" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="commissionFixedAmount">@error('commissionFixedAmount') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror</label>
-            @endif
+    <x-filament::section heading="حصة الإدارة من الخدمة" description="حدد نسبة الإدارة مرة واحدة. تُخصم من سعر الخدمة المحدد في الكتالوج، ولا تُضاف إلى فاتورة العميل.">
+        @php
+            $examplePrice = 400;
+            $exampleCommission = round($examplePrice * min(100, max(0, $defaultCommissionRate)) / 100, 2);
+        @endphp
+        <div class="grid gap-5 lg:grid-cols-2 lg:items-start">
+            <label class="flex flex-col gap-2">
+                <span class="text-sm font-medium">نسبة الإدارة</span>
+                <x-filament::input.wrapper suffix="%">
+                    <x-filament::input type="number" min="0" max="100" step="0.01" wire:model.live.debounce.300ms="defaultCommissionRate" />
+                </x-filament::input.wrapper>
+                <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">تنطبق على أجور خدمات التنظيف والإشراف. مواد التنظيف لا تدخل في عمولة العامل.</span>
+                @error('defaultCommissionRate') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror
+            </label>
+            <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-white/5">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                    <span class="text-sm font-medium">مثال توضيحي لكل 400 ل.س</span>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">للتوضيح فقط</span>
+                </div>
+                <div class="mb-3 flex h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700" aria-hidden="true">
+                    <div class="bg-primary-500" style="width: {{ min(100, max(0, $defaultCommissionRate)) }}%"></div>
+                </div>
+                <dl class="space-y-2 text-sm">
+                    <div class="flex justify-between gap-3"><dt class="text-gray-500 dark:text-gray-400">حصة الإدارة</dt><dd class="font-medium tabular-nums">{{ number_format($exampleCommission, 2) }} ل.س</dd></div>
+                    <div class="flex justify-between gap-3"><dt>صافي العامل</dt><dd class="font-semibold tabular-nums">{{ number_format($examplePrice - $exampleCommission, 2) }} ل.س</dd></div>
+                    <div class="flex justify-between gap-3 border-t border-gray-200 pt-2 font-semibold dark:border-gray-700"><dt>سعر الخدمة للعميل</dt><dd class="tabular-nums">400 ل.س</dd></div>
+                </dl>
+            </div>
         </div>
     </x-filament::section>
 
@@ -39,13 +59,7 @@
         </div>
     </x-filament::section>
 
-    <x-filament::section :heading="__('cleaning_admin.financial.sections.coverage_thresholds')">
-        <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">{{ __('cleaning_admin.financial.hints.coverage_thresholds') }}</p>
-        <div class="grid gap-4 md:grid-cols-2">
-            <label class="flex flex-col gap-1"><span class="text-sm">{{ __('cleaning_admin.financial.fields.coverage_low') }}</span><input type="number" min="0" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="coverageLow"><span class="text-xs text-gray-500 dark:text-gray-400">{{ __('cleaning_admin.financial.hints.coverage_low') }}</span>@error('coverageLow') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror</label>
-            <label class="flex flex-col gap-1"><span class="text-sm">{{ __('cleaning_admin.financial.fields.coverage_ok') }}</span><input type="number" min="0" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="coverageOk"><span class="text-xs text-gray-500 dark:text-gray-400">{{ __('cleaning_admin.financial.hints.coverage_ok') }}</span>@error('coverageOk') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror</label>
-        </div>
-    </x-filament::section>
+
 
     <x-filament::section :heading="__('cleaning_admin.financial.sections.event_assistance')">
         <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">
@@ -64,26 +78,28 @@
         </div>
     </x-filament::section>
 
-    <x-filament::section heading="سعر ساعة المشرف">
-        <div class="grid gap-4 md:grid-cols-2">
-            <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium">تكلفة ساعة إشراف الفريق (ل.س)</span>
-                <input type="number" min="0" step="0.01" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="supervisorHourlyRate">
-                <span class="text-xs text-gray-500 dark:text-gray-400">تُضاف مرة واحدة لساعات المشرف الفعلية في حجز الفريق تحت الإشراف: مدة عمل الفريق = إجمالي دقائق العمل ÷ عدد العمال (مقرّبة لأعلى إلى دقيقة). لا تُضاعف التكلفة بعدد العمال.</span>
+    <x-filament::section heading="أجرة الإشراف" description="تعرفة الساعة لمشرف واحد على طلب التنظيف الجماعي، حسب مدة الإشراف وليس عدد العمال.">
+        @php
+            $supervisorGross = max(0, $supervisorHourlyRate);
+            $supervisorCommission = round($supervisorGross * min(100, max(0, $defaultCommissionRate)) / 100, 2);
+        @endphp
+        <div class="grid gap-5 lg:grid-cols-2 lg:items-start">
+            <label class="flex flex-col gap-2">
+                <span class="text-sm font-medium">سعر ساعة المشرف للعميل</span>
+                <x-filament::input.wrapper suffix="ل.س">
+                    <x-filament::input type="number" min="0" step="0.01" wire:model.live.debounce.300ms="supervisorHourlyRate" />
+                </x-filament::input.wrapper>
+                <span class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">السعر شامل نسبة الإدارة المحددة أعلاه. يُحسب صافي المشرف تلقائياً.</span>
                 @error('supervisorHourlyRate') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror
             </label>
-            <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium">أجر ساعة المشرف المستحق (ل.س)</span>
-                <input type="number" min="0" step="0.01" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="supervisorCompensationHourlyRate">
-                <span class="text-xs text-gray-500 dark:text-gray-400">هذا أجر المشرف، وهو مستقل عن تكلفة الإشراف المفوترة للعميل. يُثبّت سعر الساعة وقت إسناد المشرف للزيارة، ولا تضرب الأجرة بعدد العمال.</span>
-                @error('supervisorCompensationHourlyRate') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror
-            </label>
-            <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium">أجرة المشرف الثابتة لكل زيارة V3 (ل.س)</span>
-                <input type="number" min="0" step="0.01" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="v3SupervisorVisitCompensation">
-                <span class="text-xs text-gray-500 dark:text-gray-400">تطبق على عروض الفريق الجديدة عند تحديدها، دون تغيير الأجرة عند التمديد. لا تغير الحجوزات السابقة.</span>
-                @error('v3SupervisorVisitCompensation') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror
-            </label>
+            <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-white/5">
+                <p class="mb-3 text-sm font-medium">توزيع سعر الساعة</p>
+                <dl class="space-y-2 text-sm">
+                    <div class="flex justify-between gap-3"><dt class="text-gray-500 dark:text-gray-400">حصة الإدارة</dt><dd class="font-medium tabular-nums">{{ number_format($supervisorCommission, 2) }} ل.س</dd></div>
+                    <div class="flex justify-between gap-3"><dt>صافي المشرف</dt><dd class="font-semibold tabular-nums">{{ number_format($supervisorGross - $supervisorCommission, 2) }} ل.س</dd></div>
+                    <div class="flex justify-between gap-3 border-t border-gray-200 pt-2 font-semibold dark:border-gray-700"><dt>سعر الساعة للعميل</dt><dd class="tabular-nums">{{ number_format($supervisorGross, 2) }} ل.س</dd></div>
+                </dl>
+            </div>
         </div>
     </x-filament::section>
 

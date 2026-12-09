@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Modules\Cleaning\Models\CleaningHomeType;
 use Modules\Cleaning\Models\CleaningEventType;
 use Modules\User\Http\Resources\UserCleaningHomeTypeResource;
+use Modules\Cleaning\Services\CleaningBookingPresentation;
 
 it('returns public cleaning home content with active types ordered by section sort order', function (): void {
     CleaningHomeType::query()->forceDelete();
@@ -152,4 +153,17 @@ it('serializes cleaning home types even if optional display attributes are missi
     } finally {
         Model::preventAccessingMissingAttributes($wasStrict);
     }
+});
+
+it('serves editable landing copy without inventing an hourly service', function (): void {
+    config()->set('cleaning_v3_catalog.read_enabled', false);
+    $texts = CleaningBookingPresentation::texts();
+    $texts['landing_property_hint'] = 'اختر المكان المناسب لك.';
+    CleaningBookingPresentation::update($texts);
+
+    $this->getJson('/api/v1/user/cleaning/home/content')
+        ->assertOk()
+        ->assertJsonPath('presentation.landing_property_hint', 'اختر المكان المناسب لك.')
+        ->assertJsonPath('hourlyService', null)
+        ->assertJsonMissingPath('presentation.payment_hint');
 });

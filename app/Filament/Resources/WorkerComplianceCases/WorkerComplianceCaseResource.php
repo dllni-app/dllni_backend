@@ -90,9 +90,8 @@ final class WorkerComplianceCaseResource extends Resource
     {
         return parent::getEloquentQuery()
             ->whereHas('worker.user', static fn (Builder $query): Builder => $query->where('module_type', 'cleaning_worker'))
-            ->with(['worker.user', 'events.actor'])
-            ->orderByRaw("CASE status WHEN 'new' THEN 0 WHEN 'under_review' THEN 1 ELSE 2 END")
-            ->orderBy('created_at');
+            ->where('reason_code', 'potential_visit_needs_review')
+            ->with(['worker.user', 'booking:id,customer_id', 'booking.customer:id,name']);
     }
 
     public static function getPages(): array

@@ -36,6 +36,10 @@ final class CleaningBookingSessionWorkerEligibilityService
         if ($booking->excludesWorker((int) $worker->id)) {
             return $this->blocked('worker_excluded_by_customer', 'Worker is not eligible for this booking.');
         }
+        if ($booking->contract_version === 'v3'
+            && ! app(CleaningV3PreferredWorkerDispatchService::class)->allows($session, $worker)) {
+            return $this->blocked('preferred_worker_window', 'The remaining seat is temporarily reserved for the customer preference.');
+        }
 
         if (! $worker->acceptsBookingType($booking)) {
             return $this->blocked(

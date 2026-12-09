@@ -64,6 +64,12 @@ final class CleaningSpecialServiceResource extends Resource
                 ->searchable()
                 ->preload(),
             TextInput::make('description')->label(__('cleaning_special_services.fields.description'))->columnSpanFull(),
+            Select::make('icon_key')
+                ->label('أيقونة الخدمة')
+                ->options(fn (?CleaningSpecialService $record): array => \Modules\Cleaning\Support\CleaningCatalogIcons::htmlOptions($record?->icon_key))
+                ->allowHtml()->searchable()->native(false)->optionsLimit(60)
+                ->rule(fn (?CleaningSpecialService $record) => \Illuminate\Validation\Rule::in(array_keys(\Modules\Cleaning\Support\CleaningCatalogIcons::htmlOptions($record?->icon_key))))
+                ->default('hero_sparkles')->required(),
             FileUpload::make('image_path')
                 ->label(__('cleaning_special_services.fields.image'))
                 ->disk('public')

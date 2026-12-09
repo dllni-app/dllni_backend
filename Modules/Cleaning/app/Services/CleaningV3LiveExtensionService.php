@@ -470,6 +470,8 @@ final class CleaningV3LiveExtensionService
             }
             $at = CarbonImmutable::now('UTC')->toDateTimeString();
             $parentTotal = bcadd((string) $booking->getRawOriginal('total_price'), $price['additionalAmountSyp'], 2);
+            $baseDelta = bcsub($price['row']['baseAmountSyp'], $currentRow['baseAmountSyp'], 2);
+            $supervisorDelta = bcsub($price['row']['supervisorAmountSyp'], $currentRow['supervisorAmountSyp'], 2);
             if (bccomp($parentTotal, '99999999.99', 2) > 0 || bccomp($price['newTotalSyp'], '99999999.99', 2) > 0) {
                 throw new DomainException('V3_EXTENSION_AMOUNT_LIMIT');
             }
@@ -480,12 +482,14 @@ final class CleaningV3LiveExtensionService
             $visit->forceFill([
                 'duration_hours' => $price['newMinutes'] / 60,
                 'base_price' => $price['row']['baseAmountSyp'], 'total_price' => $price['newTotalSyp'],
+                ...($supervisorDelta === '0.00' ? [] : ['addons_total' => bcadd((string) $visit->getRawOriginal('addons_total'), $supervisorDelta, 2)]),
                 'price_revision' => $revision + 1, 'clock_revision' => (int) $visit->clock_revision + 1,
                 'pricing_snapshot' => [...($visit->pricing_snapshot ?? []), 'commercialRow' => $price['row'],
                     'settlementBasis' => $price['basis'], 'liveExtensionId' => $id],
             ])->saveQuietly();
             $booking->forceFill([
-                'base_price' => bcadd((string) $booking->getRawOriginal('base_price'), $price['additionalAmountSyp'], 2),
+                'base_price' => bcadd((string) $booking->getRawOriginal('base_price'), $baseDelta, 2),
+                ...($supervisorDelta === '0.00' ? [] : ['addons_total' => bcadd((string) $booking->getRawOriginal('addons_total'), $supervisorDelta, 2)]),
                 'total_price' => $parentTotal,
                 'total_hours' => (float) $booking->total_hours + $price['additionalMinutes'] / 60,
                 'estimated_hours' => (float) $booking->estimated_hours + $price['additionalMinutes'] / 60,

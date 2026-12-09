@@ -28,11 +28,17 @@ final class CleaningV3ScheduledWorkloadPreviewService
         mixed $propertyKey,
         array $appointments,
         mixed $materialSelection = null,
+        mixed $roomModeCounts = null,
     ): array {
-        $prepared = $this->workload->prepareForm($catalog, $digest, $answers, $mode, $scopes, $propertyKey);
+        $prepared = $this->workload->prepareForm($catalog, $digest, $answers, $mode, $scopes, $propertyKey, $roomModeCounts);
         $materialRequirements = app(CleaningV3MaterialSupply::class)->select($prepared['materialsPreview'] ?? null, $materialSelection);
         $tasks = $prepared['tasks'];
         $labels = $catalog->items->pluck('label_ar', 'item_key');
+        $roomItems = $catalog->items->where('source_type', 'room')->keyBy('item_key');
+        $roomKeys = $roomItems->keys()->all();
+        $scopeLabels = $roomItems->map(fn ($item) => array_column(
+            app(CleaningV3DeepScopeCatalog::class)->choices($item), 'label', 'key',
+        ));
         $cache = [];
         $capacityCache = [];
         $budget = 100000;
@@ -68,12 +74,25 @@ final class CleaningV3ScheduledWorkloadPreviewService
                     $groups = [];
                     foreach ($taskRows as $task) {
                         $amount = bcadd($amount, $task['amountSyp'], 2);
-                        $key = $task['itemKey'].'|'.$task['scopeKey'];
+                        $key = $task['itemKey'].'|'.$task['scopeKey'].(isset($task['cleaningMode']) ? '|'.$task['cleaningMode'] : '');
+                        $label = (string) $labels->get($task['itemKey'], $task['itemKey']);
+                        if (isset($task['cleaningMode']) && in_array($task['itemKey'], $roomKeys, true)) {
+                            $suffix = $task['cleaningMode'] === 'deep' ? ' — تعزيل' : ' — حوسة';
+                            if ($task['scopeKey'] !== 'whole') {
+                                $scopeLabel = $scopeLabels->get($task['itemKey'])[$task['scopeKey']] ?? null;
+                                if (! is_string($scopeLabel)) {
+                                    throw new \DomainException('ROOM_MODE_TARIFF_UNAVAILABLE');
+                                }
+                                $suffix .= ': '.$scopeLabel;
+                            }
+                            $label = mb_substr($label, 0, 255 - mb_strlen($suffix)).$suffix;
+                        }
                         $group = $groups[$key] ?? [
                             'itemKey' => $task['itemKey'],
-                            'label' => (string) $labels->get($task['itemKey'], $task['itemKey']),
+                            'label' => $label,
                             'scopeKey' => $task['scopeKey'],
                             'measurementMode' => $task['measurementMode'],
+                            ...(isset($task['cleaningMode']) ? ['cleaningMode' => $task['cleaningMode']] : []),
                             'quantity' => '0.00',
                             'effortMinutes' => 0,
                             'estimatedBaseAmountSyp' => '0.00',
@@ -120,6 +139,10 @@ final class CleaningV3ScheduledWorkloadPreviewService
             'requiresActualWorkerConflictCheck' => true,
             'currency' => 'SYP',
             'formFingerprint' => $prepared['formFingerprint'],
+            ...($roomModeCounts === null ? [] : [
+                'roomModeCounts' => $prepared['roomModeCounts'],
+                'roomCleaningMode' => $prepared['roomCleaningMode'],
+            ]),
             'totalEstimatedBaseAmountSyp' => $total,
             'equipmentPreview' => $equipment,
             ...($materialRequirements === null ? [] : ['materialsPreview' => $prepared['materialsPreview'], 'materialRequirements' => $materialRequirements]),

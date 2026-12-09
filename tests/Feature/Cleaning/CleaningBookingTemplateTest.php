@@ -106,6 +106,7 @@ test('template property summary uses authoritative home type', function (): void
     $property = \Modules\Cleaning\Models\CleaningHomeType::query()->create([
         'section' => 'property', 'code' => 'template_test_property',
         'booking_value' => 'template_test_property', 'title' => 'Test property',
+        'icon_key' => 'hero_building_office',
         'is_active' => true, 'sort_order' => 0,
     ]);
     Sanctum::actingAs(User::factory()->create(['is_active' => true]));
@@ -114,7 +115,8 @@ test('template property summary uses authoritative home type', function (): void
         'inputs' => ['source' => 'v2', 'propertyKey' => 'template_test_property'],
     ])->assertCreated()->assertJsonPath('data.propertySourceId', $property->id)
         ->assertJsonPath('data.propertyBookingValue', 'template_test_property')
-        ->assertJsonPath('data.propertyLabel', 'Test property');
+        ->assertJsonPath('data.propertyLabel', 'Test property')
+        ->assertJsonPath('data.propertyIconUrl', \Modules\Cleaning\Support\CleaningCatalogIcons::url('hero_building_office'));
 });
 test('V3 templates keep relative grouping but reject calendar data and invalid group indexes', function (): void {
     Sanctum::actingAs(User::factory()->create(['is_active' => true]));

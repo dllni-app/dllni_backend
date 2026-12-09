@@ -150,13 +150,23 @@ final class CleaningMaterialQuoteService
     /** Exact published rule evaluation, with the same precedence as the existing estimator. */
     public function snapshotQuantity(iterable $rules, array $roomBreakdown, string $mode, string $unitCode, string $additional = '0.00000'): string
     {
-        // Round the aggregate once to the supported stock precision.
+        return $this->snapshotQuantityForModes($rules, [$mode => $roomBreakdown], $unitCode, $additional);
+    }
+
+    /** Aggregate every room before rounding, including across cleaning modes. */
+    public function snapshotQuantityForModes(iterable $rules, array $roomsByMode, string $unitCode, string $additional = '0.00000'): string
+    {
         $quantity = bcadd($additional, '0', 5);
-        foreach ($roomBreakdown as $roomType => $sizes) {
-            foreach ($sizes as $size => $count) {
-                $rule = $this->selectRule($rules, $roomType, $size, $mode);
-                if ($rule !== null) {
-                    $quantity = bcadd($quantity, bcmul((string) $rule->quantity_per_room, (string) $count, 5), 5);
+        foreach ($roomsByMode as $mode => $roomBreakdown) {
+            if (! in_array($mode, ['regular', 'deep'], true)) {
+                throw new InvalidArgumentException('Invalid material cleaning mode.');
+            }
+            foreach ($roomBreakdown as $roomType => $sizes) {
+                foreach ($sizes as $size => $count) {
+                    $rule = $this->selectRule($rules, $roomType, $size, $mode);
+                    if ($rule !== null) {
+                        $quantity = bcadd($quantity, bcmul((string) $rule->quantity_per_room, (string) $count, 5), 5);
+                    }
                 }
             }
         }

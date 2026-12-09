@@ -160,6 +160,17 @@ Artisan::command('cleaning:v3-deliver-dispatch-notices', function (
 Schedule::command('cleaning:v3-deliver-dispatch-notices')
     ->everyFiveMinutes()->withoutOverlapping();
 
+Artisan::command('cleaning:v3-preferred-worker-windows', function (
+    Modules\Cleaning\Services\CleaningV3PreferredWorkerDispatchService $service,
+    Modules\Cleaning\Services\CleaningV3DispatchNoticeDeliveryService $notices
+): int {
+    $this->info('Preferred-worker windows advanced: '.$service->processDue());
+    $notices->deliverPending();
+    return 0;
+})->purpose('Advance preferred-worker response and customer replacement windows');
+
+Schedule::command('cleaning:v3-preferred-worker-windows')->everyMinute()->withoutOverlapping();
+
 Artisan::command('cleaning:expand-geographic-dispatch', function (): int {
     CleaningBooking::query()
         ->where(function ($query): void {

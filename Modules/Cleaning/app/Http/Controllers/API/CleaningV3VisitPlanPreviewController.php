@@ -83,7 +83,11 @@ final class CleaningV3VisitPlanPreviewController
             $customerNotes = trim($customerNotes);
             $mode = $payload['cleaningMode'] ?? null;
             $scopes = array_key_exists('scopeSelections', $payload) ? $payload['scopeSelections'] : [];
-            $checkRequested = array_key_exists('cleaningMode', $payload) || array_key_exists('scopeSelections', $payload);
+            $checkRequested = array_key_exists('cleaningMode', $payload) || array_key_exists('scopeSelections', $payload) || array_key_exists('roomModeCounts', $payload);
+            $roomModeCounts = $payload['roomModeCounts'] ?? null;
+            if (array_key_exists('roomModeCounts', $payload) && ! is_array($roomModeCounts)) {
+                throw new DomainException('INVALID_ROOM_MODE_ALLOCATION');
+            }
             $preferences = array_key_exists('preferences', $payload)
                 ? app(\Modules\Cleaning\Services\CleaningV3CustomerPreferences::class)->resolve((int) $request->user()->id, $payload['preferences']) : null;
             $recurrence = null;
@@ -130,9 +134,31 @@ final class CleaningV3VisitPlanPreviewController
                 || ($pricingRequested && ($preferences === null || (! $checkRequested && $event === null)))) {
                 throw new DomainException('INVALID_V3_PRICING_REVIEW_REQUEST');
             }
-            unset($payload['cleaningMode'], $payload['scopeSelections'], $payload['preferences'], $payload['recurrenceRule'],
+            unset($payload['cleaningMode'], $payload['scopeSelections'], $payload['roomModeCounts'], $payload['preferences'], $payload['recurrenceRule'],
                 $payload['pricingPreviewRequested'], $payload['couponCode'], $payload['expectedPricingFingerprint'], $payload['eventRule'], $payload['customerNotes'], $payload['materials']);
             $plan = $planner->plan($payload, allowMultipleLocalDates: $checkRequested);
+            if (! empty($preferences['preferredWorkerIds'])) {
+                $visits = collect($plan['appointments'])->flatMap(fn ($a) => $a['visits']);
+                $minimumCrew = $visits->min('requiredWorkers');
+                if (count($preferences['preferredWorkerIds']) > $minimumCrew) {
+                    throw new CleaningV3VisitPlanException('preferredWorkerIds', 'V3_PREFERRED_WORKERS_EXCEED_CREW');
+                }
+                $definitions = $visits->map(fn ($visit) => [
+                    'date' => $visit['scheduledDate'],
+                    'time' => $visit['scheduledTime'],
+                    'hours' => $visit['durationMinutes'] / 60,
+                ])->values()->all();
+                $preferred = app(\Modules\Cleaning\Services\CleaningV3CustomerPreferences::class)
+                    ->history((int) $request->user()->id, $preferences['preferredWorkerIds'])
+                    ->with('user')->get();
+                $schedule = app(\Modules\Cleaning\Services\WorkerBookingScheduleConflictService::class);
+                foreach ($preferred as $worker) {
+                    if (! $worker->is_active || $worker->is_suspended || ! $worker->user?->is_active
+                        || ! $schedule->availabilityForDefinitions($worker, $definitions)['available']) {
+                        throw new CleaningV3VisitPlanException('preferredWorkerIds', 'V3_PREFERRED_WORKER_UNAVAILABLE');
+                    }
+                }
+            }
             if ($recurrence !== null && $recurrence['appointments'] !== $plan['appointments']) {
                 throw new DomainException('V3_RECURRENCE_PLAN_MISMATCH');
             }
@@ -141,7 +167,7 @@ final class CleaningV3VisitPlanPreviewController
             }
             $capacityCheck = $checkRequested
                 ? app(CleaningV3ScheduledWorkloadPreviewService::class)->check(
-                    $version, $digest, $rawAnswers, $mode, $scopes, $propertyKey, $plan['appointments'], $materials,
+                    $version, $digest, $rawAnswers, $mode, $scopes, $propertyKey, $plan['appointments'], $materials, $roomModeCounts,
                 )
                 : ['checked' => false, 'previewOnly' => true, 'requiresActualWorkerConflictCheck' => true, 'visits' => []];
         } catch (CleaningV3VisitPlanException $exception) {
@@ -175,7 +201,7 @@ final class CleaningV3VisitPlanPreviewController
         if ($pricingRequested) {
             try {
                 $commercialPrice = app(\Modules\Cleaning\Services\CleaningV3CommercialPricePreviewService::class)->preview(
-                    $version, $plan, $capacityCheck, (int) $request->user()->id, $propertyKey, $mode, $couponCode, $draftFingerprint, $event['event'] ?? null, $answers, $fields,
+                    $version, $plan, $capacityCheck, (int) $request->user()->id, $propertyKey, $capacityCheck['roomCleaningMode'] ?? $mode, $couponCode, $draftFingerprint, $event['event'] ?? null, $answers, $fields,
                 );
             } catch (DomainException $exception) {
                 return response()->json([

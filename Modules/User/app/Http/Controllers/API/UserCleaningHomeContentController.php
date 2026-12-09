@@ -8,6 +8,9 @@ use Illuminate\Http\JsonResponse;
 use Modules\Cleaning\Models\CleaningBanner;
 use Modules\Cleaning\Models\CleaningHomeType;
 use Modules\Cleaning\Models\CleaningEventType;
+use Modules\Cleaning\Models\CleaningV3CatalogVersion;
+use Modules\Cleaning\Services\CleaningBookingPresentation;
+use Modules\Cleaning\Services\CleaningV3AdminCatalogPublication;
 use Modules\Cleaning\Support\CleaningCatalogIcons;
 use Modules\User\Http\Resources\UserCleaningBannerResource;
 use Modules\User\Http\Resources\UserCleaningHomeTypeResource;
@@ -52,10 +55,35 @@ final class UserCleaningHomeContentController
             ];
         })->values();
 
+        $presentation = array_intersect_key(CleaningBookingPresentation::texts(), array_flip([
+            'landing_title', 'landing_hint',
+            'landing_property_title', 'landing_property_hint',
+            'landing_occasion_title', 'landing_occasion_hint',
+            'landing_hourly_title', 'landing_hourly_hint', 'landing_hourly_payment_hint',
+        ]));
+
+        // The hourly entry is a real service, not a locally invented option.
+        $hourlyService = null;
+        if (config('cleaning_v3_catalog.read_enabled', false)) {
+            $digest = CleaningV3AdminCatalogPublication::digest();
+            if (is_string($digest) && preg_match('/^[a-f0-9]{64}$/D', $digest)) {
+                $version = CleaningV3CatalogVersion::query()->where('status', CleaningV3CatalogVersion::PUBLISHED)
+                    ->where('published_digest', $digest)->whereNotNull('published_at')->latest('published_at')->first();
+                $hourly = $version?->items()->where('source_type', 'hourly_worker')->where('is_enabled', true)
+                    ->orderBy('sort_order')->first();
+                if ($hourly !== null) {
+                    $hourlyService = ['key' => $hourly->item_key, 'title' => $hourly->label_ar,
+                        'description' => $hourly->input_rules['descriptionAr'] ?? null];
+                }
+            }
+        }
+
         return response()->json([
             'banners' => UserCleaningBannerResource::collection($banners),
             'propertyTypes' => UserCleaningHomeTypeResource::collection($propertyTypes),
             'occasionTypes' => $occasionTypes,
-        ]);
+            'presentation' => $presentation,
+            'hourlyService' => $hourlyService,
+        ], 200, ['Cache-Control' => 'no-cache, must-revalidate']);
     }
 }

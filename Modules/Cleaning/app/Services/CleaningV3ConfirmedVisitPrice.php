@@ -55,6 +55,9 @@ final class CleaningV3ConfirmedVisitPrice
                 (string) $basis['plannedMinutes'], 0), '59', 0), '60', 0) : 0;
         if (($basis['commissionAdded'] ?? false) === true) {
             $supervisor = $cents($basis['supervisorVisitCompensation']);
+        } elseif ($basis['billingMode'] === 'task' && $row['pricedWorkers'] > 1
+            && ($snapshot['settlementBasis']['inclusiveCommission'] ?? false) === true) {
+            $supervisor = CleaningV3CashSettlementBasis::supervisorPayableCents($snapshot['settlementBasis'], $basis['plannedMinutes'] * 60);
         }
         return ['workerObligationSyp' => $money($worker), 'supervisorObligationSyp' => $money($supervisor),
             'requiredFundingSyp' => $money($worker + $supervisor)];

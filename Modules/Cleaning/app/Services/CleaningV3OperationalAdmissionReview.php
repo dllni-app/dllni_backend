@@ -91,7 +91,8 @@ final class CleaningV3OperationalAdmissionReview
                         && abs((float) $booking->address_latitude - (float) $prefs['address']['latitude']) < 0.000001
                         && abs((float) $booking->address_longitude - (float) $prefs['address']['longitude']) < 0.000001
                         && ($booking->gender_preference?->value ?? 'any') === $prefs['genderPreference']
-                        && data_get($booking->property_details, 'v3_excluded_worker_ids') === $prefs['excludedWorkerIds'];
+                        && data_get($booking->property_details, 'v3_excluded_worker_ids') === $prefs['excludedWorkerIds']
+                        && data_get($booking->property_details, 'v3_preferred_worker_ids', []) === ($prefs['preferredWorkerIds'] ?? []);
                     $confirmed = collect($draft['appointments'] ?? [])->flatMap(fn ($a) => collect($a['visits'] ?? [])
                         ->map(fn ($v) => [...$v, 'appointmentKey' => $a['appointmentKey']]))->keyBy('occurrenceKey');
                     if ($sequence !== null) {

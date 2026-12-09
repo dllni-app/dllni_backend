@@ -98,6 +98,44 @@ final class WorkerBookingScheduleConflictService
     }
 
     /**
+     * Schedule-only availability for a customer's previous worker. No booking
+     * identifiers or other customers' information are returned. For a clash,
+     * find the next uninterrupted window of the requested duration.
+     */
+    public function availabilityForDefinitions(Worker $worker, array $definitions): array
+    {
+        $busy = $this->busyIntervalsFor($worker);
+        usort($busy, static fn (array $a, array $b): int => $a['start']->getTimestamp() <=> $b['start']->getTimestamp());
+        $conflicts = [];
+        foreach ($definitions as $definition) {
+            $candidate = $this->intervalFromParts(
+                (string) $definition['date'],
+                (string) $definition['time'],
+                (float) $definition['hours'],
+                0,
+                null,
+            );
+            if ($candidate === null) {
+                throw new \InvalidArgumentException('Invalid requested visit');
+            }
+            $seconds = $candidate['end']->getTimestamp() - $candidate['start']->getTimestamp();
+            $next = $candidate['start'];
+            foreach ($busy as $interval) {
+                if ($next->lt($interval['end']) && $next->addSeconds($seconds)->gt($interval['start'])) {
+                    $next = $interval['end'];
+                }
+            }
+            if ($next->gt($candidate['start'])) {
+                $conflicts[] = [
+                    'requestedDate' => $candidate['start']->toDateString(),
+                    'nextStartAt' => $next->toIso8601String(),
+                ];
+            }
+        }
+        return ['available' => $conflicts === [], 'conflicts' => $conflicts];
+    }
+
+    /**
      * @param  array<int, array{date:string,time:string,hours:float|int}>  $definitions
      * @return array<int, array{sessionId:?int,date:string,start:string,end:string,conflictingBookingId:int,conflictingSessionId:?int}>
      */

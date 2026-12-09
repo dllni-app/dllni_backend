@@ -23,6 +23,7 @@ final class CleaningV3VisitShortageNotification extends Notification
         private readonly string $recipientKind,
         int $intentId,
         int $recipientUserId,
+        private readonly string $eventKey = 'six_hour_incomplete',
     ) {
         // Stable across retries, process restarts, and duplicate schedulers.
         // Laravel's notifications.id is a UUID primary key.
@@ -41,9 +42,10 @@ final class CleaningV3VisitShortageNotification extends Notification
     /** @return array<string,mixed> */
     public function toArray(object $notifiable): array
     {
-        $type = $this->recipientKind === 'admin'
+        $preferred = $this->eventKey === 'preferred_worker_decision';
+        $type = $preferred ? 'cleaning.v3.visit.preferred_worker_decision' : ($this->recipientKind === 'admin'
             ? 'cleaning.v3.visit.shortage_admin'
-            : 'cleaning.v3.visit.shortage_customer';
+            : 'cleaning.v3.visit.shortage_customer');
 
         return app(NotificationPayloadBuilder::class)->makeDatabasePayload(
             canonicalType: $type,
@@ -57,7 +59,7 @@ final class CleaningV3VisitShortageNotification extends Notification
                 'notification_id' => $this->id,
                 'bookingId' => (int) $this->booking->id,
                 'sessionId' => (int) $this->visit->id,
-                'action' => 'v3_visit_search_escalated',
+                'action' => $preferred ? 'v3_preferred_worker_decision' : 'v3_visit_search_escalated',
                 'remainingWorkers' => $this->remainingWorkers,
                 'searchExpired' => false,
                 'retryOrCancel' => false,

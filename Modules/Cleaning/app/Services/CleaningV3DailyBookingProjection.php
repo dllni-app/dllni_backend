@@ -123,6 +123,10 @@ final class CleaningV3DailyBookingProjection
                     'sessionAssignmentId' => (int) $assignment->id, 'status' => $assignment->status->value];
                 $exact = (string) $assignment->getRawOriginal('worker_amount');
                 if ($assignment->currency === 'SYP' && preg_match('/^(?:0|[1-9][0-9]{0,15})(?:\.[0-9]{1,2})?$/D', $exact)) {
+                    if (data_get($visit->pricing_snapshot, 'settlementBasis.inclusiveCommission') === true) {
+                        $exact = bcsub($exact, (string) $assignment->getRawOriginal('admin_margin_amount'), 2);
+                        $exact = bccomp($exact, '0', 2) < 0 ? '0.00' : $exact;
+                    }
                     $myPayable = ['executionId' => (int) $visit->id, 'sessionAssignmentId' => (int) $assignment->id,
                         'kind' => 'assignment', 'amountSyp' => bcadd($exact, '0', 2)];
                 }

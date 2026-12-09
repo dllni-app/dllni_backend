@@ -10,6 +10,7 @@ use App\Filament\Support\CleaningCatalogPricingAccess;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Livewire;
@@ -20,6 +21,7 @@ use Livewire\Attributes\Url;
 use Modules\Cleaning\Models\CleaningV3CatalogVersion;
 use Modules\Cleaning\Services\CleaningV3AdminCatalogPublication;
 use Modules\Cleaning\Services\CleaningV3QaEnvironment;
+use Modules\Cleaning\Services\CleaningBookingPresentation;
 
 final class ListCleaningHomeTypes extends ListRecords
 {
@@ -61,6 +63,23 @@ final class ListCleaningHomeTypes extends ListRecords
 
         return [
             CreateAction::make()->label(__('cleaning_catalog.approval.add_property')),
+            Action::make('editBookingPresentation')
+                ->label('نصوص تطبيق التنظيف')
+                ->icon('heroicon-o-document-text')
+                ->visible(fn (): bool => CleaningHomeTypeResource::canReorderTypes())
+                ->authorize(fn (): bool => CleaningHomeTypeResource::canReorderTypes())
+                ->modalHeading('تعديل النصوص الموجودة في مسار الحجز')
+                ->fillForm(fn (): array => CleaningBookingPresentation::texts())
+                ->schema(array_map(
+                    static fn (string $key, array $definition): Textarea => Textarea::make($key)
+                        ->label($definition['label'])->rows(2)->required()->maxLength(1000),
+                    array_keys(CleaningBookingPresentation::DEFINITIONS),
+                    array_values(CleaningBookingPresentation::DEFINITIONS),
+                ))
+                ->action(function (array $data): void {
+                    CleaningBookingPresentation::update($data);
+                    Notification::make()->title('تم حفظ نصوص تطبيق التنظيف')->success()->send();
+                }),
             Action::make('reviewPricing')
                 ->label(__('cleaning_catalog.approval.review'))
                 ->icon('heroicon-o-clipboard-document-check')

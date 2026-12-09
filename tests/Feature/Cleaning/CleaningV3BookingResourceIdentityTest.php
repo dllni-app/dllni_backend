@@ -9,7 +9,14 @@ use Modules\Cleaning\Models\CleaningBooking;
 test('booking details retain exact V3 identity, V2 envelope and legacy V1 fallback', function (): void {
     $customer = User::factory()->create(['is_active' => true]);
     Sanctum::actingAs($customer);
-    $booking = CleaningBooking::factory()->create(['customer_id' => $customer->id]);
+    // Historical read-projection fixture; no customer checkout is performed here.
+    $required = config('shamcash.cleaning_required');
+    config()->set('shamcash.cleaning_required', false);
+    try {
+        $booking = CleaningBooking::factory()->create(['customer_id' => $customer->id]);
+    } finally {
+        config()->set('shamcash.cleaning_required', $required);
+    }
 
     $booking->forceFill(['contract_version' => 'v3'])->save();
     $this->getJson("/api/v1/user/cleaning/orders/{$booking->id}")
