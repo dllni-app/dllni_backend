@@ -158,7 +158,7 @@ final class UserAppScenarioSeeder extends CleaningDemoSeeder
 
         $timelineAnchor = now()->subDays(1)->setTime(16, 0, 0);
 
-        $order = Order::query()->updateOrCreate([
+        $order = \Database\Seeders\Support\CommerceDemoOrder::upsert(Order::class, [
             'order_number' => sprintf('USR-REST-%d-001', $restaurant->id),
         ], [
             'user_id' => $user->id,
@@ -304,7 +304,7 @@ final class UserAppScenarioSeeder extends CleaningDemoSeeder
             return;
         }
 
-        $order = SmOrder::query()->updateOrCreate([
+        $order = \Database\Seeders\Support\CommerceDemoOrder::upsert(SmOrder::class, [
             'order_number' => sprintf('USR-SM-%d-001', $store->id),
         ], [
             'customer_id' => $user->id,

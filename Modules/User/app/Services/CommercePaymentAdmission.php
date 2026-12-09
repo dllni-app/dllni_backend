@@ -112,6 +112,9 @@ final class CommercePaymentAdmission
     public function assertCreation(Order|SmOrder $order): void
     {
         if ($this->checkout === null) {
+            if (\Database\Seeders\Support\CommerceDemoOrder::permitsCreation($order)) {
+                return;
+            }
             if (self::required() || $order->payment_checkout_id !== null) {
                 throw new ConflictHttpException('PAYMENT_REQUIRED');
             }

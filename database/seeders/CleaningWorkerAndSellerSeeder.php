@@ -699,7 +699,7 @@ final class CleaningWorkerAndSellerSeeder extends Seeder
                 continue;
             }
 
-            $order = Order::updateOrCreate(
+            $order = \Database\Seeders\Support\CommerceDemoOrder::upsert(Order::class,
                 ['order_number' => $orderData['order_number']],
                 [
                     'user_id' => $customer->id,

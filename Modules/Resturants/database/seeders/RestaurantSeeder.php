@@ -388,7 +388,7 @@ final class RestaurantSeeder extends Seeder
                 $cancellationReason = 'قام العميل بتغيير خطة الاستلام';
             }
 
-            Order::updateOrCreate(
+            \Database\Seeders\Support\CommerceDemoOrder::upsert(Order::class,
                 ['order_number' => sprintf('RST-%d-%03d', $restaurant->id, $index + 1)],
                 [
                     'user_id' => $customer->id,

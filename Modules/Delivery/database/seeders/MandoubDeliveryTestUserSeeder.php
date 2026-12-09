@@ -241,12 +241,16 @@ final class MandoubDeliveryTestUserSeeder extends Seeder
         $sourceNumber = 'RST-'.$number;
         $source = \Modules\Resturants\Models\Order::query()->where('order_number', $sourceNumber)->first();
         if ($source === null) {
-            $source = \Modules\Resturants\Models\Order::factory()->create([
-                'order_number' => $sourceNumber,
-                'user_id' => $owner->id,
-                'order_type' => 'delivery',
-                'status' => 'ready_for_pickup',
-            ]);
+            $source = \Database\Seeders\Support\CommerceDemoOrder::within(
+                \Modules\Resturants\Models\Order::class,
+                $sourceNumber,
+                fn () => \Modules\Resturants\Models\Order::factory()->create([
+                    'order_number' => $sourceNumber,
+                    'user_id' => $owner->id,
+                    'order_type' => 'delivery',
+                    'status' => 'ready_for_pickup',
+                ]),
+            );
         }
         $source->forceFill([
             'status' => match ($status) {

@@ -115,7 +115,7 @@ final class SmOrderSeeder extends Seeder
                     $cancellationReason = 'طلب العميل تغيير وقت الاستلام.';
                 }
 
-                $order = SmOrder::updateOrCreate(
+                $order = \Database\Seeders\Support\CommerceDemoOrder::upsert(SmOrder::class,
                     ['order_number' => sprintf('SM-%d-%03d', $store->id, $i + 1)],
                     [
                         'customer_id' => $customerId,
