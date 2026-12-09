@@ -53,8 +53,8 @@ it('completes customer checkout, store preparation and courier delivery as one l
     ]);
     $address = UserAddress::factory()->create([
         'user_id' => $customer->id,
-        'latitude' => 36.202104,
-        'longitude' => 37.134260,
+        'latitude' => 36.220200,
+        'longitude' => 37.170200,
     ]);
 
     Sanctum::actingAs($customer);

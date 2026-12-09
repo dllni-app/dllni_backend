@@ -6,6 +6,7 @@ namespace Modules\Resturants\Services;
 
 use App\Enums\UserModuleType;
 use App\Models\User;
+use App\Support\MerchantEmployeeIdentityGuard;
 use App\Support\SyrianPhoneNumber;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,40 +28,15 @@ final class RestaurantOwnerEmployeeService
         $phone = SyrianPhoneNumber::normalize($phone);
 
         return DB::transaction(function () use ($restaurant, $name, $email, $phone, $password, $isActive, $permissionIds) {
-            $user = null;
+            MerchantEmployeeIdentityGuard::ensureUnused($email, $phone);
 
-            if ($email || $phone) {
-                $user = User::query()
-                    ->where(function ($query) use ($email, $phone): void {
-                        if ($email) {
-                            $query->where('email', $email);
-                        }
-
-                        if ($phone) {
-                            $method = $email ? 'orWhere' : 'where';
-                            $query->{$method}('phone', $phone);
-                        }
-                    })
-                    ->first();
-            }
-
-            if (! $user) {
-                $user = User::create([
-                    'name' => $name,
-                    'email' => $email ?? Str::uuid().'@placeholder.local',
-                    'phone' => $phone,
-                    'password' => $password,
-                    'module_type' => UserModuleType::RestaurantSeller->value,
-                ]);
-            } else {
-                $user->update([
-                    'name' => $name,
-                    'email' => $email ?? $user->email,
-                    'phone' => $phone ?? $user->phone,
-                    'password' => $password,
-                    'module_type' => UserModuleType::RestaurantSeller->value,
-                ]);
-            }
+            $user = User::create([
+                'name' => $name,
+                'email' => $email ?? Str::uuid().'@placeholder.local',
+                'phone' => $phone,
+                'password' => $password,
+                'module_type' => UserModuleType::RestaurantSeller->value,
+            ]);
 
             $user->permissions()->sync($permissionIds);
 

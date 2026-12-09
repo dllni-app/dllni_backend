@@ -357,3 +357,61 @@ it('scopes submission receipt lookup to the authenticated customer', function ()
         ->assertJsonPath('data.status', 'not_found')
         ->assertJsonPath('data.orderId', null);
 });
+
+
+it('prefers a nearby available courier over a nearby company headquarters', function (string $section): void {
+    Queue::fake();
+    $user = User::factory()->create();
+    $nearOffice = DeliveryCompany::factory()->create(['latitude' => 36.2101, 'longitude' => 37.1501]);
+    $nearDriverCompany = DeliveryCompany::factory()->create(['latitude' => 35.0, 'longitude' => 36.0]);
+    $farDriver = DeliveryDriver::factory()->available()->create(['company_id' => $nearOffice->id]);
+    $nearDriver = DeliveryDriver::factory()->available()->create(['company_id' => $nearDriverCompany->id]);
+    $farDriver->locations()->create(['latitude' => 36.35, 'longitude' => 37.35, 'recorded_at' => now()]);
+    $nearDriver->locations()->create(['latitude' => 36.2102, 'longitude' => 37.1502, 'recorded_at' => now()]);
+    $address = linkedDeliveryAddress($user, ['latitude' => 36.2103, 'longitude' => 37.1503]);
+    $cart = $section === 'restaurant'
+        ? linkedRestaurantCart($user)
+        : linkedSupermarketCart($user, ['latitude' => 36.21, 'longitude' => 37.15]);
+
+    Sanctum::actingAs($user);
+    $prefix = $section === 'restaurant' ? 'restaurants' : 'supermarket';
+    $this->postJson("/api/v1/user/{$prefix}/carts/{$cart->id}/orders", [
+        'fulfillmentType' => 'delivery',
+        'receiveMode' => 'immediate',
+        'addressId' => $address->id,
+    ])->assertCreated();
+
+    $delivery = DeliveryOrder::query()->where('created_by_user_id', $user->id)->firstOrFail();
+    expect((int) $delivery->company_id)->toBe((int) $nearDriverCompany->id)
+        ->and($delivery->status)->toBe(DeliveryOrderStatus::WaitingMerchantReady->value);
+    Queue::assertNotPushed(DispatchDeliveryOrderJob::class);
+})->with(['restaurant', 'supermarket']);
+
+
+it('does not prefer a nearby courier who cannot currently receive work', function (string $restriction): void {
+    Queue::fake();
+    $user = User::factory()->create();
+    $nearCompany = DeliveryCompany::factory()->create(['latitude' => 36.2101, 'longitude' => 37.1501]);
+    $eligibleCompany = DeliveryCompany::factory()->create(['latitude' => 35.0, 'longitude' => 36.0]);
+    $nearDriver = DeliveryDriver::factory()->available()->create(['company_id' => $nearCompany->id]);
+    $eligibleDriver = DeliveryDriver::factory()->available()->create(['company_id' => $eligibleCompany->id]);
+    $nearDriver->locations()->create(['latitude' => 36.2102, 'longitude' => 37.1502,
+        'recorded_at' => $restriction === 'stale' ? now()->subHour() : now()]);
+    $eligibleDriver->locations()->create(['latitude' => 36.22, 'longitude' => 37.16, 'recorded_at' => now()]);
+    if ($restriction === 'busy') {
+        $nearDriver->update(['availability_status' => 'busy']);
+    }
+    if ($restriction === 'paused company') {
+        $nearCompany->update(['platform_dispatch_paused_at' => now(), 'platform_dispatch_pause_reason' => 'QA restriction']);
+    }
+    $address = linkedDeliveryAddress($user);
+    $cart = linkedRestaurantCart($user);
+    Sanctum::actingAs($user);
+    $this->postJson('/api/v1/user/restaurants/carts/'.$cart->id.'/orders', [
+        'fulfillmentType' => 'delivery',
+        'receiveMode' => 'immediate',
+        'addressId' => $address->id,
+    ])->assertCreated();
+    expect((int) DeliveryOrder::query()->where('created_by_user_id', $user->id)->firstOrFail()->company_id)
+        ->toBe((int) $eligibleCompany->id);
+})->with(['stale', 'busy', 'paused company']);

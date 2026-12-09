@@ -6,6 +6,8 @@ namespace Modules\Supermarket\Services;
 
 use App\Enums\UserModuleType;
 use App\Models\User;
+use App\Support\MerchantEmployeeIdentityGuard;
+use App\Support\SyrianPhoneNumber;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -22,40 +24,18 @@ final class StoreOwnerEmployeeService
         bool $isActive,
         array $permissionIds = []
     ): SmStoreStaff {
+        $phone = SyrianPhoneNumber::normalize($phone);
+
         return DB::transaction(function () use ($store, $name, $email, $phone, $isActive, $permissionIds): SmStoreStaff {
-            $user = null;
+            MerchantEmployeeIdentityGuard::ensureUnused($email, $phone);
 
-            if ($email || $phone) {
-                $user = User::query()
-                    ->where(function ($query) use ($email, $phone): void {
-                        if ($email) {
-                            $query->where('email', $email);
-                        }
-
-                        if ($phone) {
-                            $method = $email ? 'orWhere' : 'where';
-                            $query->{$method}('phone', $phone);
-                        }
-                    })
-                    ->first();
-            }
-
-            if (! $user) {
-                $user = User::query()->create([
-                    'name' => $name,
-                    'email' => $email ?? Str::uuid().'@placeholder.local',
-                    'phone' => $phone,
-                    'password' => Hash::make(Str::random(24)),
-                    'module_type' => UserModuleType::SupermarketSeller->value,
-                ]);
-            } else {
-                $user->update([
-                    'name' => $name,
-                    'email' => $email ?? $user->email,
-                    'phone' => $phone ?? $user->phone,
-                    'module_type' => UserModuleType::SupermarketSeller->value,
-                ]);
-            }
+            $user = User::query()->create([
+                'name' => $name,
+                'email' => $email ?? Str::uuid().'@placeholder.local',
+                'phone' => $phone,
+                'password' => Hash::make(Str::random(24)),
+                'module_type' => UserModuleType::SupermarketSeller->value,
+            ]);
 
             $user->permissions()->sync($permissionIds);
 

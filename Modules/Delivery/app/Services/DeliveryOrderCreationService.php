@@ -7,6 +7,8 @@ namespace Modules\Delivery\Services;
 use Illuminate\Validation\ValidationException;
 use Modules\Delivery\Enums\DeliveryDriverAvailabilityStatus;
 use Modules\Delivery\Models\DeliveryCompany;
+use Modules\Delivery\Models\DeliveryDriver;
+use Modules\Delivery\Models\DeliveryDriverLocation;
 use Modules\Delivery\Models\DeliveryOrder;
 use Modules\Resturants\Models\Order;
 use Modules\Resturants\Models\Restaurant;
@@ -137,21 +139,62 @@ final class DeliveryOrderCreationService
                     ->where('is_active', true)
                     ->where('is_suspended', false)
                     ->whereHas('user', fn ($user) => $user->where('is_active', true))
-                    ->where('availability_status', DeliveryDriverAvailabilityStatus::Available->value),
+                    ->where('availability_status', DeliveryDriverAvailabilityStatus::Available->value)
+                    ->whereDoesntHave('orders', fn ($orders) => $orders->activeAssignment()),
                 'drivers as active_drivers_count' => static fn ($query) => $query
                     ->where('is_active', true)
                     ->where('is_suspended', false),
             ])
             ->get();
 
-        $company = $companies
-            ->filter(fn (DeliveryCompany $candidate) => \Modules\Delivery\Support\DeliveryWorkEligibility::mayReceiveWork($candidate))
-            ->sort(function (DeliveryCompany $left, DeliveryCompany $right) use ($pickupLatitude, $pickupLongitude): int {
+        $eligibleCompanies = $companies
+            ->filter(fn (DeliveryCompany $candidate) => \Modules\Delivery\Support\DeliveryWorkEligibility::mayReceiveWork($candidate));
+
+        // Rank companies by their closest eligible courier with a fresh location,
+        // not the company's office. Preserve the existing fallback when GPS is unavailable.
+        $staleCutoff = now()->subMinutes((int) config('delivery.dispatch.stale_location_minutes', 5));
+        $driverDistances = [];
+        $drivers = DeliveryDriver::query()
+            ->whereIn('company_id', $eligibleCompanies->modelKeys())
+            ->where('is_active', true)
+            ->where('is_suspended', false)
+            ->whereHas('user', fn ($user) => $user->where('is_active', true))
+            ->where('availability_status', DeliveryDriverAvailabilityStatus::Available->value)
+            ->where('last_seen_at', '>=', $staleCutoff)
+            ->whereDoesntHave('orders', fn ($orders) => $orders->activeAssignment())
+            ->with('latestLocation')
+            ->get();
+
+        foreach ($drivers as $driver) {
+            $location = $driver->latestLocation;
+            if (! $location instanceof DeliveryDriverLocation || $location->recorded_at === null
+                || $location->recorded_at->lt($staleCutoff)) {
+                continue;
+            }
+
+            $distance = $this->locationService->calculateHaversineDistance(
+                (float) $location->latitude,
+                (float) $location->longitude,
+                $pickupLatitude,
+                $pickupLongitude,
+            );
+            $companyId = (int) $driver->company_id;
+            $driverDistances[$companyId] = min($driverDistances[$companyId] ?? PHP_FLOAT_MAX, $distance);
+        }
+
+        $company = $eligibleCompanies
+            ->sort(function (DeliveryCompany $left, DeliveryCompany $right) use ($pickupLatitude, $pickupLongitude, $driverDistances): int {
                 $leftTier = $this->companyAvailabilityTier($left);
                 $rightTier = $this->companyAvailabilityTier($right);
 
                 if ($leftTier !== $rightTier) {
                     return $leftTier <=> $rightTier;
+                }
+
+                $driverDistanceComparison = ($driverDistances[(int) $left->id] ?? PHP_FLOAT_MAX)
+                    <=> ($driverDistances[(int) $right->id] ?? PHP_FLOAT_MAX);
+                if ($driverDistanceComparison !== 0) {
+                    return $driverDistanceComparison;
                 }
 
                 $leftDistance = $this->companyDistanceFromPickup($left, $pickupLatitude, $pickupLongitude);
