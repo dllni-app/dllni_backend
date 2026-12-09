@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\Delivery\Database\Seeders\DeliveryBusinessDemoLoginUpgradeSeeder;
 use Modules\Delivery\Database\Seeders\DeliveryBusinessDemoSeeder;
 use Modules\Delivery\Database\Seeders\DeliveryDemoCheckout;
 use Modules\Delivery\Database\Seeders\DeliveryModuleDataSeeder;
@@ -18,6 +19,7 @@ it('does not accept a test database as a normal delivery demo database', functio
     expect(DeliverySeedTarget::isDemo())->toBeFalse();
     expect(fn () => app(DeliveryModuleDataSeeder::class)->run())->toThrow(RuntimeException::class);
     expect(fn () => app(DeliveryBusinessDemoSeeder::class)->run())->toThrow(RuntimeException::class);
+    expect(fn () => app(DeliveryBusinessDemoLoginUpgradeSeeder::class)->run())->toThrow(RuntimeException::class);
     expect(fn () => app(DeliveryDemoCheckout::class)->run(fn () => throw new LogicException('must not execute')))
         ->toThrow(RuntimeException::class);
     expect(fn () => app(SmStoreSeeder::class)->ensureDeliveryDemoStore())->toThrow(RuntimeException::class);

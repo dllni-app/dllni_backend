@@ -32,6 +32,7 @@ it('seeds only bootstrap config and test users in production', function (): void
         'seller@dllni.sy',
         'supermarket.seller@dllni.sy',
         'mandoub.test@dllni.sy',
+        'delivery.owner@dllni.sy',
         'worker@dllni.sy',
     ])->exists())->toBeFalse();
 

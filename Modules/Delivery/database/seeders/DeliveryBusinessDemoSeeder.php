@@ -5,20 +5,19 @@ declare(strict_types=1);
 namespace Modules\Delivery\Database\Seeders;
 
 use App\Enums\DisputeCategory;
-use App\Enums\DisputeStatus;
 use App\Enums\DisputeResolution;
+use App\Enums\DisputeStatus;
 use App\Enums\UserModuleType;
 use App\Models\Dispute;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
-use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Modules\Delivery\Enums\DeliveryOrderStatus;
 use Modules\Delivery\Models\DeliveryAssignmentAttempt;
 use Modules\Delivery\Models\DeliveryCompany;
 use Modules\Delivery\Models\DeliveryCompanyStaff;
@@ -59,11 +58,15 @@ final class DeliveryBusinessDemoSeeder extends Seeder
     ];
 
     private const GIVEN_NAMES = ['كريم', 'رامي', 'عمر', 'رنا', 'مؤيد', 'لؤي', 'سارة', 'نور', 'باسل', 'مريم'];
+
     private const FAMILY_NAMES = ['خليل', 'شاهين', 'بركات', 'مصطفى', 'العلي', 'الحمد', 'حسن', 'عباس', 'صالح', 'إبراهيم'];
 
     private array $companies = [];
+
     private array $customers = [];
+
     private array $reservedOffers = [];
+
     private int $identity = 0;
 
     public function run(): void
@@ -80,6 +83,7 @@ final class DeliveryBusinessDemoSeeder extends Seeder
             $manifest = app(DeliveryDemoCheckout::class)->run(function (DeliveryDemoCheckout $checkout) use ($restaurants, $supermarkets, $admin, $reference): array {
                 Carbon::setTestNow($reference->copy()->subDays(90));
                 $this->seedPeopleAndCompanies();
+
                 return $this->generateJourneys($checkout, $restaurants, $supermarkets, $admin, $reference);
             });
             $path = storage_path('app/delivery-demo/manifest.json');
@@ -218,22 +222,34 @@ final class DeliveryBusinessDemoSeeder extends Seeder
     private function seedPeopleAndCompanies(): void
     {
         foreach (self::COMPANIES as $index => [$name, $count]) {
-            $owner = $this->person('owner-'.($index + 1));
-            $owner->assignRole('delivery_company_admin');
+            // The isolated business dataset should be explorable using the
+            // same dedicated company/courier logins as the ordinary DEV seed.
+            // All other business fixture identities remain randomly secured.
+            if ($index === 0) {
+                $this->call(DeliveryCompanyLoginSeeder::class);
+                $owner = User::query()->where('email', DeliveryCompanyLoginSeeder::OWNER_EMAIL)->sole();
+                $company = DeliveryCompany::query()->where('owner_user_id', $owner->id)->sole();
+                $company->update(['financial_limit' => 0]);
+                $firstDriverIndex = 1;
+            } else {
+                $owner = $this->person('owner-'.($index + 1));
+                $owner->assignRole('delivery_company_admin');
+                $company = DeliveryCompany::query()->create([
+                    'owner_user_id' => $owner->id, 'name' => $name,
+                    'legal_name' => 'شركة '.$name, 'phone' => $owner->phone,
+                    'email' => $owner->email, 'address' => 'سوريا، حلب',
+                    'latitude' => 36.20 + $index * 0.003, 'longitude' => 37.13 + $index * 0.003,
+                    'is_active' => $index !== 4, 'is_suspended' => false,
+                    'financial_limit' => 0,
+                ]);
+                DeliveryCompanyStaff::create(['company_id' => $company->id, 'user_id' => $owner->id, 'role_key' => 'admin', 'is_active' => true]);
+                $firstDriverIndex = 0;
+            }
             $staff = $this->person('staff-'.($index + 1));
             $staff->assignRole('delivery_company_staff');
-            $company = DeliveryCompany::query()->create([
-                'owner_user_id' => $owner->id, 'name' => $name,
-                'legal_name' => 'شركة '.$name, 'phone' => $owner->phone,
-                'email' => $owner->email, 'address' => 'سوريا، حلب',
-                'latitude' => 36.20 + $index * 0.003, 'longitude' => 37.13 + $index * 0.003,
-                'is_active' => $index !== 4, 'is_suspended' => false,
-                'financial_limit' => 0,
-            ]);
             $this->companies[] = $company;
-            DeliveryCompanyStaff::create(['company_id' => $company->id, 'user_id' => $owner->id, 'role_key' => 'admin', 'is_active' => true]);
             DeliveryCompanyStaff::create(['company_id' => $company->id, 'user_id' => $staff->id, 'role_key' => 'operations', 'is_active' => true]);
-            for ($j = 0; $j < $count; $j++) {
+            for ($j = $firstDriverIndex; $j < $count; $j++) {
                 $user = $this->person('driver-'.($index + 1).'-'.($j + 1), UserModuleType::DeliveryDriver);
                 DeliveryDriver::query()->create([
                     'company_id' => $company->id, 'user_id' => $user->id,
@@ -375,10 +391,12 @@ final class DeliveryBusinessDemoSeeder extends Seeder
             ->where('driver_id', $driver->id)->where('status', 'open')->firstOrFail();
         if ($target === 'stopped') {
             $dispatch->rejectAttempt($attempt->id, $driver->fresh(), 'تعذر قبول الطلب');
+
             return $service->markStopped($delivery->fresh(), 'لم يتوفر مندوب مناسب بعد محاولة الإسناد');
         }
         if ($target === 'offered') {
             $this->reservedOffers[] = $driver->id;
+
             return $delivery;
         }
         $delivery = $dispatch->acceptAttempt($attempt->id, $driver->fresh());
@@ -420,6 +438,7 @@ final class DeliveryBusinessDemoSeeder extends Seeder
                 return $delivery;
             }
             Carbon::setTestNow(now()->addMinutes(15));
+
             return $service->confirmReturnedToMerchant($delivery, $driver->id);
         }
 
@@ -438,6 +457,7 @@ final class DeliveryBusinessDemoSeeder extends Seeder
                         $driver->update(['last_seen_at' => now()->subMinutes(2)]);
                         $this->refreshDemoLocation($driver, $company, now()->subMinutes(2));
                     }
+
                     continue;
                 }
                 $available = $index < 2 && (in_array($driver->id, $this->reservedOffers, true) || $idle++ < 2);
