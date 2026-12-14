@@ -37,6 +37,7 @@ final class UserCouponAvailabilityCheckRequest extends FormRequest
             'addressLatitude' => ['nullable', 'numeric', 'between:-90,90'],
             'addressLongitude' => ['nullable', 'numeric', 'between:-180,180'],
             'preferredWorkerId' => ['nullable', 'integer', Rule::exists('workers', 'id')],
+            'numberOfWorkers' => ['nullable', 'integer', 'min:1', 'max:20'],
         ];
     }
 

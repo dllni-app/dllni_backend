@@ -29,6 +29,7 @@ final class CleaningRuntimeSettings
             'extension_ranges' => self::extensionRanges(),
             'cleaning_base_unit_price' => CleaningFinancialDefaults::BASE_UNIT_PRICE,
             'cleaning_minimum_order_price' => CleaningFinancialDefaults::MINIMUM_ORDER_PRICE,
+            'cleaning_minimum_worker_wage' => 0,
             'cleaning_deep_multiplier' => CleaningFinancialDefaults::DEEP_CLEANING_MULTIPLIER,
             'user_cancellation_fee' => 0,
             'cleaning_area_margin_multiplier' => CleaningFinancialDefaults::AREA_MARGIN_MULTIPLIER,

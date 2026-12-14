@@ -131,6 +131,8 @@ final class UserCouponAvailabilityService
             $normalizedInput['addressLatitude'],
             $normalizedInput['addressLongitude'],
             $normalizedInput['preferredWorkerId'],
+            null,
+            max(1, (int) ($context['numberOfWorkers'] ?? 1)),
         );
         $serviceAmount = round(
             (float) $pricing['basePrice'] + (float) $pricing['addonsTotal'],

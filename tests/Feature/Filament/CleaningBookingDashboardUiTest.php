@@ -88,6 +88,49 @@ it('shows customer phone mission time and coupon application details', function 
         ->assertSee('120 ل.س');
 });
 
+it('searches assignable cleaning workers by worker name and linked user phone', function (): void {
+    $matchingUser = User::factory()->create([
+        'name' => 'Worker Search Name',
+        'phone' => '+963944444444',
+        'module_type' => 'cleaning_worker',
+    ]);
+    $matchingWorker = Worker::factory()->create([
+        'user_id' => $matchingUser->id,
+        'first_name' => 'Worker First Name',
+        'home_address' => 'Aleppo',
+        'home_latitude' => 36.2,
+        'home_longitude' => 37.1,
+    ]);
+    $otherWorker = Worker::factory()->create([
+        'first_name' => 'Different Worker',
+        'home_address' => 'Aleppo',
+        'home_latitude' => 36.2,
+        'home_longitude' => 37.1,
+    ]);
+    $booking = CleaningBooking::factory()->create([
+        'status' => CleaningBookingStatus::Pending,
+        'number_of_workers' => 2,
+        'gender_preference' => 'any',
+        'neighborhood_id' => null,
+    ]);
+
+    $method = new ReflectionMethod(
+        App\Filament\Resources\CleaningBookings\Tables\CleaningBookingsTable::class,
+        'activeWorkerOptions',
+    );
+
+    $byWorkerName = $method->invoke(null, $booking, 'Worker First Name');
+    $byUserName = $method->invoke(null, $booking, 'Worker Search Name');
+    $byPhone = $method->invoke(null, $booking, '963944444444');
+
+    expect(array_map('strval', array_keys($byWorkerName)))->toContain((string) $matchingWorker->id)
+        ->and(array_map('strval', array_keys($byWorkerName)))->not->toContain((string) $otherWorker->id)
+        ->and(array_map('strval', array_keys($byUserName)))->toContain((string) $matchingWorker->id)
+        ->and(array_map('strval', array_keys($byUserName)))->not->toContain((string) $otherWorker->id)
+        ->and(array_map('strval', array_keys($byPhone)))->toContain((string) $matchingWorker->id)
+        ->and(array_map('strval', array_keys($byPhone)))->not->toContain((string) $otherWorker->id);
+});
+
 it('allows an admin to cancel a booking and notifies the customer that administration cancelled it', function (): void {
     Notification::fake();
 

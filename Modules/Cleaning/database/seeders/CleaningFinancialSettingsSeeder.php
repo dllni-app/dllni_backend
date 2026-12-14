@@ -62,6 +62,7 @@ final class CleaningFinancialSettingsSeeder extends Seeder
                 'extension_ranges' => self::EXTENSION_RANGES,
                 'cleaning_base_unit_price' => CleaningFinancialDefaults::BASE_UNIT_PRICE,
                 'cleaning_minimum_order_price' => CleaningFinancialDefaults::MINIMUM_ORDER_PRICE,
+                'cleaning_minimum_worker_wage' => 0,
                 'cleaning_deep_multiplier' => CleaningFinancialDefaults::DEEP_CLEANING_MULTIPLIER,
                 'cleaning_area_margin_multiplier' => CleaningFinancialDefaults::AREA_MARGIN_MULTIPLIER,
                 'cleaning_setup_buffer_minutes' => CleaningFinancialDefaults::SETUP_BUFFER_MINUTES,

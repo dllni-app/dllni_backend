@@ -61,6 +61,8 @@ final class FinancialSettings extends Page
 
     public float $cleaningMinimumOrderPrice = CleaningFinancialDefaults::MINIMUM_ORDER_PRICE;
 
+    public float $cleaningMinimumWorkerWage = 0.0;
+
     public float $cleaningDeepMultiplier = CleaningFinancialDefaults::DEEP_CLEANING_MULTIPLIER;
 
     public float $userCancellationFee = 0.0;
@@ -154,6 +156,7 @@ final class FinancialSettings extends Page
                 : 400.0;
             $this->cleaningBaseUnitPrice = (float) ($setting->cleaning_base_unit_price ?? CleaningFinancialDefaults::BASE_UNIT_PRICE);
             $this->cleaningMinimumOrderPrice = (float) ($setting->cleaning_minimum_order_price ?? CleaningFinancialDefaults::MINIMUM_ORDER_PRICE);
+            $this->cleaningMinimumWorkerWage = (float) ($setting->cleaning_minimum_worker_wage ?? 0.0);
             $this->cleaningDeepMultiplier = (float) ($setting->cleaning_deep_multiplier ?? CleaningFinancialDefaults::DEEP_CLEANING_MULTIPLIER);
             $this->userCancellationFee = (float) ($setting->user_cancellation_fee ?? 0.0);
         }
@@ -192,6 +195,7 @@ final class FinancialSettings extends Page
             'trustMinimumForDispatch' => ['required', 'integer', 'min:0', 'max:100'],
             'cleaningBaseUnitPrice' => ['required', 'numeric', 'min:0'],
             'cleaningMinimumOrderPrice' => ['required', 'numeric', 'min:0'],
+            'cleaningMinimumWorkerWage' => ['required', 'numeric', 'min:0'],
             'cleaningDeepMultiplier' => ['required', 'numeric', 'min:1'],
             'userCancellationFee' => ['required', 'numeric', 'min:0'],
             'roomPricingSettings' => ['required', 'array'],
@@ -230,6 +234,7 @@ final class FinancialSettings extends Page
                 ], $this->extensionRanges),
                 'cleaning_base_unit_price' => $this->cleaningBaseUnitPrice,
                 'cleaning_minimum_order_price' => $this->cleaningMinimumOrderPrice,
+                'cleaning_minimum_worker_wage' => $this->cleaningMinimumWorkerWage,
                 'cleaning_deep_multiplier' => $this->cleaningDeepMultiplier,
                 'user_cancellation_fee' => $this->userCancellationFee,
                 'cleaning_room_pricing_units' => $roomPricingUnits,

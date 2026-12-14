@@ -151,6 +151,7 @@ final class UserCleaningOrderEstimationService
 
         $calculation = $this->calculateRegularCleaningFromSettings(
             $this->normalizePropertyDetails($propertyDetails),
+            1,
         );
 
         return [
@@ -197,7 +198,7 @@ final class UserCleaningOrderEstimationService
             $addonsTotal = 0.0;
             $estimation = $this->estimate($input['propertyType'], $input['propertyDetails']);
         } else {
-            $regularCalculation = $this->calculateRegularCleaningFromSettings($input['propertyDetails']);
+            $regularCalculation = $this->calculateRegularCleaningFromSettings($input['propertyDetails'], $workerCount);
             $basePrice = $this->pricingCalculator->roundMoney((float) $regularCalculation['basePrice']);
             $estimation = ['recommendation' => null];
             $lines = [];
@@ -245,6 +246,7 @@ final class UserCleaningOrderEstimationService
             'pricingAlgorithm' => $regularCalculation !== null ? [
                 'baseUnitPrice' => $regularCalculation['baseUnitPrice'],
                 'minimumOrderPrice' => $regularCalculation['minimumOrderPrice'],
+                'minimumWorkerWage' => $regularCalculation['minimumWorkerWage'],
                 'calculatedBasePrice' => $regularCalculation['calculatedBasePrice'],
                 'minimumOrderApplied' => $regularCalculation['minimumOrderApplied'],
                 'deepCleaningMultiplier' => $regularCalculation['deepCleaningMultiplier'],
@@ -261,11 +263,12 @@ final class UserCleaningOrderEstimationService
         ];
     }
 
-    private function calculateRegularCleaningFromSettings(array $normalizedDetails): array
+    private function calculateRegularCleaningFromSettings(array $normalizedDetails, int $workerCount): array
     {
         $setting = CleaningRuntimeSettings::financial();
         $baseUnitPrice = max(0.0, (float) $setting->cleaning_base_unit_price);
         $minimumOrderPrice = max(0.0, (float) ($setting->cleaning_minimum_order_price ?? 0.0));
+        $minimumWorkerWage = $this->workerMinimumPrice($workerCount);
         $deepMultiplier = max(1.0, (float) $setting->cleaning_deep_multiplier);
         $roomSizeRanges = $this->normalizedRoomSizeRanges($setting->cleaning_room_size_ranges);
         $roomPricingUnits = $this->normalizedRoomPricingUnits($setting->cleaning_room_pricing_units);
@@ -333,14 +336,16 @@ final class UserCleaningOrderEstimationService
         $unclampedServicePrice = $this->pricingCalculator->roundMoney(
             (float) $unclampedPricing['totalPrice'] - (float) $unclampedPricing['travelFee'],
         );
-        $minimumOrderApplied = $minimumOrderPrice > 0.0 && $unclampedServicePrice < $minimumOrderPrice;
-        $basePrice = $minimumOrderApplied ? $minimumOrderPrice : $calculatedBasePrice;
+        $minimumPrice = max($minimumOrderPrice, $minimumWorkerWage);
+        $minimumOrderApplied = $minimumPrice > 0.0 && $unclampedServicePrice < $minimumPrice;
+        $basePrice = $minimumOrderApplied ? $minimumPrice : $calculatedBasePrice;
         $estimatedSqm = round(max(25.0, $rawSqm), 2);
 
         return [
             'basePrice' => $basePrice,
             'calculatedBasePrice' => $calculatedBasePrice,
             'minimumOrderPrice' => $minimumOrderPrice,
+            'minimumWorkerWage' => $minimumWorkerWage,
             'minimumOrderApplied' => $minimumOrderApplied,
             'estimatedSqm' => $estimatedSqm,
             'estimatedHours' => max(1.0, $this->roundToHalfHour($rawMinutes / 60)),
@@ -354,6 +359,13 @@ final class UserCleaningOrderEstimationService
             'modeMultiplier' => $modeMultiplier,
             'roomPricingLines' => $lines,
         ];
+    }
+
+    private function workerMinimumPrice(int $workerCount): float
+    {
+        $minimumWage = max(0.0, (float) (CleaningRuntimeSettings::financial()->cleaning_minimum_worker_wage ?? 0.0));
+
+        return $this->pricingCalculator->roundMoney($minimumWage * max(1, $workerCount));
     }
 
     private function normalizeEventPropertyDetailsForStorage(array $propertyDetails): array

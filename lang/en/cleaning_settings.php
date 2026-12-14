@@ -16,6 +16,8 @@ return [
         'base_unit_price_hint' => 'The base amount multiplied by each room pricing unit.',
         'minimum_order_price' => 'Minimum cleaning order price',
         'minimum_order_price_hint' => 'If the summed room price is lower than this value, this value becomes the booking base price. The default is 150 and can be changed from the dashboard.',
+        'minimum_worker_wage' => 'Minimum cleaning wage per worker',
+        'minimum_worker_wage_hint' => 'The customer-facing cleaning service price will not be lower than this amount multiplied by the required worker count. Zero keeps the current behavior.',
         'deep_multiplier' => 'Default deep cleaning multiplier',
         'deep_multiplier_hint' => 'Legacy fallback; each room type and size can now have its own multiplier.',
         'room_size' => 'Room size',

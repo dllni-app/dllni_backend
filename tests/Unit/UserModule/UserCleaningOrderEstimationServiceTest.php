@@ -132,6 +132,37 @@ it('returns provisional pricing when preferred worker is not selected', function
     expect($pricing['totalPrice'])->toBe(1000.0);
 });
 
+it('applies the configured minimum cleaning wage per required worker', function (): void {
+    CleaningFinancialSetting::query()->updateOrCreate(
+        ['id' => 1],
+        [
+            'commission_type' => 'percent',
+            'default_commission_rate' => 10,
+            'cleaning_minimum_order_price' => 0,
+            'cleaning_minimum_worker_wage' => 100000,
+        ],
+    );
+
+    $pricing = app(UserCleaningOrderEstimationService::class)->price(
+        'apartment',
+        [
+            'rooms' => 2,
+            'bedrooms' => 1,
+            'bathrooms' => 1,
+            'living_room_size' => 'small',
+        ],
+        null,
+        null,
+        null,
+        null,
+        2,
+    );
+
+    expect($pricing['pricingAlgorithm']['minimumWorkerWage'])->toBe(200000.0)
+        ->and($pricing['basePrice'])->toBe(200000.0)
+        ->and($pricing['totalPrice'])->toBe(200000.0);
+});
+
 it('computes event assistance pricing per worker per hour', function (): void {
     CleaningFinancialSetting::query()->updateOrCreate(
         ['id' => 1],

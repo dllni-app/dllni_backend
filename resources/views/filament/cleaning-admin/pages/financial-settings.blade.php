@@ -16,6 +16,13 @@
                 <span class="text-xs text-gray-500 dark:text-gray-400">{{ __('cleaning_settings.pricing.minimum_order_price_hint') }}</span>
                 @error('cleaningMinimumOrderPrice') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror
             </label>
+
+            <label class="flex flex-col gap-1">
+                <span class="text-sm">{{ __('cleaning_settings.pricing.minimum_worker_wage') }}</span>
+                <input type="number" min="0" step="0.01" class="fi-input block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800" wire:model.live="cleaningMinimumWorkerWage">
+                <span class="text-xs text-gray-500 dark:text-gray-400">{{ __('cleaning_settings.pricing.minimum_worker_wage_hint') }}</span>
+                @error('cleaningMinimumWorkerWage') <span class="text-xs text-danger-600">{{ $message }}</span> @enderror
+            </label>
         </div>
 
         <div class="mt-6 space-y-4">

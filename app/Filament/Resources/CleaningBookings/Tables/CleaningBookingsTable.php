@@ -301,6 +301,7 @@ final class CleaningBookingsTable
                             Select::make('worker_id')
                                 ->label('العامل')
                                 ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record))
+                                ->getSearchResultsUsing(fn (?CleaningBooking $record, string $search): array => self::activeWorkerOptions($record, $search))
                                 ->disableOptionWhen(fn (mixed $value): bool => str_starts_with((string) $value, 'disabled:'))
                                 ->searchable()
                                 ->required(),
@@ -390,6 +391,7 @@ final class CleaningBookingsTable
                             Select::make('incoming_worker_id')
                                 ->label('العامل البديل')
                                 ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record))
+                                ->getSearchResultsUsing(fn (?CleaningBooking $record, string $search): array => self::activeWorkerOptions($record, $search))
                                 ->searchable()
                                 ->required(),
                             TextInput::make('reason')->label('سبب الاستبدال')->maxLength(255),
@@ -861,7 +863,7 @@ final class CleaningBookingsTable
         );
     }
 
-    private static function activeWorkerOptions(?CleaningBooking $record): array
+    private static function activeWorkerOptions(?CleaningBooking $record, ?string $search = null): array
     {
         if ($record === null) {
             return [];
@@ -875,6 +877,18 @@ final class CleaningBookingsTable
             ->with('user')
             ->orderByDesc('trust_score')
             ->orderBy('first_name');
+
+        if (filled($search)) {
+            $workersQuery->where(function (Builder $query) use ($search): void {
+                $query
+                    ->where('first_name', 'like', '%'.$search.'%')
+                    ->orWhereHas('user', function (Builder $userQuery) use ($search): void {
+                        $userQuery
+                            ->where('name', 'like', '%'.$search.'%')
+                            ->orWhere('phone', 'like', '%'.$search.'%');
+                    });
+            });
+        }
 
         if (in_array($genderPreference, ['male', 'female'], true)) {
             $workersQuery->where('gender', $genderPreference);
@@ -1090,7 +1104,16 @@ final class CleaningBookingsTable
             default => 'غير محدد',
         };
 
-        return mb_trim(($worker->first_name ?: $worker->user?->name ?: '-').' ('.($worker->user?->phone ?: '-').') - '.$gender);
+        $names = collect([
+            $worker->first_name,
+            $worker->user?->name,
+        ])
+            ->filter(fn (mixed $name): bool => filled($name))
+            ->map(fn (mixed $name): string => mb_trim((string) $name))
+            ->unique()
+            ->implode(' / ');
+
+        return mb_trim(($names !== '' ? $names : '-').' ('.($worker->user?->phone ?: '-').') - '.$gender);
     }
 
     private static function workerAssignmentErrorMessage(string $message): string
