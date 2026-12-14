@@ -361,6 +361,21 @@ final class CatalogPricingEditor extends RelationManager
     private function pricingActions(): array
     {
         return [
+            Action::make('importRoomAreaDefinitions')
+                ->label('استيراد إعدادات المساحات والمنشآت')
+                ->icon('heroicon-o-arrow-path')
+                ->visible(fn (): bool => $this->editable())
+                ->authorize(fn (): bool => $this->editable())
+                ->requiresConfirmation()
+                ->modalDescription('تنسخ الإعدادات إلى مسودة الكتالوج فقط وتدخل في بصمة المراجعة. لا تغير النسخة المنشورة.')
+                ->action(function (): void {
+                    try {
+                        app(\Modules\Cleaning\Services\CleaningV3AreaCatalog::class)->syncDraft($this->getOwnerRecord());
+                        Notification::make()->title('تم استيراد إعدادات المساحات إلى المسودة')->success()->send();
+                    } catch (\DomainException $error) {
+                        Notification::make()->title('إعدادات المساحات غير مكتملة')->body($error->getMessage())->danger()->persistent()->send();
+                    }
+                }),
             Action::make('publishCatalog')
                 ->label('اعتماد الأسعار ونشر الكتالوج')
                 ->icon('heroicon-o-check-circle')

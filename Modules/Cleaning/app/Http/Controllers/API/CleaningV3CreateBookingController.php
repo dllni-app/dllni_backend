@@ -244,6 +244,11 @@ final class CleaningV3CreateBookingController
                     'v3_admission_hold' => true, 'v3_acceptance_hash' => $acceptanceHash,
                     'v3_current_quote_id' => $quote->id, 'v3_quote_accepted_at' => $acceptedAt,
                     'v3_answers' => $answers, 'v3_scope_selections' => $draft['scopeSelections'] ?? [],
+                    ...($propertyItem?->source_type === 'property' && isset($propertyItem->input_rules['propertyAreaPricing']) ? [
+                        'v3_property_key' => $propertyItem->item_key,
+                        'v3_property_source_id' => (int) $propertyItem->source_id,
+                        'v3_property_label' => (string) $propertyItem->label_ar,
+                    ] : []),
                     'cleaning_mode' => $draft['cleaningMode'] ?? null,
                     ...(isset($data['capacityCheck']['roomModeCounts']) ? [
                         'room_mode_counts' => $data['capacityCheck']['roomModeCounts'],
@@ -451,7 +456,8 @@ final class CleaningV3CreateBookingController
         $answers = app(\Modules\Cleaning\Services\CleaningV3PublishedFormValidator::class)->normalize($fields, $draft['answers']);
         $equipment = app(CleaningV3EquipmentPreviewService::class);
         $requests = $equipment->forVisits(
-            $equipment->requests($catalog->items, $answers), $data['capacityCheck']['visits'] ?? [],
+            $equipment->requests($catalog->items, $answers,
+                ($draft['eventRule'] ?? null) !== null ? null : ($catalog->items->firstWhere('item_key', $draft['propertyKey'] ?? null)?->input_rules['propertyAreaPricing']['equipment'] ?? null)), $data['capacityCheck']['visits'] ?? [],
         );
         $allocation = $equipment->allocate($requests, $data['appointments'], true);
         return [$preferences, $data, $review, $snapshot, $coupon, $catalog, $answers, $requests, $allocation];

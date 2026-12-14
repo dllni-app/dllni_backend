@@ -88,7 +88,7 @@ final class CleaningV3CatalogPublicSerializer
         $component = (string) ($rules['componentId'] ?? $defaultComponent);
         // Unknown/conditional rules must NOT silently disappear from a public
         // schema and turn a mandatory control into an unvalidated answer.
-        $knownRuleKeys = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode', 'materialServiceQuantities'];
+        $knownRuleKeys = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode', 'materialServiceQuantities', 'roomAreaBounds', 'roomAreaRates', 'propertyAreaPricing'];
         $costOnlyMaterial = app(CleaningV3MaterialSupply::class)->isCostOnly($item);
         if ($costOnlyMaterial) {
             $component = 'addons';
@@ -142,6 +142,13 @@ final class CleaningV3CatalogPublicSerializer
                 'roomSizeKey' => $rules['materialRoomSize'] ?? null,
                 'regularDescription' => $source->regular_description,
                 'deepDescription' => $source->deep_description,
+            ] : []),
+            ...($item->source_type === 'room' && isset($rules['roomAreaBounds']) ? [
+                'roomAreaBoundsSqm' => $rules['roomAreaBounds'],
+                'roomAreaComponentKey' => 'room-'.$item->source_id,
+            ] : []),
+            ...($item->source_type === 'property' && isset($rules['propertyAreaPricing']) ? [
+                'roomDirtLevelKeys' => array_keys($rules['propertyAreaPricing']['dirt'] ?? []),
             ] : []),
             'sourceType' => (string) $item->source_type,
             ...($costOnlyMaterial ? ['costOnlyMaterial' => true] : []),

@@ -45,7 +45,7 @@ final class CleaningV3PropertyFormSelector
         // Standalone hourly work has no property/task form. It is selected
         // exclusively by a validated timed schedule, never a raw answer.
         $fields = array_values(array_filter($fields, static fn ($field) => $field['sourceType'] !== 'hourly_worker'));
-        $grouped = array_filter($fields, static fn ($field) => $field['propertyScopeConfigured'] ?? false) !== [];
+        $grouped = array_filter($fields, static fn ($field) => ($field['propertyScopeConfigured'] ?? false) || isset($field['roomDirtLevelKeys'])) !== [];
         if (! $grouped) {
             if ($propertyKey !== null) {
                 throw new CleaningV3VisitPlanException('propertyKey', 'V3_PROPERTY_NOT_SUPPORTED');

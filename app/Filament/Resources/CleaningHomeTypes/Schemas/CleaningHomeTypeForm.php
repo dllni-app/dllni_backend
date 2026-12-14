@@ -21,6 +21,7 @@ final class CleaningHomeTypeForm
             Hidden::make('section')->default(CleaningHomeType::SECTION_PROPERTY),
             Select::make('booking_value')->label('العقار')->options([
                 'villa' => 'فيلا', 'office' => 'مكتب', 'apartment' => 'شقة', 'studio' => 'استديو', 'house' => 'منزل',
+                'restaurant' => 'مطعم', 'hotel' => 'فندق', 'hospital' => 'مشفى',
             ])->required()->native(false)->disabledOn('edit'),
             TextInput::make('title')->label('الاسم')->required()->maxLength(255),
             Select::make('icon_key')->label('الأيقونة')->options(fn (?CleaningHomeType $record): array => CleaningCatalogIcons::htmlOptions($record?->icon_key))
@@ -28,7 +29,7 @@ final class CleaningHomeTypeForm
             Toggle::make('is_active')->label('ظاهر في التطبيق')->default(true),
             Textarea::make('description')->label('الوصف')->rows(2)->maxLength(1000)->columnSpanFull(),
             \Filament\Schemas\Components\Section::make('مسودة نسب المنشأة')
-                ->description('لا تؤثر هذه الإعدادات على الحجوزات أو الأسعار المنشورة حتى اكتمال ربط نظام القياسات الجديد.')
+                ->description('لا تؤثر هذه الإعدادات على الحجوزات أو الأسعار المنشورة قبل استيرادها إلى مسودة الكتالوج واعتمادها.')
                 ->columnSpanFull()->columns(2)
                 ->schema([
                     TextInput::make('area_pricing_draft.general')->label('النسبة العامة')->suffix('%')

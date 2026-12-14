@@ -74,7 +74,8 @@ final class CleaningV3ScheduledWorkloadPreviewService
                     $groups = [];
                     foreach ($taskRows as $task) {
                         $amount = bcadd($amount, $task['amountSyp'], 2);
-                        $key = $task['itemKey'].'|'.$task['scopeKey'].(isset($task['cleaningMode']) ? '|'.$task['cleaningMode'] : '');
+                        $key = $task['itemKey'].'|'.$task['scopeKey'].(isset($task['cleaningMode']) ? '|'.$task['cleaningMode'] : '')
+                            .(isset($task['roomMeasurement']) ? '|'.$task['roomMeasurement']['roomInstanceId'] : '');
                         $label = (string) $labels->get($task['itemKey'], $task['itemKey']);
                         if (isset($task['cleaningMode']) && in_array($task['itemKey'], $roomKeys, true)) {
                             $suffix = $task['cleaningMode'] === 'deep' ? ' — تعزيل' : ' — حوسة';
@@ -93,6 +94,10 @@ final class CleaningV3ScheduledWorkloadPreviewService
                             'scopeKey' => $task['scopeKey'],
                             'measurementMode' => $task['measurementMode'],
                             ...(isset($task['cleaningMode']) ? ['cleaningMode' => $task['cleaningMode']] : []),
+                            ...(! isset($task['roomMeasurement']) ? [] : [
+                                'roomMeasurement' => $task['roomMeasurement'],
+                                'roomPricing' => $task['roomPricing'],
+                            ]),
                             'quantity' => '0.00',
                             'effortMinutes' => 0,
                             'estimatedBaseAmountSyp' => '0.00',

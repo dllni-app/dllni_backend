@@ -154,7 +154,7 @@ final class CleaningMaterialQuoteService
     }
 
     /** Aggregate every room before rounding, including across cleaning modes. */
-    public function snapshotQuantityForModes(iterable $rules, array $roomsByMode, string $unitCode, string $additional = '0.00000'): string
+    public function snapshotQuantityForModes(iterable $rules, array $roomsByMode, string $unitCode, string $additional = '0.00000', ?string $percentage = null): string
     {
         $quantity = bcadd($additional, '0', 5);
         foreach ($roomsByMode as $mode => $roomBreakdown) {
@@ -170,13 +170,17 @@ final class CleaningMaterialQuoteService
                 }
             }
         }
+        if ($percentage !== null) {
+            $quantity = bcmul($quantity, bcdiv(bcadd('100', $percentage, 2), '100', 4), 9);
+        }
+        $precision = $percentage === null ? 5 : 9;
         if (in_array(mb_strtolower($unitCode), ['pack', 'package', 'bottle', 'piece'], true)
-            && bccomp($quantity, bcdiv($quantity, '1', 0), 5) > 0) {
+            && bccomp($quantity, bcdiv($quantity, '1', 0), $precision) > 0) {
             return bcadd(bcdiv($quantity, '1', 0), '1', 3);
         }
 
         $rounded = bcdiv($quantity, '1', 3);
-        return bccomp($quantity, $rounded, 5) > 0 ? bcadd($rounded, '0.001', 3) : $rounded;
+        return bccomp($quantity, $rounded, $precision) > 0 ? bcadd($rounded, '0.001', 3) : $rounded;
     }
 
     /** Equal-priority conflicts must not depend on insertion order or a stock SKU. */

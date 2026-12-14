@@ -40,10 +40,12 @@ final class CleaningV3PublishedWorkloadPreviewService
     }
 
     /** Build atomic tasks once from the full approved tariff tier, without requiring one visit to fit. */
-    private function prepare(CleaningV3CatalogVersion $catalog, string $publishedDigest, array $lines, bool $modeAware = false): array
+    private function prepare(CleaningV3CatalogVersion $catalog, string $publishedDigest, array $lines, bool $modeAware = false, array $measured = [], array $propertyPricing = []): array
     {
         $priced = $this->tariffs->evaluate($catalog, $publishedDigest, $lines);
         $tasks = [];
+        $priceDelta = '0.00';
+        $effortDelta = '0.0000';
         $items = $catalog->items->keyBy('item_key');
         foreach ($priced['lines'] as $row) {
             if (! app(CleaningV3TaskSplitPolicy::class)->valid($items->get($row['itemKey']))) {
@@ -65,14 +67,39 @@ final class CleaningV3PublishedWorkloadPreviewService
                     throw new CleaningV3CapacityException('CAPACITY_CHECK_UNAVAILABLE', 503);
                 }
                 $unitMinutes = $this->roundMinutes($row['unitEffortMinutes']);
+                $instances = $measured[$row['itemKey'].'|'.$row['cleaningMode'].'|'.$row['scopeKey']] ?? [];
+                if ($instances !== [] && count($instances) !== $units) {
+                    throw new \DomainException('V3_ROOM_MEASUREMENT_COUNT_MISMATCH');
+                }
                 for ($i = 1; $i <= $units; $i++) {
+                    $measurement = $instances[$i - 1] ?? null;
+                    $roomPrice = null;
+                    if ($measurement !== null) {
+                        $rules = $items->get($row['itemKey'])->input_rules;
+                        $rate = [
+                            'basePrice' => $row['unitPriceSyp'],
+                            'baseMinutes' => $row['unitEffortMinutes'],
+                            ...($rules['roomAreaRates'][$row['cleaningMode']] ?? []),
+                        ];
+                        $roomPrice = app(CleaningV3RoomAreaCalculator::class)->calculate(
+                            $rules['roomAreaBounds'], $measurement['measurementMode'],
+                            $measurement['sizeKey'] ?? null, $measurement['actualAreaSqm'] ?? null,
+                            $row['cleaningMode'], $measurement['dirtLevelKey'], $rate, $propertyPricing,
+                        );
+                        $priceDelta = bcadd($priceDelta, bcsub($roomPrice['laborAmountSyp'], $row['unitPriceSyp'], 2), 2);
+                        $effortDelta = bcadd($effortDelta, bcsub($roomPrice['effortMinutes'], $row['unitEffortMinutes'], 4), 4);
+                    }
                     $tasks[] = [
                         'taskKey' => $taskPrefix.':'.$i,
-                        'durationMinutes' => $unitMinutes,
+                        'durationMinutes' => $roomPrice === null ? $unitMinutes : $this->roundMinutes($roomPrice['effortMinutes']),
                         'splittable' => false,
                         ...$metadata,
                         'quantity' => '1.00',
-                        'amountSyp' => $row['unitPriceSyp'],
+                        'amountSyp' => $roomPrice['laborAmountSyp'] ?? $row['unitPriceSyp'],
+                        ...($measurement === null ? [] : [
+                            'roomMeasurement' => $measurement,
+                            'roomPricing' => ['ruleKey' => $row['ruleKey'], ...$roomPrice],
+                        ]),
                     ];
                 }
             } else {
@@ -106,8 +133,8 @@ final class CleaningV3PublishedWorkloadPreviewService
             'catalogVersionKey' => $priced['catalogVersionKey'],
             'catalogRevision' => $priced['catalogRevision'],
             'currency' => 'SYP',
-            'estimatedBaseAmountSyp' => $priced['estimatedBaseAmountSyp'],
-            'estimatedEffortMinutes' => $priced['estimatedEffortMinutes'],
+            'estimatedBaseAmountSyp' => bcadd($priced['estimatedBaseAmountSyp'], $priceDelta, 2),
+            'estimatedEffortMinutes' => bcadd(bcadd($priced['estimatedEffortMinutes'], $effortDelta, 4), '0', 2),
 
             'requiresActualWorkerConflictCheck' => true,
             'requiresGeographicCheck' => true,
@@ -124,6 +151,15 @@ final class CleaningV3PublishedWorkloadPreviewService
             'taskKey' => $task['taskKey'], 'durationMinutes' => $task['durationMinutes'],
             'splittable' => false,
         ], $prepared['tasks']);
+        $measuredTasks = array_values(array_filter($prepared['tasks'], static fn ($task) => isset($task['roomMeasurement'])));
+        if ($measuredTasks !== []) {
+            $prepared['roomBreakdown'] = array_map(static fn ($task) => [
+                'roomInstanceId' => $task['roomMeasurement']['roomInstanceId'],
+                'scopeKey' => $task['scopeKey'],
+                'amountSyp' => $task['amountSyp'],
+                'effortMinutes' => $task['durationMinutes'],
+            ], $measuredTasks);
+        }
         unset($prepared['tasks']);
         if (array_key_exists('equipmentRequests', $prepared)) {
             $prepared['equipmentPreview'] = app(CleaningV3EquipmentPreviewService::class)->unscheduled($prepared['equipmentRequests']);
@@ -217,8 +253,12 @@ final class CleaningV3PublishedWorkloadPreviewService
             }
         }
         $normalized = $this->forms->normalize($fields, $answers);
+        $measurementAllocation = app(CleaningV3RoomMeasurementAllocation::class)->normalize(
+            $catalog, $fields, $normalized, $roomModeCounts, $propertyKey,
+        );
+        $roomModeCounts = $measurementAllocation['counts'];
+        $propertyPricing = $measurementAllocation['propertyPricing'] ?? [];
         if ($roomModeCounts !== null) {
-            $roomModeCounts = app(CleaningRoomModeAllocation::class)->normalize($fields, $normalized, $roomModeCounts);
             $selectedMode = app(CleaningRoomModeAllocation::class)->selectedMode($roomModeCounts);
             // Non-room tariffs retain the existing default mode. A mixed
             // room booking uses regular for these independent extras.
@@ -231,7 +271,7 @@ final class CleaningV3PublishedWorkloadPreviewService
             }
         }
         $items = $catalog->items->keyBy('item_key');
-        $equipmentRequests = app(CleaningV3EquipmentPreviewService::class)->requests($items, $normalized);
+        $equipmentRequests = app(CleaningV3EquipmentPreviewService::class)->requests($items, $normalized, $propertyPricing['equipment'] ?? null);
         $lines = [];
         $resolvedScopes = [];
         foreach ($fields as $field) {
@@ -311,8 +351,20 @@ final class CleaningV3PublishedWorkloadPreviewService
             throw new \DomainException('V3_FORM_HAS_NO_PRICED_ITEMS');
         }
 
-        $result = $this->prepare($catalog, $digest, $lines, $roomModeCounts !== null);
-        $materials = app(CleaningV3MaterialSupply::class)->options($catalog, $fields, $normalized, $mode, $resolvedScopes, $roomModeCounts);
+        $result = $this->prepare($catalog, $digest, $lines, $roomModeCounts !== null,
+            $measurementAllocation['instances'], $propertyPricing);
+        $measuredCounts = $roomModeCounts;
+        foreach ($measurementAllocation['byItem'] ?? [] as $key => $instances) {
+            $measuredCounts[$key]['instances'] = $instances;
+        }
+        $hasOversize = false;
+        foreach ($measurementAllocation['byItem'] ?? [] as $instances) {
+            foreach ($instances as $room) {
+                $hasOversize = $hasOversize || $room['measurementMode'] === 'oversize';
+            }
+        }
+        $materials = app(CleaningV3MaterialSupply::class)->options($catalog, $fields, $normalized, $mode, $resolvedScopes,
+            $roomModeCounts, $propertyPricing['materials'] ?? null, $hasOversize);
 
         return [
             ...$result,
@@ -320,7 +372,7 @@ final class CleaningV3PublishedWorkloadPreviewService
             ...($materials === null ? [] : ['materialsPreview' => $materials]),
             'cleaningMode' => $mode,
             ...($roomModeCounts === null ? [] : [
-                'roomModeCounts' => $roomModeCounts,
+                'roomModeCounts' => $measuredCounts,
                 'roomCleaningMode' => app(CleaningRoomModeAllocation::class)->selectedMode($roomModeCounts),
             ]),
             'propertyKey' => $propertyKey,
@@ -333,7 +385,7 @@ final class CleaningV3PublishedWorkloadPreviewService
                 'propertyKey' => $propertyKey,
                 'answers' => $normalized,
                 'scopeSelections' => $resolvedScopes,
-                ...($roomModeCounts === null ? [] : ['roomModeCounts' => $roomModeCounts]),
+                ...($roomModeCounts === null ? [] : ['roomModeCounts' => $measuredCounts]),
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)),
         ];
     }

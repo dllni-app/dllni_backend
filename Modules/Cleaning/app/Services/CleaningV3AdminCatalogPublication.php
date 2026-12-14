@@ -138,7 +138,7 @@ final class CleaningV3AdminCatalogPublication
             $issues[] = 'CATALOG_NO_BOOKABLE_SERVICE';
         }
         $selector = app(CleaningV3PropertyFormSelector::class);
-        $propertyKeys = $fields->contains(static fn ($field) => $field['propertyScopeConfigured'])
+        $propertyKeys = $fields->contains(static fn ($field) => $field['propertyScopeConfigured'] || isset($field['roomDirtLevelKeys']))
             ? $fields->where('sourceType', 'property')->pluck('key')->all() : [null];
         if ($selector->issues($fields->values()->all()) === []) {
             foreach ($propertyKeys as $propertyKey) {
@@ -173,7 +173,7 @@ final class CleaningV3AdminCatalogPublication
             $rules = $item->tariffRules->where('is_enabled', true);
             if ($item->source_type === 'property' && $item->measurement_mode === 'fixed'
                 && ! $item->required && $rules->isEmpty()
-                && $fields->contains(fn ($other) => in_array($key, $other['propertyKeys'] ?? [], true))) {
+                && (isset($field['roomDirtLevelKeys']) || $fields->contains(fn ($other) => in_array($key, $other['propertyKeys'] ?? [], true)))) {
                 continue;
             }
             $input = $item->input_rules ?? [];

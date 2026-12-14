@@ -61,6 +61,7 @@ final class CleaningV3SupervisorVisitRoster
                 }
                 return [
                     'visitId' => (int) $visit->id,
+                    'roomRequirements' => app(CleaningV3WorkRequirements::class)->forSupervisor($booking, $visit),
                     'sequence' => (int) $visit->sequence,
                     'status' => $visit->status->value,
                     'scheduledDate' => $visit->scheduled_date?->format('Y-m-d'),

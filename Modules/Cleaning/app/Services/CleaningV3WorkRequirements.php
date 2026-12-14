@@ -101,7 +101,7 @@ final class CleaningV3WorkRequirements
                 $requirements = [];
                 foreach ($this->safeGroups($persisted['taskGroups']) as $group) {
                     $requirements[] = [
-                        'lineId' => $visit->id.':'.hash('sha256', $group['itemKey'].'|'.$group['scopeKey'].(isset($group['cleaningMode']) ? '|'.$group['cleaningMode'] : '')),
+                        'lineId' => $visit->id.':'.hash('sha256', $this->groupKey($group)),
                         ...$group,
                     ];
                 }
@@ -131,6 +131,65 @@ final class CleaningV3WorkRequirements
         }
     }
 
+    private function groupKey(array $group): string
+    {
+        return $group['itemKey'].'|'.$group['scopeKey'].(isset($group['cleaningMode']) ? '|'.$group['cleaningMode'] : '')
+            .(isset($group['roomMeasurement']) ? '|'.$group['roomMeasurement']['roomInstanceId'] : '');
+    }
+
+    private function safeMeasurement(array $group): ?array
+    {
+        if (! array_key_exists('roomMeasurement', $group)) {
+            return null;
+        }
+        $room = $group['roomMeasurement'];
+        if (! is_array($room)
+            || ! is_string($room['roomInstanceId'] ?? null)
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/D', $room['roomInstanceId']) !== 1
+            || ! is_string($room['componentKey'] ?? null) || preg_match('/^room-[1-9][0-9]*$/D', $room['componentKey']) !== 1
+            || ! in_array($room['measurementMode'] ?? null, ['preset', 'oversize'], true)
+            || ($room['cleaningMode'] ?? null) !== ($group['cleaningMode'] ?? null)
+            || ! is_string($room['dirtLevelKey'] ?? null) || $room['dirtLevelKey'] === ''
+            || ! is_array($room['scopeKeys'] ?? null) || ! in_array($group['scopeKey'], $room['scopeKeys'], true)
+            || $group['quantity'] !== '1.00') {
+            throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
+        }
+        $size = $room['sizeKey'] ?? null;
+        $area = $room['actualAreaSqm'] ?? null;
+        if ($room['measurementMode'] === 'preset'
+            ? (! in_array($size, ['small', 'medium', 'large'], true) || $area !== null)
+            : ($size !== null || ! is_string($area) || preg_match('/^(?:0|[1-9][0-9]{0,9})\.[0-9]{2}$/D', $area) !== 1 || bccomp($area, '0', 2) <= 0)) {
+            throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
+        }
+        return [
+            'roomInstanceId' => $room['roomInstanceId'],
+            'componentKey' => $room['componentKey'],
+            'measurementMode' => $room['measurementMode'],
+            ...($size === null ? ['actualAreaSqm' => $area] : ['sizeKey' => $size]),
+            'cleaningMode' => $room['cleaningMode'],
+            'dirtLevelKey' => $room['dirtLevelKey'],
+            'scopeKeys' => $room['scopeKeys'],
+        ];
+    }
+
+    /** Only the currently assigned supervisor may read the signed visit rows. */
+    public function forSupervisor(CleaningBooking $booking, CleaningBookingSession $visit): array
+    {
+        $actor = auth()->user();
+        if ($actor === null || ! $actor->hasRole(SupervisedTeamService::ROLE)
+            || ! app(CleaningV3WorkClockAccessPolicy::class)->canRead($actor, $booking, $visit)
+            || ! app(SupervisedTeamService::class)->assignedQuery($actor)->whereKey($booking->id)->exists()) {
+            return [];
+        }
+        try {
+            [$quote, $signed] = app(CleaningV3AcceptedQuoteResolver::class)->load($booking, 'V3_WORK_REQUIREMENTS_UNAVAILABLE');
+            $this->assertConfirmedVisitGroups($signed, $quote->id, $visit);
+            return $this->safeGroups($visit->pricing_snapshot['taskGroups']);
+        } catch (DomainException) {
+            return [];
+        }
+    }
+
     private function safeGroups(mixed $groups): array
     {
         if (! is_array($groups) || ! array_is_list($groups) || $groups === [] || count($groups) > 40) {
@@ -151,7 +210,8 @@ final class CleaningV3WorkRequirements
             if (array_key_exists('cleaningMode', $group) && ! in_array($group['cleaningMode'], ['regular', 'deep'], true)) {
                 throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
             }
-            $key = $group['itemKey'].'|'.$group['scopeKey'].(isset($group['cleaningMode']) ? '|'.$group['cleaningMode'] : '');
+            $measurement = $this->safeMeasurement($group);
+            $key = $this->groupKey($group);
             if (isset($safe[$key])) {
                 throw new DomainException('V3_WORK_REQUIREMENTS_INVALID');
             }
@@ -162,6 +222,7 @@ final class CleaningV3WorkRequirements
                 'label' => $group['label'], 'measurementMode' => $group['measurementMode'],
                 'quantity' => $group['quantity'], 'effortMinutes' => $group['effortMinutes'],
                 ...(isset($group['cleaningMode']) ? ['cleaningMode' => $group['cleaningMode']] : []),
+                ...($measurement === null ? [] : ['roomMeasurement' => $measurement]),
             ];
         }
         ksort($safe, SORT_STRING);

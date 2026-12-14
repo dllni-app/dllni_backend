@@ -15,6 +15,7 @@ final class CleaningCustomerIncidentService
     public const CATEGORIES = [
         'mistreatment' => 'سوء التعامل من قبل العميل',
         'scope_violation' => 'عدم الالتزام بالأعمال المتفق عليها',
+        'area_discrepancy' => 'اختلاف المساحة الفعلية عن الطلب',
         'payment_problem' => 'مشكلة في تسديد المبلغ المستحق',
         'unsafe_environment' => 'بيئة عمل غير آمنة',
         'harassment_threat' => 'التحرش أو التهديد',

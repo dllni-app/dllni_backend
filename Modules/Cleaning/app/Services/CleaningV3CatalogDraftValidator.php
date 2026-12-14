@@ -71,7 +71,7 @@ final class CleaningV3CatalogDraftValidator
         }
         foreach ($items as $item) {
             $inputRules = is_array($item->input_rules) ? $item->input_rules : [];
-            $allowedInputRules = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode', 'materialServiceQuantities'];
+            $allowedInputRules = ['componentId', 'descriptionAr', 'descriptionEn', 'min', 'max', 'step', 'maxSelections', 'scopeLabels', 'propertyKeys', 'equipmentAssetIds', 'equipmentUnitPriceSyp', 'equipmentServiceKeys', 'splitUnitQuantity', 'materialSupply', 'materialRoomSize', 'materialRoomCode', 'materialServiceQuantities', 'roomAreaBounds', 'roomAreaRates', 'propertyAreaPricing'];
             if (array_diff(array_keys($inputRules), $allowedInputRules) !== []) {
                 $problems[] = 'UNSUPPORTED_INPUT_RULES:'.$item->item_key;
             }
@@ -269,6 +269,7 @@ final class CleaningV3CatalogDraftValidator
             }
         }
 
+        $problems = [...$problems, ...app(CleaningV3AreaCatalog::class)->issues($version)];
         $publicFields = app(CleaningV3CatalogPublicSerializer::class)->serialize($version, 'ar')['items'];
         $problems = [...$problems, ...app(CleaningV3PropertyFormSelector::class)->issues($publicFields)];
 

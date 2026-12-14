@@ -70,7 +70,7 @@ final class CleaningV3EquipmentPreviewService
     }
 
     /** Validate selected pools and price only from the immutable catalog. */
-    public function requests(iterable $items, array $answers): array
+    public function requests(iterable $items, array $answers, ?string $propertyEquipmentPct = null): array
     {
         $requests = [];
         $seen = [];
@@ -92,7 +92,10 @@ final class CleaningV3EquipmentPreviewService
             if (! $selected) {
                 continue;
             }
-            $quantity = 1;
+            $quantity = $propertyEquipmentPct === null ? 1 : app(CleaningV3RoomAreaCalculator::class)->adjustEquipmentCount(1, $propertyEquipmentPct);
+            if ($quantity === 0) {
+                continue;
+            }
             $config = $this->configuration($item);
             if ($config === null || ! is_int($quantity) || $quantity < 1 || $quantity > count($config['assetIds'])) {
                 throw new DomainException('V3_EQUIPMENT_CONFIGURATION_INVALID');

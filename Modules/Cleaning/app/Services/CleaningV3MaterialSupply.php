@@ -99,12 +99,17 @@ final class CleaningV3MaterialSupply
     }
 
     /** Return only applicable types. Unsupported room mappings never imply zero need. */
-    public function options(CleaningV3CatalogVersion $catalog, array $fields, array $answers, string $mode, array $scopes, ?array $roomModeCounts = null): ?array
+    public function options(CleaningV3CatalogVersion $catalog, array $fields, array $answers, string $mode, array $scopes, ?array $roomModeCounts = null, ?string $propertyMaterialsPct = null, bool $hasOversize = false): ?array
     {
         $items = $catalog->items->keyBy('item_key');
         $materialFields = array_values(array_filter($fields, fn ($field) => ($field['costOnlyMaterial'] ?? false) === true));
         if ($materialFields === []) {
             return null;
+        }
+        if ($hasOversize) {
+            // Extra-area supply rates have not been commercially approved.
+            // Never underquote platform-provided supplies for these rooms.
+            return ['available' => false, 'items' => []];
         }
         $rooms = [];
         foreach ($fields as $field) {
@@ -166,7 +171,7 @@ final class CleaningV3MaterialSupply
             try {
                 $quantity = app(CleaningMaterialQuoteService::class)->snapshotQuantityForModes(
                     array_map(static fn ($rule) => (object) $rule, $config['rules']), $rooms, $config['unitCode'],
-                    $specialQuantities[$typeId] ?? '0.00000',
+                    $specialQuantities[$typeId] ?? '0.00000', $propertyMaterialsPct,
                 );
             } catch (\InvalidArgumentException) {
                 throw new DomainException('V3_MATERIAL_CONFIGURATION_UNAVAILABLE');

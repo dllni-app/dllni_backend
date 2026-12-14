@@ -188,7 +188,7 @@ final class CleaningBookingTemplateController
         }
         $rules = [
             'name' => [$creating ? 'required' : 'sometimes', 'required', 'string', 'max:100'],
-            'inputs' => [$creating ? 'required' : 'sometimes', 'required', 'array:source,propertyKey,rooms,answers,fieldSignatures,cleaningMode,deepScopes,materialChoice,missingMaterialIds,services,workerCount,genderPreference,workerPreferenceMode,workerIds,addressId,addressRevision,notes,recurring,recurrencePattern,recurrenceWeekdays,recurrenceIntervalWeeks,occurrences,visitPreferences'],
+            'inputs' => [$creating ? 'required' : 'sometimes', 'required', 'array:source,propertyKey,rooms,answers,roomMeasurements,fieldSignatures,cleaningMode,deepScopes,materialChoice,missingMaterialIds,services,workerCount,genderPreference,workerPreferenceMode,workerIds,addressId,addressRevision,notes,recurring,recurrencePattern,recurrenceWeekdays,recurrenceIntervalWeeks,occurrences,visitPreferences'],
             'inputs.source' => ['required_with:inputs', Rule::in(['v2', 'v3'])],
             'inputs.propertyKey' => ['required_with:inputs', 'string', 'max:120'],
             'inputs.rooms' => ['sometimes', 'array', 'max:50'],
@@ -200,6 +200,15 @@ final class CleaningBookingTemplateController
             'inputs.rooms.*.cleaningType' => ['sometimes', Rule::in(['regular_cleaning', 'deep_cleaning'])],
             'inputs.rooms.*.manualHours' => ['nullable', 'numeric', 'min:0.25', 'max:24'],
             'inputs.answers' => ['sometimes', 'array', 'max:200'],
+            'inputs.roomMeasurements' => ['sometimes', 'array', 'list', 'max:40'],
+            'inputs.roomMeasurements.*' => ['array:itemKey,roomInstanceId,measurementMode,sizeKey,actualAreaSqm,cleaningMode,dirtLevelKey'],
+            'inputs.roomMeasurements.*.itemKey' => ['required', 'string', 'max:100', 'regex:/^[a-z][a-z0-9_.-]*$/D'],
+            'inputs.roomMeasurements.*.roomInstanceId' => ['required', 'string', 'max:80', 'distinct', 'regex:/^[A-Za-z0-9][A-Za-z0-9_.-]*$/D'],
+            'inputs.roomMeasurements.*.measurementMode' => ['required', Rule::in(['preset', 'oversize'])],
+            'inputs.roomMeasurements.*.sizeKey' => ['sometimes', Rule::in(['small', 'medium', 'large'])],
+            'inputs.roomMeasurements.*.actualAreaSqm' => ['sometimes', 'string', 'regex:/^(?:0|[1-9][0-9]{0,9})\.[0-9]{2}$/D', 'not_in:0.00'],
+            'inputs.roomMeasurements.*.cleaningMode' => ['sometimes', Rule::in(['regular', 'deep'])],
+            'inputs.roomMeasurements.*.dirtLevelKey' => ['sometimes', 'string', 'max:120'],
             'inputs.fieldSignatures' => ['sometimes', 'array', 'max:200'],
             'inputs.fieldSignatures.*' => ['string', 'max:1000'],
             'inputs.cleaningMode' => ['sometimes', Rule::in(['regular', 'deep'])],
@@ -246,6 +255,26 @@ final class CleaningBookingTemplateController
                 $validator->errors()->add('inputs', 'أدخل البيانات المراد تعديلها.');
             }
             if (! is_array($inputs)) return;
+            $measurements = $inputs['roomMeasurements'] ?? [];
+            if (is_array($measurements) && $measurements !== []) {
+                $counts = [];
+                foreach ($measurements as $row) {
+                    if (! is_array($row) || ! is_string($row['itemKey'] ?? null)
+                        || ($row['measurementMode'] ?? null) === 'preset'
+                            && (! isset($row['sizeKey']) || array_key_exists('actualAreaSqm', $row))
+                        || ($row['measurementMode'] ?? null) === 'oversize'
+                            && (! isset($row['actualAreaSqm']) || array_key_exists('sizeKey', $row))) {
+                        $validator->errors()->add('inputs.roomMeasurements', 'Invalid room measurement.');
+                        continue;
+                    }
+                    $counts[$row['itemKey']] = ($counts[$row['itemKey']] ?? 0) + 1;
+                }
+                foreach ($counts as $key => $count) {
+                    if (($inputs['source'] ?? null) !== 'v3' || (string) ($inputs['answers'][$key] ?? '') !== (string) $count) {
+                        $validator->errors()->add('inputs.roomMeasurements', 'Room measurements must match room counts.');
+                    }
+                }
+            }
             $property = $inputs['propertyKey'] ?? null;
             if (is_string($property)) {
                 $knownOccasion = \Modules\Cleaning\Models\CleaningHomeType::withTrashed()
