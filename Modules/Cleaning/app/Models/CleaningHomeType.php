@@ -21,6 +21,7 @@ final class CleaningHomeType extends Model
         'section',
         'code',
         'booking_value',
+        'area_pricing_draft',
         'title',
         'icon_key',
         'description',
@@ -32,6 +33,7 @@ final class CleaningHomeType extends Model
     {
         return [
             'sort_order' => 'integer',
+            'area_pricing_draft' => 'array',
             'is_active' => 'boolean',
         ];
     }

@@ -11,7 +11,7 @@ use Modules\Cleaning\Support\CleaningFinancialDefaults;
 
 final class CleaningRoomType extends Model
 {
-    protected $fillable = ['code', 'name', 'icon_key', 'regular_description', 'deep_description', 'regular_hourly_rate', 'deep_hourly_rate', 'suggested_minutes_by_size', 'sort_order', 'is_active'];
+    protected $fillable = ['code', 'name', 'icon_key', 'regular_description', 'deep_description', 'regular_hourly_rate', 'deep_hourly_rate', 'suggested_minutes_by_size', 'area_measurement_draft', 'sort_order', 'is_active'];
 
     protected static function booted(): void
     {
@@ -35,6 +35,7 @@ final class CleaningRoomType extends Model
             'regular_hourly_rate' => 'decimal:2',
             'deep_hourly_rate' => 'decimal:2',
             'suggested_minutes_by_size' => 'array',
+            'area_measurement_draft' => 'array',
             'sort_order' => 'integer',
             'is_active' => 'boolean',
         ];

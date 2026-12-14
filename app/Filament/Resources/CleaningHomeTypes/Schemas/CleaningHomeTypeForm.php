@@ -27,6 +27,35 @@ final class CleaningHomeTypeForm
                 ->allowHtml()->searchable()->native(false)->required()->default('home'),
             Toggle::make('is_active')->label('ظاهر في التطبيق')->default(true),
             Textarea::make('description')->label('الوصف')->rows(2)->maxLength(1000)->columnSpanFull(),
+            \Filament\Schemas\Components\Section::make('مسودة نسب المنشأة')
+                ->description('لا تؤثر هذه الإعدادات على الحجوزات أو الأسعار المنشورة حتى اكتمال ربط نظام القياسات الجديد.')
+                ->columnSpanFull()->columns(2)
+                ->schema([
+                    TextInput::make('area_pricing_draft.general')->label('النسبة العامة')->suffix('%')
+                        ->numeric()->minValue(0)->maxValue(999999)->step(0.01),
+                    TextInput::make('area_pricing_draft.regular')->label('نسبة الحوسة')->suffix('%')
+                        ->helperText('فارغ: النسبة العامة. صفر: دون زيادة.')
+                        ->numeric()->minValue(0)->maxValue(999999)->step(0.01),
+                    TextInput::make('area_pricing_draft.deep')->label('نسبة التعزيل')->suffix('%')
+                        ->helperText('فارغ: النسبة العامة. صفر: دون زيادة.')
+                        ->numeric()->minValue(0)->maxValue(999999)->step(0.01),
+                    TextInput::make('area_pricing_draft.materials')->label('تغير كمية المواد')->suffix('%')
+                        ->numeric()->minValue(-100)->maxValue(999999)->step(0.01),
+                    TextInput::make('area_pricing_draft.equipment')->label('تغير عدد المعدات')->suffix('%')
+                        ->numeric()->minValue(-100)->maxValue(999999)->step(0.01),
+                    \Filament\Forms\Components\Repeater::make('area_pricing_draft.dirt')
+                        ->label('نسب درجات الاتساخ')->defaultItems(0)->columnSpanFull()->columns(2)
+                        ->schema([
+                            Select::make('level')->label('الدرجة')
+                                ->options(fn (): array => \Modules\Cleaning\Models\CleaningDirtinessLevel::query()
+                                    ->where('is_active', true)->orderBy('sort_order')->pluck('name', 'slug')->all())
+                                ->required()->distinct()->searchable(),
+                            TextInput::make('percentage')->label('النسبة')->suffix('%')
+                                ->required()->numeric()->minValue(0)->maxValue(999999)->step(0.01),
+                        ]),
+
+                ]),
+
         ])->columns(2);
     }
 }

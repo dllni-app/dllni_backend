@@ -122,6 +122,37 @@ final class CleaningRoomTypeResource extends Resource
                         ->helperText('عند الإخفاء لا يمكن اختيار هذه الغرفة في طلب جديد، وتبقى الحجوزات السابقة محفوظة.')
                         ->default(true),
                 ]),
+            Section::make('مسودة حدود المساحة بالمتر المربع')
+                ->description('حدود مشتركة لنوع الغرفة في جميع المنشآت. لا تؤثر هذه المسودة على الحجوزات أو الأسعار المنشورة.')
+                ->columnSpanFull()->columns(3)
+                ->schema([
+                    TextInput::make('area_measurement_draft.small')->label('نهاية الصغير')->suffix('م²')
+                        ->numeric()->minValue(0.01)->maxValue(9999999999)->step(0.01)
+                        ->requiredWith(['area_measurement_draft.medium', 'area_measurement_draft.large']),
+                    TextInput::make('area_measurement_draft.medium')->label('نهاية الوسط')->suffix('م²')
+                        ->numeric()->minValue(0.01)->maxValue(9999999999)->step(0.01)
+                        ->gt('area_measurement_draft.small')
+                        ->requiredWith(['area_measurement_draft.small', 'area_measurement_draft.large']),
+                    TextInput::make('area_measurement_draft.large')->label('نهاية الكبير')->suffix('م²')
+                        ->numeric()->minValue(0.01)->maxValue(9999999999)->step(0.01)
+                        ->gt('area_measurement_draft.medium')
+                        ->requiredWith(['area_measurement_draft.small', 'area_measurement_draft.medium']),
+                ]),
+
+            Section::make('مسودة تعرفة المتر الزائد')
+                ->description('لا تفعّل التسعير أو تغيّر التعرفة المنشورة.')
+                ->columnSpanFull()->columns(2)
+                ->schema([
+                    TextInput::make('area_measurement_draft.regular.extraPrice')->label('الحوسة: سعر المتر الزائد')->suffix('ل.س')
+                        ->numeric()->minValue(0)->maxValue(9999999999)->step(0.01),
+                    TextInput::make('area_measurement_draft.regular.extraMinutes')->label('الحوسة: وقت المتر الزائد')->suffix('دقيقة')
+                        ->numeric()->minValue(0)->maxValue(9999999999)->step(0.01),
+                    TextInput::make('area_measurement_draft.deep.extraPrice')->label('التعزيل: سعر المتر الزائد')->suffix('ل.س')
+                        ->numeric()->minValue(0)->maxValue(9999999999)->step(0.01),
+                    TextInput::make('area_measurement_draft.deep.extraMinutes')->label('التعزيل: وقت المتر الزائد')->suffix('دقيقة')
+                        ->numeric()->minValue(0)->maxValue(9999999999)->step(0.01),
+                ]),
+
             Section::make('تعرفة ساعة التنظيف')
                 ->description('سعر الساعة الذي يدفعه العميل، شاملاً حصة الإدارة. لا تُضاف العمولة فوقه.')
                 ->icon('heroicon-o-calculator')
