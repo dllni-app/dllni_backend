@@ -88,7 +88,7 @@ it('shows customer phone mission time and coupon application details', function 
         ->assertSee('120 ل.س');
 });
 
-it('searches assignable cleaning workers by worker name and linked user phone', function (): void {
+it('preloads searchable worker labels and preserves disabled options in assignment modals', function (): void {
     $matchingUser = User::factory()->create([
         'name' => 'Worker Search Name',
         'phone' => '+963944444444',
@@ -119,16 +119,28 @@ it('searches assignable cleaning workers by worker name and linked user phone', 
         'activeWorkerOptions',
     );
 
-    $byWorkerName = $method->invoke(null, $booking, 'Worker First Name');
-    $byUserName = $method->invoke(null, $booking, 'Worker Search Name');
-    $byPhone = $method->invoke(null, $booking, '963944444444');
+    $options = $method->invoke(null, $booking);
 
-    expect(array_map('strval', array_keys($byWorkerName)))->toContain((string) $matchingWorker->id)
-        ->and(array_map('strval', array_keys($byWorkerName)))->not->toContain((string) $otherWorker->id)
-        ->and(array_map('strval', array_keys($byUserName)))->toContain((string) $matchingWorker->id)
-        ->and(array_map('strval', array_keys($byUserName)))->not->toContain((string) $otherWorker->id)
-        ->and(array_map('strval', array_keys($byPhone)))->toContain((string) $matchingWorker->id)
-        ->and(array_map('strval', array_keys($byPhone)))->not->toContain((string) $otherWorker->id);
+    expect($options[$matchingWorker->id])->toContain('Worker First Name')
+        ->toContain('Worker Search Name')
+        ->toContain('963944444444')
+        ->and($options[$otherWorker->id])->toContain('Different Worker');
+
+    $factory = new ReflectionMethod(
+        App\Filament\Resources\CleaningBookings\Tables\CleaningBookingsTable::class,
+        'workerAssignmentSelect',
+    );
+
+    foreach (['worker_id', 'incoming_worker_id'] as $name) {
+        $select = $factory->invoke(null, $name, 'Worker');
+
+        expect($select->isSearchable())->toBeTrue()
+            ->and($select->isPreloaded())->toBeTrue()
+            ->and($select->hasDynamicOptions())->toBeFalse()
+            ->and($select->hasDynamicSearchResults())->toBeFalse()
+            ->and($select->isOptionDisabled('disabled:123', 'Unavailable'))->toBeTrue()
+            ->and($select->isOptionDisabled('123', 'Available'))->toBeFalse();
+    }
 });
 
 it('allows an admin to cancel a booking and notifies the customer that administration cancelled it', function (): void {

@@ -298,13 +298,7 @@ final class CleaningBookingsTable
                             && $record->acceptedWorkerCount() < max(1, (int) ($record->number_of_workers ?? 1)))
                         ->modalHeading('إضافة عامل')
                         ->form([
-                            Select::make('worker_id')
-                                ->label('العامل')
-                                ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record))
-                                ->getSearchResultsUsing(fn (?CleaningBooking $record, string $search): array => self::activeWorkerOptions($record, $search))
-                                ->disableOptionWhen(fn (mixed $value): bool => str_starts_with((string) $value, 'disabled:'))
-                                ->searchable()
-                                ->required(),
+                            self::workerAssignmentSelect('worker_id', 'العامل'),
                             CheckboxList::make('room_ids')
                                 ->label('الغرف')
                                 ->options(fn (?CleaningBooking $record): array => self::roomOptions($record))
@@ -388,12 +382,7 @@ final class CleaningBookingsTable
                                 ->options(fn (?CleaningBooking $record): array => self::acceptedWorkerOptions($record))
                                 ->searchable()
                                 ->required(),
-                            Select::make('incoming_worker_id')
-                                ->label('العامل البديل')
-                                ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record))
-                                ->getSearchResultsUsing(fn (?CleaningBooking $record, string $search): array => self::activeWorkerOptions($record, $search))
-                                ->searchable()
-                                ->required(),
+                            self::workerAssignmentSelect('incoming_worker_id', 'العامل البديل'),
                             TextInput::make('reason')->label('سبب الاستبدال')->maxLength(255),
                         ])
                         ->action(function (CleaningBooking $record, array $data): void {
@@ -863,7 +852,22 @@ final class CleaningBookingsTable
         );
     }
 
-    private static function activeWorkerOptions(?CleaningBooking $record, ?string $search = null): array
+    private static function workerAssignmentSelect(string $name, string $label): Select
+    {
+        // The booking-specific list is already available when the action opens.
+        // Search those labels in the browser rather than making a Livewire
+        // request for every keystroke from a nested table-action modal.
+        return Select::make($name)
+            ->label($label)
+            ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record))
+            ->disableOptionWhen(fn (mixed $value): bool => str_starts_with((string) $value, 'disabled:'))
+            ->searchable()
+            ->preload()
+            ->dynamicOptions(false)
+            ->required();
+    }
+
+    private static function activeWorkerOptions(?CleaningBooking $record): array
     {
         if ($record === null) {
             return [];
@@ -877,18 +881,6 @@ final class CleaningBookingsTable
             ->with('user')
             ->orderByDesc('trust_score')
             ->orderBy('first_name');
-
-        if (filled($search)) {
-            $workersQuery->where(function (Builder $query) use ($search): void {
-                $query
-                    ->where('first_name', 'like', '%'.$search.'%')
-                    ->orWhereHas('user', function (Builder $userQuery) use ($search): void {
-                        $userQuery
-                            ->where('name', 'like', '%'.$search.'%')
-                            ->orWhere('phone', 'like', '%'.$search.'%');
-                    });
-            });
-        }
 
         if (in_array($genderPreference, ['male', 'female'], true)) {
             $workersQuery->where('gender', $genderPreference);
