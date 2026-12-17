@@ -81,7 +81,14 @@ final class CleaningV3CatalogItem extends Model
                 $item->input_rules = $rules;
             }
         });
-        self::deleting(static fn (self $item) => $item->version?->assertEditable());
+        self::deleting(static function (self $item): void {
+            // LocksCleaningV3CatalogDraft has already locked and validated the
+            // owning draft in the same transaction. Keep the restrictive FK
+            // intact to protect catalog history outside this guarded path.
+            $item->version()->firstOrFail()->assertEditable();
+            $item->tariffRules()->delete();
+            $item->presets()->delete();
+        });
     }
 
     protected function casts(): array

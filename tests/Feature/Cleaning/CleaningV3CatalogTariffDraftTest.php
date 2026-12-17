@@ -261,3 +261,80 @@ test('draft tariff edge checks do not invent form bounds when none were configur
         'TARIFF_END_GAP:restaurant.kitchen',
     );
 });
+
+test('Filament creates a new draft item with its tariffs without changing existing items', function (): void {
+    [$version, $existing] = tariffDraftFixture();
+    $admin = App\Models\User::factory()->create();
+    $admin->assignRole(Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
+    $this->actingAs($admin);
+
+    Livewire\Livewire::test(
+        App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor::class,
+        ['ownerRecord' => $version, 'pageClass' => App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes::class],
+    )->mountTableAction('create')
+        ->assertTableActionMounted('create')
+        ->set('mountedActions.0.data.source_type', 'property')
+        ->fillForm([
+            'item_key' => 'qa.new_property',
+            'label_ar' => 'QA new property',
+            'source_type' => 'property',
+            'source_id' => $existing->source_id,
+            'measurement_mode' => 'sqm',
+            'input_rules' => ['min' => 1, 'max' => 10, 'step' => 1],
+            'tariffRules' => [
+                ['rule_key' => 'regular-whole', 'cleaning_mode' => 'regular', 'scope_key' => 'whole', 'quantity_min' => 1, 'quantity_max' => 11, 'unit_price' => 1000, 'unit_effort_minutes' => 10, 'is_enabled' => true],
+                ['rule_key' => 'deep-whole', 'cleaning_mode' => 'deep', 'scope_key' => 'whole', 'quantity_min' => 1, 'quantity_max' => 11, 'unit_price' => 2000, 'unit_effort_minutes' => 20, 'is_enabled' => true],
+            ],
+        ])->callMountedAction()->assertHasNoFormErrors();
+
+    $new = $version->items()->where('item_key', 'qa.new_property')->firstOrFail();
+    expect($new->tariffRules()->count())->toBe(2)
+        ->and($version->items()->count())->toBe(2)
+        ->and($existing->fresh()->item_key)->toBe('restaurant.kitchen')
+        ->and($version->fresh()->status)->toBe('draft')
+        ->and($version->fresh()->published_at)->toBeNull();
+});
+
+test('Filament deletes only the selected draft item and its dependent tariffs and presets', function (): void {
+    [$version, $item] = tariffDraftFixture();
+    tariffDraftRule($item, 'regular-whole', '1', '11');
+    tariffDraftRule($item, 'deep-whole', '1', '11', 'deep');
+    $preset = ['preset_key' => 'small', 'label_ar' => 'Small', 'minimum_value' => 1, 'maximum_value' => 5];
+    $item->presets()->create($preset);
+
+    $other = $version->items()->create([
+        'item_key' => 'qa.other', 'source_type' => 'property', 'source_id' => $item->source_id,
+        'label_ar' => 'Other', 'measurement_mode' => 'sqm', 'is_enabled' => true, 'required' => false,
+    ]);
+    tariffDraftRule($other, 'other-rule', '1', '11');
+    $other->presets()->create($preset);
+
+    $admin = App\Models\User::factory()->create();
+    $admin->assignRole(Spatie\Permission\Models\Role::findOrCreate('admin', 'web'));
+    $this->actingAs($admin);
+
+    Livewire\Livewire::test(
+        App\Filament\Resources\CleaningHomeTypes\RelationManagers\CatalogPricingEditor::class,
+        ['ownerRecord' => $version, 'pageClass' => App\Filament\Resources\CleaningHomeTypes\Pages\ListCleaningHomeTypes::class],
+    )->callTableAction('delete', $item)->assertHasNoErrors();
+
+    expect($item->fresh())->toBeNull()
+        ->and($item->tariffRules()->count())->toBe(0)
+        ->and($item->presets()->count())->toBe(0)
+        ->and($other->fresh())->not->toBeNull()
+        ->and($other->tariffRules()->count())->toBe(1)
+        ->and($other->presets()->count())->toBe(1)
+        ->and($version->fresh()->status)->toBe('draft');
+});
+
+test('item deletion preserves tariffs and presets of immutable catalog versions', function (string $status): void {
+    [$version, $item] = tariffDraftFixture();
+    tariffDraftRule($item, 'regular-whole', '1', '11');
+    $item->presets()->create(['preset_key' => 'small', 'label_ar' => 'Small', 'minimum_value' => 1, 'maximum_value' => 5]);
+    DB::table('cleaning_v3_catalog_versions')->where('id', $version->id)->update(['status' => $status]);
+
+    expect(fn () => $item->delete())->toThrow(LogicException::class);
+    expect($item->fresh())->not->toBeNull()
+        ->and($item->tariffRules()->count())->toBe(1)
+        ->and($item->presets()->count())->toBe(1);
+})->with(['published', 'retired']);
