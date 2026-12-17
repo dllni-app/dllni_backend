@@ -33,6 +33,7 @@ final class CleaningBookingInfolist
     {
         return $schema
             ->components([
+                CleaningBookingSavedDetails::addressSection()->columnSpanFull(),
                 Grid::make(12)
                     ->schema([
                         Group::make()
@@ -254,6 +255,7 @@ final class CleaningBookingInfolist
                                 'xl' => 6,
                             ]),
                     ]),
+                ...CleaningBookingSavedDetails::sections(),
             ]);
     }
 

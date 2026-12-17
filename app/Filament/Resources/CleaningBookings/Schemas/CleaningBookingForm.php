@@ -102,6 +102,7 @@ final class CleaningBookingForm
                         ->label('خط الطول')
                         ->numeric()
                         ->step('0.00000001'),
+                    ...CleaningBookingSavedDetails::addressEntries(),
                 ])
                 ->columns(2)
                 ->columnSpanFull(),
@@ -149,6 +150,7 @@ final class CleaningBookingForm
                 ])
                 ->visible(fn (?CleaningBooking $record): bool => self::hasRooms($record))
                 ->columnSpanFull(),
+            ...CleaningBookingSavedDetails::sections(),
         ]);
     }
 
@@ -172,15 +174,15 @@ final class CleaningBookingForm
     /** @return array<string, string> */
     private static function roomOptions(?CleaningBooking $booking): array
     {
-        if (! $booking instanceof CleaningBooking) {
+        if (! $booking instanceof CleaningBooking || $booking->isEventAssistanceBooking()) {
             return [];
         }
 
         $details = is_array($booking->property_details) ? $booking->property_details : [];
-        $rooms = WorkerRoomAssignmentPlanner::generateRoomBlueprints($details);
+        $booking->loadMissing('rooms');
+        $rooms = [];
 
-        if ($rooms === []) {
-            $booking->loadMissing('rooms');
+        if ($booking->rooms->isNotEmpty()) {
             $rooms = $booking->rooms
                 ->map(fn ($room): array => [
                     'room_key' => (string) $room->room_key,
@@ -189,6 +191,8 @@ final class CleaningBookingForm
                     'display_label' => (string) $room->display_label,
                 ])
                 ->all();
+        } else {
+            $rooms = WorkerRoomAssignmentPlanner::generateRoomBlueprints($details);
         }
 
         $options = [];

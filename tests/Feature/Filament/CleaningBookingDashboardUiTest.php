@@ -51,9 +51,9 @@ it('allows admins to edit active and terminal bookings', function (): void {
         ->assertSee('بيانات الحجز الأساسية')
         ->assertSee('العامل المحدد مسبقاً')
         ->assertDontSee('التقديرات والتسعير')
-        ->assertDontSee('تفاصيل الخدمة')
+        ->assertSee('تفاصيل الخدمة المحفوظة')
         ->assertDontSee('وافق العميل على الشروط')
-        ->assertDontSee('سبب الإلغاء')
+        ->assertSee('سبب الإلغاء')
         ->assertDontSee('أوقات التنفيذ');
 
     $this->get(CleaningBookingResource::getUrl('edit', ['record' => $completed], isAbsolute: false))
@@ -460,4 +460,51 @@ it('keeps legacy worker tracking readable when booking snapshot columns are not 
         ->and($state['workers'][0]['latitude'])->toBe(36.2015)
         ->and($state['workers'][0]['longitude'])->toBe(37.1335)
         ->and($state['workers'][0]['routePointsCount'])->toBe(1);
+});
+
+it('shows the stored address service rooms and financial values on both booking pages without changing the booking', function (): void {
+    $booking = CleaningBooking::withoutEvents(fn (): CleaningBooking => CleaningBooking::factory()->create([
+        'status' => CleaningBookingStatus::Pending,
+        'property_type' => 'apartment',
+        'neighborhood_id' => null,
+        'neighborhood_name' => null,
+        'property_details' => [
+            'address' => 'عنوان محفوظ للاختبار',
+            'location_name' => 'موقع العميل للاختبار',
+            'building' => 'بناء الاختبار',
+            'floor' => '0',
+            'address_notes' => 'تفاصيل العنوان للاختبار',
+            'cleaning_mode' => 'deep',
+            'bedrooms' => 1,
+        ],
+        'cleaning_services' => ['خدمة اختبار إضافية'],
+        'estimated_sqm' => 42,
+        'estimated_hours' => 3,
+        'total_price' => 193750,
+    ]));
+    CleaningBookingRoom::query()->create([
+        'cleaning_booking_id' => $booking->id,
+        'room_key' => 'kitchen.large.1',
+        'room_type' => 'kitchen',
+        'room_size' => 'large',
+        'display_label' => 'Kitchen 1 - Large',
+        'weight' => 1,
+    ]);
+
+    foreach (['view', 'edit'] as $page) {
+        $this->get(CleaningBookingResource::getUrl($page, ['record' => $booking], isAbsolute: false))
+            ->assertSuccessful()
+            ->assertSee('عنوان محفوظ للاختبار')
+            ->assertSee('موقع العميل للاختبار')
+            ->assertSee('بناء الاختبار')
+            ->assertSee('تفاصيل العنوان للاختبار')
+            ->assertSee('تنظيف عميق')
+            ->assertSee('خدمة اختبار إضافية')
+            ->assertSee('مطبخ كبير')
+            ->assertSee('غير مسجل');
+    }
+
+    expect($booking->fresh()->property_details)->toBe($booking->property_details)
+        ->and($booking->fresh()->neighborhood_id)->toBeNull()
+        ->and($booking->fresh()->rooms()->count())->toBe(1);
 });
