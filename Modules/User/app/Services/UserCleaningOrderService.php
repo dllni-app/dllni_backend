@@ -182,7 +182,7 @@ final class UserCleaningOrderService
                 ->firstOrFail();
 
             if ($booking->specificWorkerIds() !== [] && (
-                (array_key_exists('numberOfWorkers', $validated) && (int) $validated['numberOfWorkers'] !== count($booking->specificWorkerIds()))
+                (array_key_exists('numberOfWorkers', $validated) && (int) $validated['numberOfWorkers'] !== (int) $booking->number_of_workers)
                 || (isset($validated['preferredWorkerId']))
                 || (isset($validated['assignmentMode']) && $validated['assignmentMode'] !== 'open_count')
             )) {

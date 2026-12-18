@@ -297,9 +297,9 @@ final class CleaningBookingsTable
                         ->visible(fn (CleaningBooking $record): bool => in_array($record->status, [CleaningBookingStatus::Pending, CleaningBookingStatus::WorkerAssigned], true)
                             && $record->acceptedWorkerCount() < max(1, (int) ($record->number_of_workers ?? 1)))
                         ->modalHeading('إضافة عامل')
-                        ->modalDescription(fn (CleaningBooking $record): ?string => $record->specificWorkerIds() !== [] || $record->preferred_worker_id !== null
-                            ? 'لإضافة عامل من خارج القائمة المحددة، استخدم استبدال عامل واختر العامل غير المتاح.'
-                            : null)
+                        ->modalDescription(fn (CleaningBooking $record): ?string => $record->specificWorkerIds() !== []
+                            ? 'يمكن إضافة عامل مؤهل من خارج القائمة المحددة دون حذف أي عامل، ضمن العدد المطلوب للحجز.'
+                            : ($record->preferred_worker_id !== null ? 'لتغيير العامل المفضل في الحجز الفردي، استخدم استبدال عامل.' : null))
                         ->form([
                             self::workerAssignmentSelect('worker_id', 'العامل'),
                             CheckboxList::make('room_ids')
@@ -320,7 +320,7 @@ final class CleaningBookingsTable
                                 $worker = Worker::query()->with('user')->findOrFail((int) $data['worker_id']);
                                 self::assertDashboardWorkerEligibility($record, $worker);
                                 $roomIds = array_values(array_filter(array_map('intval', (array) ($data['room_ids'] ?? []))));
-                                $updated = app(CleaningBookingTeamService::class)->acceptWorker(
+                                $updated = app(CleaningBookingTeamService::class)->addWorkerByAdmin(
                                     $record->fresh(['rooms.assignedWorker.user', 'workerAssignments.worker.user']),
                                     $worker,
                                     $roomIds !== [] ? $roomIds : null,
@@ -931,8 +931,6 @@ final class CleaningBookingsTable
             if ($forReplacement && (in_array((int) $worker->id, $selectedIds, true)
                 || (int) ($record->preferred_worker_id ?? 0) === (int) $worker->id)) {
                 $issues[] = 'العامل محدد مسبقاً في هذا الحجز';
-            } elseif (! $forReplacement && ! $record->allowsSpecificWorker((int) $worker->id)) {
-                $issues[] = 'خارج قائمة العمال المحددين؛ استخدم استبدال عامل';
             }
 
             $label = self::workerLabel($worker);

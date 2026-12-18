@@ -302,6 +302,40 @@ final class CleaningBookingTeamService
     }
 
     /**
+     * Assign an additional eligible worker to an available slot without removing
+     * any of the selected workers or changing the requested team size.
+     */
+    public function addWorkerByAdmin(CleaningBooking $booking, Worker $worker, ?array $roomIds = null): CleaningBooking
+    {
+        return DB::transaction(function () use ($booking, $worker, $roomIds): CleaningBooking {
+            $booking = $this->lockBooking($booking->id);
+
+            if (! in_array($booking->status, [CleaningBookingStatus::Pending, CleaningBookingStatus::WorkerAssigned], true)) {
+                throw new InvalidArgumentException('Booking cannot be accepted in current status.');
+            }
+            if ($this->acceptedAssignmentForWorker($booking->id, $worker->id) !== null) {
+                throw new InvalidArgumentException('Worker has already accepted this booking.');
+            }
+            if ($this->isTeamFulfilled($booking)) {
+                throw new InvalidArgumentException('Booking already has the required number of workers.');
+            }
+
+            $selectedIds = $booking->specificWorkerIds();
+            if ($selectedIds !== [] && ! $booking->allowsSpecificWorker((int) $worker->id)) {
+                // Only the admin action can extend this private allowlist.
+                // Any failure in acceptance rolls back the new authorization.
+                $booking->forceFill([
+                    'specific_worker_ids' => [...$selectedIds, (int) $worker->id],
+                ])->save();
+            }
+
+            return $this->acceptWorker(
+                $booking->fresh(), $worker, $roomIds, preserveExistingRooms: $selectedIds !== [],
+            );
+        });
+    }
+
+    /**
      * Replace an accepted worker in one transaction. Administrative changes must
      * not trigger the worker's voluntary-withdrawal trust penalty.
      */

@@ -546,7 +546,7 @@ it('allows administrative replacement of a selected worker before or after accep
     $incomingOptions = new ReflectionMethod($table, 'activeWorkerOptions');
     expect($outgoingOptions->invoke(null, $booking->fresh()))->toHaveKey($outgoing->id)
         ->and($incomingOptions->invoke(null, $booking->fresh(), true))->toHaveKey($incoming->id)
-        ->and($incomingOptions->invoke(null, $booking->fresh()))->toHaveKey('disabled:'.$incoming->id);
+        ->and($incomingOptions->invoke(null, $booking->fresh()))->toHaveKey($incoming->id);
 
     expect(fn () => $team->acceptWorker($booking->fresh(), $incoming))
         ->toThrow(\InvalidArgumentException::class, 'Booking is reserved for selected workers or the offer has expired.');
@@ -571,3 +571,69 @@ it('allows administrative replacement of a selected worker before or after accep
         ->and($updated->allowsSpecificWorker($outgoing->id))->toBeFalse()
         ->and($updated->allowsSpecificWorker($outsider->id))->toBeFalse();
 })->with([false, true]);
+
+it('allows admin addition outside selected workers without removing anyone or exceeding the requested count', function (): void {
+    \Illuminate\Support\Facades\Notification::fake();
+    seedPreviousWorkerEligibilitySettings();
+    seedPreviousWorkerOrderPolicies();
+
+    [$remaining, $selected, $incoming, $outsider] = Worker::factory()->count(4)->create([
+        'trust_score' => 80,
+        'home_address' => 'Worker home',
+        'home_latitude' => 36.1795,
+        'home_longitude' => 37.1082,
+    ])->all();
+    foreach ([$remaining, $selected, $incoming, $outsider] as $worker) {
+        seedPreviousWorkerDeposit($worker, 1000000);
+    }
+
+    $booking = CleaningBooking::factory()->create([
+        'status' => CleaningBookingStatus::Pending,
+        'assignment_mode' => 'open_count',
+        'number_of_workers' => 2,
+        'specific_worker_ids' => [$remaining->id, $selected->id],
+        'specific_worker_offer_expires_at' => now()->addHours(6),
+        'gender_preference' => 'any',
+        'property_type' => 'apartment',
+        'property_details' => ['room_size_breakdown' => ['bedroom' => ['small' => 2]]],
+        'address_latitude' => 36.1795,
+        'address_longitude' => 37.1082,
+    ]);
+
+    $team = app(\Modules\Cleaning\Services\CleaningBookingTeamService::class);
+    $team->syncRooms($booking);
+    $roomIds = $booking->rooms()->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    $team->acceptWorker($booking, $remaining, [$roomIds[0]]);
+    $originalIds = [$remaining->id, $selected->id];
+
+    expect(fn () => $team->acceptWorker($booking->fresh(), $incoming))
+        ->toThrow(\InvalidArgumentException::class, 'Booking is reserved for selected workers or the offer has expired.');
+
+    $incoming->update(['home_latitude' => null]);
+    expect(fn () => $team->addWorkerByAdmin($booking->fresh(), $incoming, [$roomIds[1]]))
+        ->toThrow(\InvalidArgumentException::class, 'Worker home location is required before accepting bookings.');
+    expect($booking->fresh()->specificWorkerIds())->toBe($originalIds)
+        ->and($booking->fresh()->acceptedWorkerCount())->toBe(1);
+
+    $incoming->update(['home_latitude' => 36.1795]);
+    expect(fn () => $team->addWorkerByAdmin($booking->fresh(), $incoming, [$roomIds[0]]))
+        ->toThrow(\InvalidArgumentException::class, 'One or more rooms are already assigned to another worker.');
+    expect($booking->fresh()->specificWorkerIds())->toBe($originalIds)
+        ->and($booking->fresh()->acceptedWorkerCount())->toBe(1);
+
+    $updated = $team->addWorkerByAdmin($booking->fresh(), $incoming, [$roomIds[1]]);
+
+    expect($updated->specificWorkerIds())->toBe([...$originalIds, $incoming->id])
+        ->and((int) $updated->number_of_workers)->toBe(2)
+        ->and($updated->status)->toBe(CleaningBookingStatus::WorkerAssigned)
+        ->and($updated->acceptedWorkerCount())->toBe(2)
+        ->and($updated->rooms()->whereKey($roomIds[0])->value('assigned_worker_id'))->toBe($remaining->id)
+        ->and($updated->rooms()->whereKey($roomIds[1])->value('assigned_worker_id'))->toBe($incoming->id)
+        ->and($updated->allowsSpecificWorker($selected->id))->toBeTrue()
+        ->and($updated->allowsSpecificWorker($outsider->id))->toBeFalse()
+        ->and($updated->rejections()->count())->toBe(0);
+
+    expect(fn () => $team->addWorkerByAdmin($updated, $outsider))
+        ->toThrow(\InvalidArgumentException::class, 'Booking already has the required number of workers.');
+    expect($updated->fresh()->specificWorkerIds())->toBe([...$originalIds, $incoming->id]);
+});
