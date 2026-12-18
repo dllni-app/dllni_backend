@@ -503,3 +503,71 @@ it('restricts a multi-worker previous-worker order to exactly the selected worke
         return str_contains(json_encode($notification->toArray($customer), JSON_UNESCAPED_UNICODE), 'selected_workers_timeout');
     });
 })->with(['none', 'partial', 'rejected', 'complete']);
+
+it('allows administrative replacement of a selected worker before or after acceptance without opening the private booking', function (bool $outgoingAccepted): void {
+    \Illuminate\Support\Facades\Notification::fake();
+    seedPreviousWorkerEligibilitySettings();
+    seedPreviousWorkerOrderPolicies();
+
+    [$remaining, $outgoing, $incoming, $outsider] = Worker::factory()->count(4)->create([
+        'trust_score' => 80,
+        'home_address' => 'Worker home',
+        'home_latitude' => 36.1795,
+        'home_longitude' => 37.1082,
+    ])->all();
+    foreach ([$remaining, $outgoing, $incoming, $outsider] as $worker) {
+        seedPreviousWorkerDeposit($worker, 1000000);
+    }
+
+    $booking = CleaningBooking::factory()->create([
+        'status' => CleaningBookingStatus::Pending,
+        'assignment_mode' => 'open_count',
+        'number_of_workers' => 2,
+        'specific_worker_ids' => [$remaining->id, $outgoing->id],
+        'specific_worker_offer_expires_at' => now()->addHours(6),
+        'gender_preference' => 'any',
+        'property_type' => 'apartment',
+        'property_details' => ['room_size_breakdown' => ['bedroom' => ['small' => 2]]],
+        'address_latitude' => 36.1795,
+        'address_longitude' => 37.1082,
+    ]);
+
+    $team = app(\Modules\Cleaning\Services\CleaningBookingTeamService::class);
+    $team->syncRooms($booking);
+    $roomIds = $booking->rooms()->orderBy('id')->pluck('id')->map(fn ($id): int => (int) $id)->all();
+    $booking->rooms()->whereKey($roomIds[1])->update(['planned_preferred_worker_id' => $outgoing->id]);
+    $team->acceptWorker($booking, $remaining, [$roomIds[0]]);
+    if ($outgoingAccepted) {
+        $team->acceptWorker($booking->fresh(), $outgoing, [$roomIds[1]]);
+    }
+
+    $table = App\Filament\Resources\CleaningBookings\Tables\CleaningBookingsTable::class;
+    $outgoingOptions = new ReflectionMethod($table, 'replaceableWorkerOptions');
+    $incomingOptions = new ReflectionMethod($table, 'activeWorkerOptions');
+    expect($outgoingOptions->invoke(null, $booking->fresh()))->toHaveKey($outgoing->id)
+        ->and($incomingOptions->invoke(null, $booking->fresh(), true))->toHaveKey($incoming->id)
+        ->and($incomingOptions->invoke(null, $booking->fresh()))->toHaveKey('disabled:'.$incoming->id);
+
+    expect(fn () => $team->acceptWorker($booking->fresh(), $incoming))
+        ->toThrow(\InvalidArgumentException::class, 'Booking is reserved for selected workers or the offer has expired.');
+
+    $incoming->update(['home_latitude' => null]);
+    expect(fn () => $team->replaceWorkerByAdmin($booking->fresh(), $outgoing, $incoming, 'Travel'))
+        ->toThrow(\InvalidArgumentException::class, 'Worker home location is required before accepting bookings.');
+    expect($booking->fresh()->specificWorkerIds())->toBe([$remaining->id, $outgoing->id])
+        ->and($booking->fresh()->acceptedWorkerCount())->toBe($outgoingAccepted ? 2 : 1)
+        ->and($booking->rooms()->whereKey($roomIds[0])->value('assigned_worker_id'))->toBe($remaining->id);
+
+    $incoming->update(['home_latitude' => 36.1795]);
+    $updated = $team->replaceWorkerByAdmin($booking->fresh(), $outgoing, $incoming, 'Travel');
+
+    expect($updated->specificWorkerIds())->toBe([$remaining->id, $incoming->id])
+        ->and($updated->status)->toBe(CleaningBookingStatus::WorkerAssigned)
+        ->and($updated->acceptedWorkerCount())->toBe(2)
+        ->and($updated->rooms()->whereKey($roomIds[0])->value('assigned_worker_id'))->toBe($remaining->id)
+        ->and($updated->rooms()->whereKey($roomIds[1])->value('assigned_worker_id'))->toBe($incoming->id)
+        ->and($updated->rooms()->whereKey($roomIds[1])->value('planned_preferred_worker_id'))->toBe($incoming->id)
+        ->and($outgoing->fresh()->trust_score)->toBe(80)
+        ->and($updated->allowsSpecificWorker($outgoing->id))->toBeFalse()
+        ->and($updated->allowsSpecificWorker($outsider->id))->toBeFalse();
+})->with([false, true]);

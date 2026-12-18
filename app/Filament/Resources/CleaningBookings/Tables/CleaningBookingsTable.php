@@ -297,6 +297,9 @@ final class CleaningBookingsTable
                         ->visible(fn (CleaningBooking $record): bool => in_array($record->status, [CleaningBookingStatus::Pending, CleaningBookingStatus::WorkerAssigned], true)
                             && $record->acceptedWorkerCount() < max(1, (int) ($record->number_of_workers ?? 1)))
                         ->modalHeading('إضافة عامل')
+                        ->modalDescription(fn (CleaningBooking $record): ?string => $record->specificWorkerIds() !== [] || $record->preferred_worker_id !== null
+                            ? 'لإضافة عامل من خارج القائمة المحددة، استخدم استبدال عامل واختر العامل غير المتاح.'
+                            : null)
                         ->form([
                             self::workerAssignmentSelect('worker_id', 'العامل'),
                             CheckboxList::make('room_ids')
@@ -373,13 +376,13 @@ final class CleaningBookingsTable
                             $record->status,
                             [CleaningBookingStatus::Pending, CleaningBookingStatus::WorkerAssigned],
                             true,
-                        ) && $record->acceptedWorkerCount() > 0)
+                        ) && ($record->acceptedWorkerCount() > 0 || $record->specificWorkerIds() !== [] || $record->preferred_worker_id !== null))
                         ->modalHeading('استبدال عامل ضمن الفريق')
-                        ->modalDescription('يتم استبدال العامل في عملية واحدة؛ إذا تعذرت إضافة البديل فلن يُحذف العامل الحالي.')
+                        ->modalDescription('اختر عاملاً محدداً أو معيناً ولو لم يقبل الطلب بعد. تُنقل غرفه إلى البديل، ولا يُحذف العامل الحالي إذا فشل الاستبدال.')
                         ->form([
                             Select::make('outgoing_worker_id')
-                                ->label('العامل الحالي')
-                                ->options(fn (?CleaningBooking $record): array => self::acceptedWorkerOptions($record))
+                                ->label('العامل الحالي أو المحدد')
+                                ->options(fn (?CleaningBooking $record): array => self::replaceableWorkerOptions($record))
                                 ->searchable()
                                 ->required(),
                             self::workerAssignmentSelect('incoming_worker_id', 'العامل البديل'),
@@ -539,6 +542,10 @@ final class CleaningBookingsTable
     {
         if ($worker->user === null || ! (bool) $worker->user->is_active) {
             throw new InvalidArgumentException('Worker user account is inactive.');
+        }
+
+        if (app(\Modules\Cleaning\Services\WorkerBookingScheduleConflictService::class)->hasConflict($worker, $booking)) {
+            throw new InvalidArgumentException('Worker is not available at booking schedule.');
         }
 
         if (
@@ -859,7 +866,7 @@ final class CleaningBookingsTable
         // request for every keystroke from a nested table-action modal.
         return Select::make($name)
             ->label($label)
-            ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record))
+            ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record, $name === 'incoming_worker_id'))
             ->disableOptionWhen(fn (mixed $value): bool => str_starts_with((string) $value, 'disabled:'))
             ->searchable()
             ->preload()
@@ -867,7 +874,7 @@ final class CleaningBookingsTable
             ->required();
     }
 
-    private static function activeWorkerOptions(?CleaningBooking $record): array
+    private static function activeWorkerOptions(?CleaningBooking $record, bool $forReplacement = false): array
     {
         if ($record === null) {
             return [];
@@ -917,8 +924,16 @@ final class CleaningBookingsTable
                 acceptedWorkerIds: $acceptedWorkerIds,
                 coveredWorkerIds: $coveredWorkerIds,
                 genderPreference: $genderPreference,
-                isPreferredWorkerBooking: $isPreferredWorkerBooking,
+                isPreferredWorkerBooking: $isPreferredWorkerBooking && ! $forReplacement,
             );
+
+            $selectedIds = $record->specificWorkerIds();
+            if ($forReplacement && (in_array((int) $worker->id, $selectedIds, true)
+                || (int) ($record->preferred_worker_id ?? 0) === (int) $worker->id)) {
+                $issues[] = 'العامل محدد مسبقاً في هذا الحجز';
+            } elseif (! $forReplacement && ! $record->allowsSpecificWorker((int) $worker->id)) {
+                $issues[] = 'خارج قائمة العمال المحددين؛ استخدم استبدال عامل';
+            }
 
             $label = self::workerLabel($worker);
 
@@ -1024,6 +1039,25 @@ final class CleaningBookingsTable
         return $options;
     }
 
+    private static function replaceableWorkerOptions(?CleaningBooking $record): array
+    {
+        if ($record === null) {
+            return [];
+        }
+
+        $options = self::acceptedWorkerOptions($record);
+        $ids = $record->specificWorkerIds();
+        if ($record->preferred_worker_id !== null) {
+            $ids[] = (int) $record->preferred_worker_id;
+        }
+
+        foreach (Worker::query()->with('user')->whereIn('id', array_unique($ids))->get() as $worker) {
+            $options[$worker->id] ??= self::workerLabel($worker).' — محدد ولم يقبل بعد';
+        }
+
+        return $options;
+    }
+
     private static function roomOptions(?CleaningBooking $record): array
     {
         if ($record === null || self::isEventAssistance($record)) {
@@ -1120,7 +1154,15 @@ final class CleaningBookingsTable
             'Worker does not cover booking neighborhood.' => 'العامل لا يغطي الحي المحدد لهذا الحجز.',
             'Worker has already accepted this booking.' => 'العامل مضاف إلى هذا الحجز مسبقاً.',
             'Booking already has the required number of workers.' => 'اكتمل العدد المطلوب من العاملين لهذا الحجز.',
-            'Booking is reserved for a different preferred worker.' => 'الحجز محجوز لعامل مفضل آخر.',
+            'Booking is reserved for a different preferred worker.' => 'الحجز محجوز لعامل مفضل آخر. استخدم استبدال عامل.',
+            'Booking is reserved for selected workers or the offer has expired.' => 'الحجز خاص بعمال محددين، أو انتهت مهلة القبول، أو سبق للعامل رفضه. استخدم استبدال عامل إذا كانت المهلة لا تزال سارية.',
+            'The outgoing worker is not selected or assigned to this booking.' => 'العامل الحالي ليس محدداً أو معيناً في هذا الحجز.',
+            'The replacement worker is already selected or assigned to this booking.' => 'العامل البديل محدد أو معين مسبقاً في هذا الحجز.',
+            'One or more rooms do not belong to this booking.' => 'بعض الغرف المحددة لا تتبع هذا الحجز.',
+            'One or more rooms are already assigned to another worker.' => 'بعض الغرف المحددة معينة لعامل آخر.',
+            'The available deposit or remaining allowance does not cover this booking platform commission.' => 'الرصيد أو حد السماح المتبقي للعامل لا يغطي عمولة هذا الحجز.',
+            'Platform commission cannot be calculated for this worker and booking.' => 'تعذر حساب عمولة العامل لهذا الحجز.',
+            'The worker allowance limit has been exhausted.' => 'استنفد العامل حد السماح المالي.',
             'Booking cannot be accepted in current status.' => 'لا يمكن إضافة عامل في الحالة الحالية للحجز.',
             default => 'تعذر إضافة العامل بسبب عدم استيفاء شروط الحجز. راجع بيانات العامل والحجز ثم أعد المحاولة.',
         };

@@ -105,9 +105,13 @@ final class CleaningBookingTeamService
         $this->broadcastTeamUpdated($booking->fresh(['rooms', 'workerAssignments.worker.user']));
     }
 
-    public function acceptWorker(CleaningBooking $booking, Worker $worker, ?array $roomIds = null): CleaningBooking
-    {
-        return DB::transaction(function () use ($booking, $worker, $roomIds): CleaningBooking {
+    public function acceptWorker(
+        CleaningBooking $booking,
+        Worker $worker,
+        ?array $roomIds = null,
+        bool $preserveExistingRooms = false,
+    ): CleaningBooking {
+        return DB::transaction(function () use ($booking, $worker, $roomIds, $preserveExistingRooms): CleaningBooking {
             $booking = $this->lockBooking($booking->id);
             $worker = Worker::query()
                 ->whereKey($worker->id)
@@ -155,10 +159,15 @@ final class CleaningBookingTeamService
             }
 
             if ($roomIds !== null) {
-                $this->claimRoomsForWorker($booking, $worker->id, $roomIds, CleaningBookingRoomAssignmentSource::Worker);
+                $this->claimRoomsForWorker(
+                    $booking, $worker->id, $roomIds,
+                    $preserveExistingRooms ? CleaningBookingRoomAssignmentSource::Admin : CleaningBookingRoomAssignmentSource::Worker,
+                );
             }
 
-            $booking = $this->recalculateBookingTeam($booking, finalizeBooking: $this->isTeamFulfilled($booking));
+            $booking = $this->recalculateBookingTeam(
+                $booking, finalizeBooking: $this->isTeamFulfilled($booking), preserveExistingRooms: $preserveExistingRooms,
+            );
 
             return $booking->fresh([
                 'customer',
@@ -212,9 +221,14 @@ final class CleaningBookingTeamService
         });
     }
 
-    public function rejectWorker(CleaningBooking $booking, Worker $worker, ?string $reason = null, bool $applyWorkerPenalty = true): CleaningBooking
-    {
-        return DB::transaction(function () use ($booking, $worker, $reason, $applyWorkerPenalty): CleaningBooking {
+    public function rejectWorker(
+        CleaningBooking $booking,
+        Worker $worker,
+        ?string $reason = null,
+        bool $applyWorkerPenalty = true,
+        bool $recalculateTeam = true,
+    ): CleaningBooking {
+        return DB::transaction(function () use ($booking, $worker, $reason, $applyWorkerPenalty, $recalculateTeam): CleaningBooking {
             $booking = $this->lockBooking($booking->id);
 
             if (! $booking->allowsSpecificWorker((int) $worker->id)) {
@@ -265,7 +279,9 @@ final class CleaningBookingTeamService
                     'assignment_source' => null,
                 ]);
 
-            $booking = $this->recalculateBookingTeam($booking, finalizeBooking: false);
+            if ($recalculateTeam) {
+                $booking = $this->recalculateBookingTeam($booking, finalizeBooking: false);
+            }
 
             if ($hadAccepted && $applyWorkerPenalty) {
                 $this->workerTrustService->applyRejectAfterAcceptPenalty($worker, $booking);
@@ -300,20 +316,44 @@ final class CleaningBookingTeamService
             if ((int) $outgoing->id === (int) $incoming->id) {
                 throw new InvalidArgumentException('يجب اختيار عامل بديل مختلف عن العامل الحالي.');
             }
-            if ($this->acceptedAssignmentForWorker($booking->id, $outgoing->id) === null) {
-                throw new InvalidArgumentException('العامل المطلوب استبداله لم يعد ضمن الفريق.');
+            if (! in_array($booking->status, [CleaningBookingStatus::Pending, CleaningBookingStatus::WorkerAssigned], true)) {
+                throw new InvalidArgumentException('Booking cannot be accepted in current status.');
             }
 
-            $booking = $this->rejectWorker($booking, $outgoing, $reason, false);
+            $selectedIds = $booking->specificWorkerIds();
+            $outgoingAccepted = $this->acceptedAssignmentForWorker($booking->id, $outgoing->id) !== null;
+            $outgoingSelected = in_array((int) $outgoing->id, $selectedIds, true)
+                || (int) ($booking->preferred_worker_id ?? 0) === (int) $outgoing->id;
 
-            // Retarget a customer-selected or preferred assignment as part of
-            // the same administrative transaction. Otherwise the normal
-            // acceptance guard would reject the incoming replacement worker.
+            if (! $outgoingAccepted && ! $outgoingSelected) {
+                throw new InvalidArgumentException('The outgoing worker is not selected or assigned to this booking.');
+            }
+            if ($this->acceptedAssignmentForWorker($booking->id, $incoming->id) !== null
+                || in_array((int) $incoming->id, $selectedIds, true)) {
+                throw new InvalidArgumentException('The replacement worker is already selected or assigned to this booking.');
+            }
+
+            // Capture the outgoing worker's rooms before releasing the assignment.
+            // Do not rebalance other workers during the intermediate removal.
+            $roomIds = $booking->rooms()
+                ->where(function ($query) use ($outgoing): void {
+                    $query->where('assigned_worker_id', $outgoing->id)
+                        ->orWhere(function ($planned) use ($outgoing): void {
+                            $planned->whereNull('assigned_worker_id')
+                                ->where('planned_preferred_worker_id', $outgoing->id);
+                        });
+                })
+                ->lockForUpdate()->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+
+            if ($outgoingAccepted) {
+                $booking = $this->rejectWorker($booking, $outgoing, $reason, false, false);
+            }
+
             $newWorkerIds = array_values(array_unique(array_map(
                 static fn (int $workerId): int => $workerId === (int) $outgoing->id
                     ? (int) $incoming->id
                     : $workerId,
-                $booking->specificWorkerIds(),
+                $selectedIds,
             )));
             $booking->forceFill([
                 'specific_worker_ids' => $newWorkerIds === [] ? null : $newWorkerIds,
@@ -322,7 +362,14 @@ final class CleaningBookingTeamService
                     : $booking->preferred_worker_id,
             ])->save();
 
-            return $this->acceptWorker($booking->fresh(), $incoming);
+            $booking->rooms()->where('planned_preferred_worker_id', $outgoing->id)
+                ->update(['planned_preferred_worker_id' => $incoming->id]);
+
+            // Retain the regular acceptance guards, including expiry and eligibility.
+            // A failed acceptance rolls back every change in the outer transaction.
+            return $this->acceptWorker(
+                $booking->fresh(), $incoming, $roomIds === [] ? null : $roomIds, preserveExistingRooms: true,
+            );
         });
     }
 
@@ -384,7 +431,7 @@ final class CleaningBookingTeamService
         });
     }
 
-    public function recalculateBookingTeam(CleaningBooking $booking, bool $finalizeBooking = false): CleaningBooking
+    public function recalculateBookingTeam(CleaningBooking $booking, bool $finalizeBooking = false, bool $preserveExistingRooms = false): CleaningBooking
     {
         $booking = $this->lockBooking($booking->id);
         $this->repairMissingRoomPlan($booking);
@@ -403,7 +450,7 @@ final class CleaningBookingTeamService
         $totalRoomWeight = round((float) $rooms->sum(fn (CleaningBookingRoom $room): float => (float) $room->weight), 2);
 
         if ($acceptedAssignments->isNotEmpty()) {
-            $this->applyPlannedAssignmentsToAcceptedWorkers($booking, $rooms, $acceptedAssignments);
+            $this->applyPlannedAssignmentsToAcceptedWorkers($booking, $rooms, $acceptedAssignments, $preserveExistingRooms);
             $rooms = CleaningBookingRoom::query()
                 ->where('cleaning_booking_id', $booking->id)
                 ->lockForUpdate()
@@ -875,6 +922,7 @@ final class CleaningBookingTeamService
         CleaningBooking $booking,
         EloquentCollection $rooms,
         EloquentCollection $acceptedAssignments,
+        bool $preserveExistingRooms = false,
     ): void {
         $slotWorkerMap = $this->slotWorkerMap($booking, $acceptedAssignments);
 
@@ -889,7 +937,8 @@ final class CleaningBookingTeamService
         foreach ($rooms as $room) {
             $source = $room->assignment_source?->value ?? $room->assignment_source;
             if (
-                $room->planned_worker_slot !== null
+                ! $preserveExistingRooms
+                && $room->planned_worker_slot !== null
                 && $source === CleaningBookingRoomAssignmentSource::Auto->value
             ) {
                 $room->forceFill([
