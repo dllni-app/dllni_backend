@@ -17,6 +17,7 @@ final class UserSupermarketOrderStoreController
 
     public function __invoke(UserSupermarketOrderStoreRequest $request, int $cartId): JsonResponse
     {
+        app(\App\Services\Fines\CustomerFineService::class)->assertDirectOrderAllowed((int) $request->user()->id);
         $order = $this->checkout->place(
             userId: (int) $request->user()->id,
             cartId: $cartId,

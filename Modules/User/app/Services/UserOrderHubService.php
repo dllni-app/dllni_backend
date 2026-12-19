@@ -111,6 +111,7 @@ final class UserOrderHubService
             Order::query()->where('user_id', $userId)->select('id')->findOrFail($orderId);
 
             return DB::transaction(function () use ($userId, $orderId, $reason): array {
+                app(\App\Services\Fines\CustomerFineService::class)->lockCustomer($userId);
                 $deliveryOrder = DeliveryOrder::query()
                     ->where('source_type', DeliveryOrderCreationService::SOURCE_RESTAURANT_ORDER)
                     ->where('source_id', $orderId)
@@ -146,6 +147,7 @@ final class UserOrderHubService
                         throw new ConflictHttpException('ORDER_CANCELLATION_NOT_APPLIED');
                     }
 
+                    app(\App\Services\Fines\CustomerFineService::class)->cancellation($userId, 'restaurant', $orderId, $status);
                     return $this->restaurantCancellationPayload($order->fresh($this->restaurantOrderEagerLoads()), true);
                 }
 
@@ -165,6 +167,7 @@ final class UserOrderHubService
                     'note' => $reason,
                 ]);
 
+                app(\App\Services\Fines\CustomerFineService::class)->cancellation($userId, 'restaurant', $orderId, $status);
                 return $this->restaurantCancellationPayload($order->fresh($this->restaurantOrderEagerLoads()), true);
             });
         }

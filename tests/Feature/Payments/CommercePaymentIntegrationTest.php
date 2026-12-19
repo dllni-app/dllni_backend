@@ -1044,6 +1044,60 @@ final class CommercePaymentIntegrationTest extends TestCase
         }
     }
 
+    public function test_customer_fine_is_collected_separately_and_cancellation_refunds_only_order(): void
+    {
+        DB::table('customer_fines')->insert([
+            'user_id' => $this->customer->id, 'section' => 'cleaning', 'order_id' => '315',
+            'incident_key' => 'cleaning:315:cancel', 'reason' => 'إلغاء', 'description' => 'مراجعة الإلغاء',
+            'amount' => '1000.00', 'source' => 'manual', 'status' => 'due', 'deferrals' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        [$cart] = $this->restaurantCart();
+        $quote = $this->quote('restaurant', $cart->id);
+        $review = $this->postJson('/api/v1/user/fines/quote', [
+            'section' => 'restaurant', 'quoteId' => $quote, 'decision' => 'pay',
+        ])->assertOk()->assertJsonPath('data.total', '13000.00')->json('data');
+        $payment = $this->postJson('/api/v1/user/payments', [
+            'section' => 'restaurant', 'quoteId' => $quote, 'idempotencyKey' => 'fine-payment-key-001',
+            'fineToken' => $review['token'],
+        ])->assertStatus(202)->assertJsonPath('data.amount', '13000.00')->json('data');
+        $this->event($payment, inline: false);
+        $receipt = app(PaidCheckoutFinalizer::class)->finalize($payment['checkoutId']);
+        self::assertNotNull($receipt);
+        $order = Order::findOrFail($receipt['orderId']);
+        self::assertSame('12000.00', $order->total_amount);
+        $this->assertDatabaseHas('customer_payment_allocations', ['checkout_id' => $payment['checkoutId'],
+            'target_type' => 'customer_fine', 'amount' => '1000.00']);
+        $this->assertDatabaseHas('customer_fines', ['user_id' => $this->customer->id, 'status' => 'paid']);
+        app(\Modules\Resturants\Services\OrderService::class)->accept($order, null, null, null);
+        app(\Modules\User\Services\UserOrderHubService::class)->cancel($this->customer->id, 'restaurant', $order->id, null);
+        $this->assertDatabaseHas('customer_payment_refunds', ['checkout_id' => $payment['checkoutId'], 'amount' => '12000.00']);
+        self::assertSame($receipt, app(PaidCheckoutFinalizer::class)->finalize($payment['checkoutId']));
+        $this->assertDatabaseCount('customer_payment_refunds', 1);
+    }
+
+    public function test_expired_payment_does_not_consume_fine_deferral(): void
+    {
+        DB::table('customer_fines')->insert([
+            'user_id' => $this->customer->id, 'section' => 'cleaning', 'order_id' => '316',
+            'incident_key' => 'cleaning:316:cancel', 'reason' => 'إلغاء', 'description' => 'مراجعة الإلغاء',
+            'amount' => '1000.00', 'source' => 'manual', 'status' => 'due', 'deferrals' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        [$cart] = $this->supermarketCart();
+        $quote = $this->quote('supermarket', $cart->id);
+        $review = $this->postJson('/api/v1/user/fines/quote', [
+            'section' => 'supermarket', 'quoteId' => $quote, 'decision' => 'defer',
+        ])->assertOk()->json('data');
+        $payment = $this->postJson('/api/v1/user/payments', [
+            'section' => 'supermarket', 'quoteId' => $quote, 'idempotencyKey' => 'fine-payment-key-002',
+            'fineToken' => $review['token'],
+        ])->assertStatus(202)->json('data');
+        $this->event($payment, 3, null);
+        $this->assertDatabaseHas('customer_fines', ['user_id' => $this->customer->id,
+            'deferrals' => 0, 'reserved_checkout_id' => null, 'status' => 'due']);
+    }
+
     private function restaurantCart(): array
     {
         $restaurant = Restaurant::factory()->create(['latitude' => 36.21, 'longitude' => 37.15]);

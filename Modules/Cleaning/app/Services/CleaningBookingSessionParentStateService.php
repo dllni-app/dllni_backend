@@ -73,6 +73,9 @@ final class CleaningBookingSessionParentStateService
             }
 
             $lockedBooking->forceFill($updates)->save();
+            if ($status === CleaningBookingStatus::Cancelled && $lockedBooking->cancelled_by_role === 'system') {
+                app(\App\Services\Fines\CustomerFineService::class)->restoreDeferral('cleaning', (int) $lockedBooking->id);
+            }
 
             return $lockedBooking->fresh() ?? $lockedBooking;
         });

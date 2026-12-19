@@ -77,6 +77,7 @@ final class CleaningV3CreateBookingController
 
     public function __invoke(Request $request): JsonResponse
     {
+        app(\App\Services\Fines\CustomerFineService::class)->assertDirectOrderAllowed((int) $request->user()->id);
         if (config('shamcash.cleaning_required') === true) {
             return response()->json(['success' => false, 'code' => 'PAYMENT_REQUIRED'], 409, ['Cache-Control' => 'private, no-store']);
         }

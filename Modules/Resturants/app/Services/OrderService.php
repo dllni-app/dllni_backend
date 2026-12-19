@@ -127,6 +127,7 @@ final class OrderService
                 'note' => $reason,
             ]);
             $this->merchantDelivery->cancelled($locked, $reason, auth()->id());
+            app(\App\Services\Fines\CustomerFineService::class)->restoreDeferral('restaurant', (int) $locked->id);
 
             return $locked->fresh();
         }, 3);

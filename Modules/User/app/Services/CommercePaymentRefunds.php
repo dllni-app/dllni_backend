@@ -99,9 +99,12 @@ final class CommercePaymentRefunds
         DB::table('customer_payment_attempts')->where('checkout_id', $order->payment_checkout_id)->lockForUpdate()->first();
         $allocation = DB::table('customer_payment_allocations')->where('checkout_id', $order->payment_checkout_id)
             ->where('target_type', 'restaurant_order')->where('target_id', (string) $order->id)->lockForUpdate()->first();
+        $allocated = $checkout === null ? 0 : DB::table('customer_payment_allocations')
+            ->where('checkout_id', $checkout->id)->pluck('amount')
+            ->sum(fn ($amount): int => ShamCashAmount::minorUnits((string) $amount));
         if ($checkout === null || $checkout->state !== 'completed' || $checkout->exception_code !== null
             || $allocation === null || (int) $checkout->user_id !== (int) $order->user_id
-            || ShamCashAmount::minorUnits((string) $checkout->amount) !== ShamCashAmount::minorUnits((string) $allocation->amount)) {
+            || ShamCashAmount::minorUnits((string) $checkout->amount) !== $allocated) {
             throw new ConflictHttpException('REFUND_NOT_AVAILABLE');
         }
         $remaining = ShamCashAmount::minorUnits((string) $allocation->amount);

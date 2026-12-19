@@ -22,7 +22,7 @@ final readonly class CustomerPaymentService
         private ShamCashClient $client,
     ) {}
 
-    public function initiate(int $userId, string $section, string $quoteId, string $key): array
+    public function initiate(int $userId, string $section, string $quoteId, string $key, ?string $fineToken = null): array
     {
         if (config('shamcash.checkout_enabled') !== true
             || ! app()->environment('local', 'testing', 'staging')
@@ -36,7 +36,7 @@ final readonly class CustomerPaymentService
 
         // Serialize every initiation for the owner (including a changed quote or
         // idempotency key). Domain adapters must use the same lock order.
-        [$checkoutId, $attemptId] = DB::transaction(function () use ($userId, $section, $quoteId, $key): array {
+        [$checkoutId, $attemptId] = DB::transaction(function () use ($userId, $section, $quoteId, $key, $fineToken): array {
             $owner = DB::table('users')->where('id', $userId)->lockForUpdate()->first();
             if ($owner === null || $owner->module_type !== null) {
                 throw new HttpException(403, 'PAYMENT_CUSTOMER_REQUIRED');
@@ -57,7 +57,9 @@ final readonly class CustomerPaymentService
 
             $checkoutId = (string) Str::uuid();
             $prepared = $this->domains->for($section)->prepare($userId, $quoteId, $checkoutId);
-            $amount = ShamCashAmount::normalize($prepared['amount']);
+            $fineAmount = app(\App\Services\Fines\CustomerFineService::class)
+                ->reserve($userId, $section, $quoteId, $checkoutId, $prepared['purpose'] === 'initial', $fineToken);
+            $amount = bcadd(ShamCashAmount::normalize($prepared['amount']), $fineAmount, 2);
             $subject = $prepared['subject'];
             if (! is_string($subject) || $subject === '' || mb_strlen($subject) > 128
                 || ! in_array($prepared['purpose'], ['initial', 'delta'], true)
@@ -190,6 +192,8 @@ final readonly class CustomerPaymentService
             'purpose' => $checkout->purpose,
             'state' => $checkout->state,
             'amount' => ShamCashAmount::normalize((string) $checkout->amount),
+            'fineAmount' => ShamCashAmount::normalize((string) (DB::table('customer_fine_quotes')
+                ->where('checkout_id', $checkout->id)->where('decision', 'pay')->value('amount') ?? '0.00')),
             'currencyId' => (int) $checkout->currency_id,
             'paymentUrl' => $url,
             'expiresAt' => $attempt === null ? null : \Illuminate\Support\Carbon::parse($attempt->payment_expires_at)->toIso8601String(),
@@ -546,6 +550,7 @@ final readonly class CustomerPaymentService
             return false;
         }
         $this->domains->for($checkout->section)->release($checkout);
+        app(\App\Services\Fines\CustomerFineService::class)->release($checkout->id);
         DB::table('customer_payment_attempts')->where('id', $attempt->id)->update([
             'state' => 'expired', 'provider_status' => $status->value, 'payment_url' => null, 'updated_at' => now(),
         ]);

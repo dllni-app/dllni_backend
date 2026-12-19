@@ -18,6 +18,7 @@ final readonly class CustomerPaymentController
         $input = $request->validate([
             'section' => ['required', 'in:restaurant,supermarket,cleaning'],
             'quoteId' => ['required', 'uuid'],
+            'fineToken' => ['nullable', 'string', 'regex:/\A[a-f0-9]{64}\z/D'],
             'idempotencyKey' => ['required', 'string', 'regex:/\A[A-Za-z0-9_-]{16,80}\z/D'],
             // No client-provided financial or provider authority.
             'amount' => ['prohibited'],
@@ -28,7 +29,7 @@ final readonly class CustomerPaymentController
         ]);
 
         return $this->respond(fn (): array => $this->payments->initiate(
-            (int) $request->user()->getKey(), $input['section'], $input['quoteId'], $input['idempotencyKey'],
+            (int) $request->user()->getKey(), $input['section'], $input['quoteId'], $input['idempotencyKey'], $input['fineToken'] ?? null,
         ), 202, $input['section'] === 'cleaning');
     }
 
@@ -60,7 +61,7 @@ final readonly class CustomerPaymentController
             return response()->json(['data' => $operation()], $status, ['Cache-Control' => 'private, no-store']);
         } catch (HttpExceptionInterface $exception) {
             $code = $exception->getMessage();
-            if (! preg_match('/\A(?:PAYMENT|QUOTE)_[A-Z0-9_]{1,72}\z/D', $code)
+            if (! preg_match('/\A(?:PAYMENT|QUOTE|FINE)_[A-Z0-9_]{1,72}\z/D', $code)
                 && ! ($cleaning && $exception->getStatusCode() === 409 && preg_match('/\AV3_[A-Z0-9_]{1,72}\z/D', $code))) {
                 throw $exception;
             }

@@ -66,6 +66,14 @@ final readonly class PaidCheckoutFinalizer
             }
 
             $result = $this->domains->for($checkout->section)->finalize($checkout);
+            $fineAllocation = app(\App\Services\Fines\CustomerFineService::class)
+                ->finalize($checkout, $result['receipt']);
+            if ($fineAllocation !== null) {
+                $result['allocations'][] = $fineAllocation;
+                $result['receipt']['customerFine'] = [
+                    'id' => $fineAllocation['id'], 'amount' => $fineAllocation['amount'],
+                ];
+            }
             if ($result['receipt'] === [] || $result['allocations'] === []) {
                 throw new LogicException('PAYMENT_FINALIZATION_RECEIPT_REQUIRED');
             }
@@ -195,6 +203,7 @@ final readonly class PaidCheckoutFinalizer
             // The release, compensation allocation and refund reservation are one
             // transaction. Failure preserves the original holds and evidence.
             $domain->release($checkout);
+            app(\App\Services\Fines\CustomerFineService::class)->release($checkout->id);
             if ($amount === '0.00') {
                 DB::table('customer_payment_checkouts')->where('id', $checkoutId)->update([
                     'state' => 'unfulfilled_no_charge', 'active_subject' => null,

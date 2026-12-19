@@ -125,7 +125,7 @@ final class CommercePaymentAdmission
         $owner = $order instanceof Order ? $order->user_id : $order->customer_id;
         if ($this->created || $section !== $this->checkout->section || (int) $owner !== (int) $this->checkout->user_id
             || $order->payment_checkout_id !== null
-            || ShamCashAmount::minorUnits((string) $order->total_amount) !== ShamCashAmount::minorUnits((string) $this->checkout->amount)) {
+            || ShamCashAmount::minorUnits((string) $order->total_amount) !== ShamCashAmount::minorUnits(app(\App\Services\Fines\CustomerFineService::class)->orderAmount($this->checkout))) {
             throw new ConflictHttpException('PAYMENT_ORDER_IDENTITY_MISMATCH');
         }
         $order->forceFill(['payment_checkout_id' => $this->checkout->id]);
