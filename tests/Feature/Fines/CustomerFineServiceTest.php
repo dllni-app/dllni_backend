@@ -56,6 +56,9 @@ final class CustomerFineServiceTest extends TestCase
         $this->quoteId('q1');
         $review = $this->fines->quote(1, 'restaurant', 'q1', 'pay');
         self::assertSame($old, $review['fine']['id']);
+        self::assertSame('40000.00', $review['orderAmount']);
+        self::assertSame('10000.00', $review['amount']);
+        self::assertSame('50000.00', $review['total']);
         DB::transaction(function () use ($review, $old) {
             self::assertSame('10000.00', $this->fines->reserve(1, 'restaurant', 'q1', 'checkout1', true, $review['token']));
             $allocation = $this->fines->finalize((object) ['id' => 'checkout1', 'section' => 'restaurant'], ['orderId' => 55]);
@@ -73,6 +76,7 @@ final class CustomerFineServiceTest extends TestCase
             $q = 'q'.$i;
             $this->quoteId($q);
             $review = $this->fines->quote(1, 'restaurant', $q, 'defer');
+            self::assertSame('40000.00', $review['total']);
             DB::transaction(function () use ($q, $review) {
                 $this->fines->reserve(1, 'restaurant', $q, 'c'.$q, true, $review['token']);
                 $this->fines->finalize((object) ['id' => 'c'.$q, 'section' => 'restaurant'], ['orderId' => 10]);

@@ -6,6 +6,7 @@ namespace App\Filament\Resources\CleaningBanners\Schemas;
 
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -35,6 +36,10 @@ final class CleaningBannerForm
             Section::make(__('cleaning_admin.cleaning_banners.sections.content'))
                 ->columns(2)
                 ->schema([
+                    Select::make('audience')
+                        ->label('مكان ظهور البانر')
+                        ->options(['cleaning' => 'التنظيف', 'occasion' => 'المناسبات', 'all' => 'التنظيف والمناسبات'])
+                        ->default('cleaning')->required(),
                     TextInput::make('title')
                         ->label(__('cleaning_admin.cleaning_banners.fields.title'))
                         ->maxLength(255),

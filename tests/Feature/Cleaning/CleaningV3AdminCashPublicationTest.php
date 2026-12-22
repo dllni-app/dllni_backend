@@ -20,10 +20,12 @@ uses(RefreshDatabase::class);
 function adminCashCatalogFixture(): array
 {
     config()->set([
+        'shamcash.cleaning_required' => false,
         'cleaning_v3_catalog.admin_publication_enabled' => true,
         'cleaning_v3_catalog.read_enabled' => true,
         'cleaning_v3_catalog.cash_quote_enabled' => true,
         'cleaning_v3_catalog.new_quote_archive_enabled' => true,
+        'app.key' => 'base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=',
     ]);
     $admin = User::factory()->create();
     $admin->assignRole(Role::findOrCreate('admin', 'web'));
@@ -760,6 +762,7 @@ test('cash reconciliation requires linked signed price, closed work, distinct ve
     $form['expectedPricingFingerprint'] = $preview->json('data.commercialPricePreview.pricingFingerprint');
     $form['idempotencyKey'] = (string) Illuminate\Support\Str::uuid();
     $quote = $this->postJson('/api/v1/cleaning/v3/quotes', $form)->assertOk()->json('data');
+    expect($quote['snapshot']['settlementBasis']['inclusiveCommission'])->toBeTrue();
     $total = (int) $quote['snapshot']['totalWithAdditionalWorkerFees'];
     $due = number_format($total, 2, '.', '');
     // The task-7 booking writer is deliberately out of scope. This fixture
@@ -845,7 +848,7 @@ test('cash reconciliation requires linked signed price, closed work, distinct ve
             $this->actingAs($admin);
         }
     }
-    if ($manualTeam && $replacement) {
+    if (($quote['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false) && $replacement) {
         expect(fn () => $service->review($booking->id, $visit->id))->toThrow(DomainException::class, 'V3_SUPERVISOR_REPLACEMENT_NOT_ALLOWED');
         expect(DB::table('cleaning_v3_supervisor_cash_accounts')->count())->toBe(0);
 
@@ -856,7 +859,7 @@ test('cash reconciliation requires linked signed price, closed work, distinct ve
     expect($reporting->verifiedCashForDay())->toBe([
         'treasuryCustomerCashSyp' => '0.00', 'supervisorCompanyReceiptsSyp' => '0.00',
     ]);
-    if ($manualTeam) {
+    if ($quote['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false) {
         $accounting = app(Modules\Cleaning\Services\CleaningV3SupervisorCashAccountingService::class);
         $supervisor->assignRole(Role::findOrCreate(Modules\Cleaning\Services\SupervisedTeamService::ROLE, 'web'));
         $supervisor->forceFill(['is_active' => true])->save();
@@ -931,7 +934,7 @@ test('cash reconciliation requires linked signed price, closed work, distinct ve
     }
     expect($state['activeSeconds'])->toBe(3600)->and($state['totalDueSyp'])->toBe($due)
         ->and($state['workerPayables'][0]['grossPayableSyp'])->toBe($replacement ? '51000.00' : ($workers === 1 ? '201000.00' : '101000.00'))
-        ->and($state['supervisorPayableSyp'])->toBe($replacement ? '15000.00' : ($workers === 1 ? '0.00' : '2250.00'))
+        ->and($state['supervisorPayableSyp'])->toBe($workers === 1 ? '0.00' : '3375.00')
         ->and($state['commissionReceivableSyp'])->toBe('20000.00')
         ->and($state['paymentStatus'])->toBe('pending');
     $beneficiary = array_key_first($state['expectedPayoutsCents']);
@@ -951,13 +954,9 @@ test('cash reconciliation requires linked signed price, closed work, distinct ve
     expect($visit->fresh()->payment_status)->toBe('pending');
     if ($replacement) {
         $this->actingAs($admin);
-        expect($state['remainingFundingGapSyp'])->toBe('6000.00');
-        expect(fn () => $service->record($booking->id, $visit->id, 'payout', $beneficiary, $payable, 'QA-payout', $evidence))
+        expect($state['remainingFundingGapSyp'])->toBe('0.00');
+        expect(fn () => $service->record($booking->id, $visit->id, 'funding_topup', 'treasury', '6000.00', 'QA-topup', $evidence))
             ->toThrow(DomainException::class, 'V3_CASH_MOVEMENT_NOT_ALLOWED');
-        $service->record($booking->id, $visit->id, 'funding_topup', 'treasury', '6000.00', 'QA-topup', $evidence);
-        expect(fn () => $service->verify($booking->id, $visit->id, 'QA-topup', '6000.00'))->toThrow(DomainException::class);
-        $this->actingAs($reviewer);
-        expect($service->verify($booking->id, $visit->id, 'QA-topup', '6000.00')['remainingFundingGapSyp'])->toBe('0.00');
     }
     foreach ($state['expectedPayoutsCents'] as $beneficiary => $cents) {
         $payable = Modules\Cleaning\Services\CleaningV3CashSettlementBasis::money($cents);
@@ -976,7 +975,7 @@ test('cash reconciliation requires linked signed price, closed work, distinct ve
     expect($summary['status'])->toBe('settled')->and($summary['finalAmountSyp'])->toBe($due)
         ->and($summary['collectedAmountSyp'])->toBe($due)->and($summary['refundedAmountSyp'])->toBe('0.00')
         ->and(array_keys($summary))->not->toContain('workerPayables', 'movements', 'collectionReference');
-    expect(DB::table('cleaning_v3_cash_movements')->count())->toBe($replacement ? 7 : ($workers === 1 ? 2 : 4))
+    expect(DB::table('cleaning_v3_cash_movements')->count())->toBe($replacement ? 6 : ($workers === 1 ? 2 : 4))
         ->and(DB::table('cleaning_visit_funding_reservations')->count())->toBe(0);
     if ($workers === 2) {
         $this->actingAs($admin);
@@ -1353,7 +1352,7 @@ test('Sham Cash cleaning verifies a real recurring quote before creating indepen
     Illuminate\Support\Facades\Http::assertSentCount(1);
 })->with([[false, false], [true, false], [false, true]]);
 
-test('Sham Cash cleaning revisions charge only exact increases and reserve exact reductions without new bookings', function (): void {
+test('Sham Cash automatically admitted bookings reject pending revisions', function (): void {
     [, $draft] = adminCashCatalogFixture();
     $key = cleaningPaymentSandboxFixture();
     $version = app(CleaningV3AdminCatalogPublication::class)->publish($draft,
@@ -1396,53 +1395,16 @@ test('Sham Cash cleaning revisions charge only exact increases and reserve exact
     $receipt = $finalizer->finalize($payment['checkoutId']);
     $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($receipt['bookingId']);
     $visit = $booking->sessions()->sole();
-    $total = $initial['snapshot']['totalWithAdditionalWorkerFees'];
+    expect($booking->fresh()->property_details['v3_admission_hold'])->toBeFalse();
     $form['answers']['qa.room'] = 3;
-    $increase = $issue($form, ['revisionBookingId' => $booking->id, 'expectedPriceRevision' => 1]);
-    $stale = $issue($form, ['revisionBookingId' => $booking->id, 'expectedPriceRevision' => 1]);
-    $increasePayment = $start($increase);
-    $this->postJson('/api/v1/user/cleaning/orders/'.$booking->id.'/cancel', ['reason' => 'QA pending change'])
-        ->assertConflict()->assertJsonPath('code', 'PAYMENT_ALREADY_PENDING');
-    expect(DB::table('customer_payment_refunds')->count())->toBe(0);
-    expect($increasePayment['amount'])->toBe(bcsub($increase['snapshot']['totalWithAdditionalWorkerFees'], $total, 2))
-        ->and($increasePayment['purpose'])->toBe('delta')
-        ->and((int) $visit->fresh()->price_revision)->toBe(1);
-    expect($finalizer->finalize($increasePayment['checkoutId']))->toBeNull();
-    cleaningPaymentVerifiedEvent($increasePayment, $key, 4, 441002);
-    $increased = $finalizer->finalize($increasePayment['checkoutId']);
-    expect($increased['bookingId'])->toBe($booking->id)
-        ->and($finalizer->finalize($increasePayment['checkoutId']))->toBe($increased)
-        ->and((int) $visit->fresh()->price_revision)->toBe(2)
-        ->and($booking->fresh()->payment_checkout_id)->toBe($payment['checkoutId'])
-        ->and($booking->fresh()->payment_change_hold_id)->toBeNull();
-    $this->postJson('/api/v1/user/payments', [
-        'section' => 'cleaning', 'quoteId' => $stale['quoteId'],
-        'idempotencyKey' => (string) Illuminate\Support\Str::uuid(),
-    ])->assertConflict()->assertJsonPath('code', 'V3_PRICE_REVISION_FROZEN_OR_STALE');
-    expect(DB::table('customer_payment_checkouts')->where('quote_id', $stale['quoteId'])->exists())->toBeFalse();
-    $same = $issue($form, ['revisionBookingId' => $booking->id, 'expectedPriceRevision' => 2]);
-    $samePayment = $start($same);
-    expect($samePayment['amount'])->toBe('0.00')->and($samePayment['attemptId'])->toBeNull();
-    $finalizer->finalize($samePayment['checkoutId']);
-    expect((int) $visit->fresh()->price_revision)->toBe(3);
-    $form['answers']['qa.room'] = 1;
-    $reduce = $issue($form, ['revisionBookingId' => $booking->id, 'expectedPriceRevision' => 3]);
-    $reducePayment = $start($reduce);
-    expect($reducePayment['amount'])->toBe('0.00')->and($reducePayment['attemptId'])->toBeNull();
-    $finalizer->finalize($reducePayment['checkoutId']);
-    $newTotal = $reduce['snapshot']['totalWithAdditionalWorkerFees'];
-    expect((int) $visit->fresh()->price_revision)->toBe(4)
+    $form['expectedPricingFingerprint'] = $this->postJson('/api/v1/cleaning/v3/visit-plan/preview', $form)
+        ->assertOk()->json('data.commercialPricePreview.pricingFingerprint');
+    $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'revisionBookingId' => $booking->id,
+        'expectedPriceRevision' => 1, 'termsAccepted' => true, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
+        ->assertConflict()->assertJsonPath('code', 'V3_PENDING_REVISION_UNAVAILABLE');
+    expect((int) $visit->fresh()->price_revision)->toBe(1)
         ->and(DB::table('cleaning_bookings')->count())->toBe(1)
-        ->and(DB::table('cleaning_booking_sessions')->count())->toBe(1)
-        ->and(DB::table('customer_payment_attempts')->count())->toBe(2)
-        ->and(DB::table('customer_payment_allocations')->count())->toBe(4);
-    $evidence = DB::transaction(fn () => app(Modules\Cleaning\Services\CleaningCustomerPayment::class)->assertCollected($booking->fresh()));
-    expect($evidence['remaining'])->toBe($newTotal)
-        ->and($evidence['reserved'])->toBe(bcsub($increase['snapshot']['totalWithAdditionalWorkerFees'], $newTotal, 2))
-        ->and($evidence['refunded'])->toBe('0.00');
-    $this->postJson('/api/v1/user/cleaning/orders/'.$booking->id.'/cancel', ['reason' => 'QA cancellation'])->assertOk();
-    expect((float) DB::table('customer_payment_refunds')->sum('amount'))->toEqual((float) $increase['snapshot']['totalWithAdditionalWorkerFees']);
-    Illuminate\Support\Facades\Http::assertSentCount(2);
+        ->and(DB::table('customer_payment_refunds')->count())->toBe(0);
 });
 
 test('paid event extension or prepaid hourly worker collects the frozen hourly delta and applies it automatically', function (bool $expire, bool $hourly = false): void {
@@ -1660,6 +1622,8 @@ test('pending signed revision updates the same visit, preserves historical quote
         return [$quote, ['confirmation' => $confirmation, 'draft' => $form, 'termsAccepted' => true]];
     };
     [$first, $initial] = $issue($form);
+    expect($first['snapshot']['settlementBasis']['inclusiveCommission'])->toBeTrue();
+    $legacyManual = ($first['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false) === true;
     $url = '/api/v1/cleaning/v3/bookings';
     $pay = function (string $quoteId, int $tran) use ($paymentKey): array {
         $payment = $this->postJson('/api/v1/user/payments', ['section' => 'cleaning', 'quoteId' => $quoteId,
@@ -1675,6 +1639,18 @@ test('pending signed revision updates the same visit, preserves historical quote
     $created = $electronic ? $pay($first['quoteId'], 442001) : $this->postJson($url, $initial)->assertCreated()->json('data');
     $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($created['bookingId']);
     $visit = $booking->sessions()->firstOrFail();
+    if ($electronic) {
+        expect($booking->fresh()->property_details['v3_admission_hold'])->toBeFalse();
+        $form['appointments'][0]['visits'][0]['durationMinutes'] = 150;
+        $form['expectedPricingFingerprint'] = $this->postJson('/api/v1/cleaning/v3/visit-plan/preview', $form)
+            ->assertOk()->json('data.commercialPricePreview.pricingFingerprint');
+        $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'revisionBookingId' => $booking->id,
+            'expectedPriceRevision' => 1, 'termsAccepted' => true, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
+            ->assertConflict()->assertJsonPath('code', 'V3_PENDING_REVISION_UNAVAILABLE');
+        expect((int) $visit->fresh()->price_revision)->toBe(1);
+
+        return;
+    }
     $form['appointments'][0]['visits'][0]['requiredWorkers'] = 2;
     $form['appointments'][0]['visits'][0]['durationMinutes'] = 150;
     [$second, $amended] = $issue($form, ['revisionBookingId' => $booking->id, 'expectedPriceRevision' => 1]);
@@ -1719,8 +1695,8 @@ test('pending signed revision updates the same visit, preserves historical quote
             ->and($retiredReview['blockers'])->toContain('CUSTOMER_CASH_COLLECTION_RETIRED');
         config()->set('shamcash.cleaning_required', false);
     }
-    expect($review['paymentPolicyReady'])->toBe($manual);
-    if ($manual) {
+    expect($review['paymentPolicyReady'])->toBeFalse();
+    if ($legacyManual && ($second['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false)) {
         expect($review['blockers'])->not->toContain('CLEARED_FUNDING_SOURCE_INTEGRATION_REQUIRED');
     } else {
         expect($review['blockers'])->toContain('CLEARED_FUNDING_SOURCE_INTEGRATION_REQUIRED');
@@ -1731,7 +1707,7 @@ test('pending signed revision updates the same visit, preserves historical quote
     Sanctum::actingAs($admin);
     $requirement = $this->getJson($fundingUrl.'/funding-requirement')->assertOk()->assertJsonPath('data.verified', false)->json('data');
     $this->postJson($fundingUrl.'/funding-reservation', ['proof' => ['payload' => [], 'signature' => 'invalid']])->assertStatus(409);
-    if ($manual) {
+    if ($legacyManual && ($second['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false)) {
         expect($requirement['cashPricePayable'])->toBeTrue()->and($requirement['collectionMode'])->toBe('supervisor_manual');
         expect(DB::table('cleaning_visit_funding_reservations')->count())->toBe(0);
     } else {
@@ -1776,14 +1752,14 @@ test('pending signed revision updates the same visit, preserves historical quote
     expect($pricing->quoteForNextSeat($visit->fresh(), $worker, 0))->toBe($before);
     expect(fn () => $pricing->quoteForNextSeat($visit->fresh(), $worker, 2))
         ->toThrow(DomainException::class, 'V3_WORKER_SEAT_UNAVAILABLE');
-    if (! $manual) {
+    if (! ($second['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false)) {
         expect(fn () => DB::transaction(fn () => app(Modules\Cleaning\Services\CleaningV3PendingRevisionService::class)
             ->lock($customer->id, $booking->id, 2)))
             ->toThrow(DomainException::class, 'V3_REVISION_FUNDING_RECONCILIATION_REQUIRED');
     }
 
     // Verify the release gate, then exercise supervisor execution from an already-approved test state.
-    if ($manual) {
+    if ($legacyManual && ($second['snapshot']['settlementBasis']['visits']['visit']['commissionAdded'] ?? false)) {
         $admission = app(Modules\Cleaning\Services\CleaningV3OperationalAdmissionService::class);
         expect($admission->admit($booking->id)['admitted'])->toBeFalse();
         config()->set([
@@ -1909,8 +1885,8 @@ test('pending signed revision updates the same visit, preserves historical quote
     Sanctum::actingAs($supervisor);
     $this->getJson($ext.'/context')->assertOk()->assertJsonPath('data.canDecide', true)
         ->assertJsonPath('data.canConfirm', false);
-    $this->postJson($path.'/decision', ['decision' => 'approve'])->assertOk()->assertJsonPath('data.status', $manual ? 'applied' : 'crew_approved');
-    if ($manual) {
+    $this->postJson($path.'/decision', ['decision' => 'approve'])->assertOk()->assertJsonPath('data.status', $legacyManual ? 'applied' : 'crew_approved');
+    if ($legacyManual) {
         $this->postJson($path.'/decision', ['decision' => 'approve'])->assertOk()->assertJsonPath('data.status', 'applied');
         expect(DB::table('cleaning_v3_live_extension_quotes')->where('id', $offer['extensionId'])->value('applied_allocation_id'))->toBeNull();
         expect(DB::table('cleaning_v3_cash_movements')->count())->toBe(0);
@@ -1937,8 +1913,8 @@ test('pending signed revision updates the same visit, preserves historical quote
         $this->postJson($path.'/apply-funding', ['proof' => $replacement])->assertOk()->assertJsonPath('data.status', 'applied');
     }
     expect((int) $visit->fresh()->price_revision)->toBe(3)->and((float) $visit->fresh()->duration_hours)->toBe(3.0)
-        ->and(DB::table('cleaning_visit_funding_reservations')->whereNotNull('active_visit_id')->count())->toBe($manual ? 0 : 1)
-        ->and(DB::table('cleaning_visit_funding_reservations')->whereNotNull('released_at')->count())->toBe($manual ? 0 : 1);
+        ->and(DB::table('cleaning_visit_funding_reservations')->whereNotNull('active_visit_id')->count())->toBe($legacyManual ? 0 : 1)
+        ->and(DB::table('cleaning_visit_funding_reservations')->whereNotNull('released_at')->count())->toBe($legacyManual ? 0 : 1);
     if ($electronic) {
         expect($booking->fresh()->payment_change_hold_id)->toBeNull()
             ->and(DB::table('customer_payment_allocations')->where('target_type', 'cleaning_extension')->count())->toBe(1)
@@ -1950,7 +1926,7 @@ test('pending signed revision updates the same visit, preserves historical quote
     $this->postJson($fundingUrl.'/resume', ['commandKey' => 'stale-resume', 'expectedRevision' => 3])->assertStatus(409);
     $this->postJson($fundingUrl.'/resume', ['commandKey' => 'resume-extension', 'expectedRevision' => 4])
         ->assertOk()->assertJsonPath('data.state', 'running')->assertJsonPath('data.activeSeconds', 1200);
-    if ($manual) {
+    if ($legacyManual) {
         $this->travel(10)->minutes();
         $this->postJson($execution.'/finish')->assertOk()->assertJsonPath('data.status', 'awaiting_customer_completion');
         Sanctum::actingAs($customer);

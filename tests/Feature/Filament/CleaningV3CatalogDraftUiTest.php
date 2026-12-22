@@ -15,7 +15,7 @@ use Spatie\Permission\Models\Role;
 uses(RefreshDatabase::class);
 
 it('prepares and reviews prices inside booking definitions without a separate versions resource', function (): void {
-    $admin = User::factory()->create();
+    $admin = User::factory()->create(['is_active' => true]);
     $admin->assignRole(Role::findOrCreate('admin', 'web'));
     $this->actingAs($admin);
     $url = CleaningHomeTypeResource::getUrl('index', isAbsolute: false);
@@ -32,7 +32,7 @@ it('prepares and reviews prices inside booking definitions without a separate ve
 
 it('requires both catalog access and pricing review permission before rendering the editor', function (): void {
     $draft = CleaningV3CatalogVersion::query()->create(['title' => 'Restricted draft']);
-    $user = User::factory()->create();
+    $user = User::factory()->create(['is_active' => true]);
     $user->assignRole(Role::findOrCreate('catalog_definition_reader', 'web'));
     $user->givePermissionTo(Permission::findOrCreate('cleaning-home-types.view', 'web'));
     $this->actingAs($user);

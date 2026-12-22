@@ -8,9 +8,8 @@ use Illuminate\Http\JsonResponse;
 use Modules\Cleaning\Models\CleaningBanner;
 use Modules\Cleaning\Models\CleaningHomeType;
 use Modules\Cleaning\Models\CleaningEventType;
-use Modules\Cleaning\Models\CleaningV3CatalogVersion;
 use Modules\Cleaning\Services\CleaningBookingPresentation;
-use Modules\Cleaning\Services\CleaningV3AdminCatalogPublication;
+use Modules\Cleaning\Services\CleaningV3PublishedCatalog;
 use Modules\Cleaning\Support\CleaningCatalogIcons;
 use Modules\User\Http\Resources\UserCleaningBannerResource;
 use Modules\User\Http\Resources\UserCleaningHomeTypeResource;
@@ -19,23 +18,43 @@ final class UserCleaningHomeContentController
 {
     public function __invoke(): JsonResponse
     {
+        $version = app(CleaningV3PublishedCatalog::class)->current();
+        if ($version === null) {
+            return response()->json([
+                'success' => false,
+                'code' => 'V3_CATALOG_UNAVAILABLE',
+                'message' => 'The cleaning catalog has no verified publication.',
+            ], 503, ['Cache-Control' => 'private, no-store']);
+        }
+
+        $items = $version->items()->where('is_enabled', true)
+            ->orderBy('sort_order')->orderBy('id')->get();
+
         $banners = CleaningBanner::query()
             ->visibleNow()
+            ->forAudience('cleaning')
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
+
+        $occasionBanners = CleaningBanner::query()->visibleNow()->forAudience('occasion')
+            ->orderBy('sort_order')->orderBy('id')->get();
 
         $propertyTypes = CleaningHomeType::query()
             ->active()
             ->forSection(CleaningHomeType::SECTION_PROPERTY)
-            ->whereIn('booking_value', ['villa', 'office', 'apartment', 'studio', 'house'])
-            ->orderBy('sort_order')
-            ->orderBy('id')
-            ->get();
+            ->whereIn('id', $items->where('source_type', 'property')->pluck('source_id'))
+            ->get()->keyBy('id');
+        $propertyTypes = $items->where('source_type', 'property')
+            ->map(fn ($item) => $propertyTypes->get($item->source_id))->filter()->values();
 
-        $occasionTypes = CleaningEventType::query()->where('is_active', true)->with([
+        $events = CleaningEventType::query()->where('is_active', true)
+            ->whereIn('id', $items->where('source_type', 'event_type')->pluck('source_id'))->with([
             'fields' => fn ($query) => $query->where('is_active', true)->orderBy('sort_order'),
-        ])->orderBy('sort_order')->orderBy('id')->get()->map(function (CleaningEventType $event): array {
+        ])->get()->keyBy('id');
+        $occasionTypes = $items->where('source_type', 'event_type')
+            ->map(fn ($item) => $events->get($item->source_id))->filter()
+            ->map(function (CleaningEventType $event): array {
             $icon = $event->icon_key ?: $event->slug;
             return [
                 'id' => $event->id,
@@ -63,23 +82,18 @@ final class UserCleaningHomeContentController
         ]));
 
         // The hourly entry is a real service, not a locally invented option.
-        $hourlyService = null;
-        if (config('cleaning_v3_catalog.read_enabled', false)) {
-            $digest = CleaningV3AdminCatalogPublication::digest();
-            if (is_string($digest) && preg_match('/^[a-f0-9]{64}$/D', $digest)) {
-                $version = CleaningV3CatalogVersion::query()->where('status', CleaningV3CatalogVersion::PUBLISHED)
-                    ->where('published_digest', $digest)->whereNotNull('published_at')->latest('published_at')->first();
-                $hourly = $version?->items()->where('source_type', 'hourly_worker')->where('is_enabled', true)
-                    ->orderBy('sort_order')->first();
-                if ($hourly !== null) {
-                    $hourlyService = ['key' => $hourly->item_key, 'title' => $hourly->label_ar,
-                        'description' => $hourly->input_rules['descriptionAr'] ?? null];
-                }
-            }
-        }
+        $hourly = $items->firstWhere('source_type', 'hourly_worker');
+        $hourlyService = $hourly === null ? null : [
+            'key' => $hourly->item_key,
+            'title' => $hourly->label_ar,
+            'description' => $hourly->input_rules['descriptionAr'] ?? null,
+        ];
 
         return response()->json([
+            'catalogVersionKey' => $version->version_key,
+            'catalogRevision' => $version->published_digest,
             'banners' => UserCleaningBannerResource::collection($banners),
+            'occasionBanners' => UserCleaningBannerResource::collection($occasionBanners),
             'propertyTypes' => UserCleaningHomeTypeResource::collection($propertyTypes),
             'occasionTypes' => $occasionTypes,
             'presentation' => $presentation,

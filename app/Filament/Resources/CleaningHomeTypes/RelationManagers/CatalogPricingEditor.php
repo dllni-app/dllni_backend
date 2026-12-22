@@ -361,6 +361,43 @@ final class CatalogPricingEditor extends RelationManager
     private function pricingActions(): array
     {
         return [
+            Action::make('syncMissingCatalogDefinitions')
+                ->label('إضافة التعريفات الناقصة إلى مسودة V3')
+                ->icon('heroicon-o-arrow-path')
+                ->visible(fn (): bool => $this->editable())
+                ->authorize(fn (): bool => $this->editable())
+                ->requiresConfirmation()
+                ->modalDescription('تضاف التعريفات النشطة الناقصة كبنود معطلة للمراجعة. اضبط وحداتها وأسعارها ثم فعّلها قبل النشر.')
+                ->action(function (): void {
+                    $count = DB::transaction(function (): int {
+                        $version = CleaningV3CatalogVersion::query()
+                            ->whereKey($this->getOwnerRecord()->id)->lockForUpdate()->firstOrFail();
+                        $version->assertEditable();
+                        $count = 0;
+                        foreach (['property', 'room', 'special_service', 'event_type', 'material', 'equipment', 'hourly_worker'] as $type) {
+                            $existing = $version->items()->where('source_type', $type)->pluck('source_id')->all();
+                            foreach (self::sourceChoices($type) as $id => $label) {
+                                if (in_array((int) $id, array_map('intval', $existing), true)) {
+                                    continue;
+                                }
+                                $key = 'source.'.$type.'.'.$id;
+                                if ($version->items()->where('item_key', $key)->exists()) {
+                                    throw new \DomainException('V3_SOURCE_KEY_CONFLICT:'.$key);
+                                }
+                                $data = self::normalizeItemRules([
+                                    'item_key' => $key, 'source_type' => $type, 'source_id' => (int) $id,
+                                    'label_ar' => (string) $label, 'measurement_mode' => 'fixed',
+                                    'required' => false, 'is_enabled' => false, 'input_rules' => [],
+                                ]);
+                                $version->items()->create($data);
+                                $count++;
+                            }
+                        }
+
+                        return $count;
+                    });
+                    Notification::make()->title('تمت إضافة '.$count.' تعريفات إلى المسودة')->success()->send();
+                }),
             Action::make('importRoomAreaDefinitions')
                 ->label('استيراد إعدادات المساحات والمنشآت')
                 ->icon('heroicon-o-arrow-path')

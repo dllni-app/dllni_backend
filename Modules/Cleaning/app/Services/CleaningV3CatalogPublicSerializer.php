@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Cleaning\Services;
 
 use Modules\Cleaning\Models\CleaningV3CatalogVersion;
+use Modules\Cleaning\Models\CleaningDirtinessLevel;
 use Modules\Cleaning\Models\CleaningHomeType;
 use Modules\Cleaning\Models\CleaningRoomType;
 use Modules\Cleaning\Models\CleaningSpecialService;
@@ -40,10 +41,14 @@ final class CleaningV3CatalogPublicSerializer
             'event_type' => CleaningEventType::class,
         ] as $type => $model) {
             $ids = $enabled->where('source_type', $type)->pluck('source_id')->unique();
-            $sources[$type] = $ids->isEmpty() ? collect() : $model::query()->whereIn('id', $ids)->get()->keyBy('id');
+            $sources[$type] = $ids->isEmpty() ? collect() : $model::query()->whereIn('id', $ids)
+                ->when($type === 'special_service', fn ($query) => $query->with('category'))
+                ->get()->keyBy('id');
         }
+        $dirtLabels = CleaningDirtinessLevel::query()->where('is_active', true)
+            ->pluck('name', 'slug')->all();
         $items = $enabled
-            ->map(fn ($item): array => $this->item($item, $locale, ($sources[$item->source_type] ?? collect())->get($item->source_id)))
+            ->map(fn ($item): array => $this->item($item, $locale, ($sources[$item->source_type] ?? collect())->get($item->source_id), $dirtLabels))
             ->values()
             ->all();
 
@@ -77,7 +82,7 @@ final class CleaningV3CatalogPublicSerializer
         ];
     }
 
-    private function item(mixed $item, string $locale, mixed $source = null): array
+    private function item(mixed $item, string $locale, mixed $source = null, array $dirtLabels = []): array
     {
         $rules = is_array($item->input_rules) ? $item->input_rules : [];
         $defaultComponent = match ((string) $item->measurement_mode) {
@@ -99,6 +104,9 @@ final class CleaningV3CatalogPublicSerializer
             || ! app(CleaningV3TaskSplitPolicy::class)->valid($item);
         $label = $locale === 'en' && filled($item->label_en)
             ? (string) $item->label_en : (string) $item->label_ar;
+        if ($locale === 'ar' && ($source instanceof CleaningSpecialService || $source instanceof CleaningEventType)) {
+            $label = (string) $source->name;
+        }
         $description = $rules[$locale === 'en' ? 'descriptionEn' : 'descriptionAr']
             ?? $rules['descriptionAr'] ?? null;
         if ($source !== null && ! $source instanceof CleaningRoomType
@@ -149,6 +157,11 @@ final class CleaningV3CatalogPublicSerializer
             ] : []),
             ...($item->source_type === 'property' && isset($rules['propertyAreaPricing']) ? [
                 'roomDirtLevelKeys' => array_keys($rules['propertyAreaPricing']['dirt'] ?? []),
+                'roomDirtLevelLabels' => array_intersect_key($dirtLabels, $rules['propertyAreaPricing']['dirt'] ?? []),
+            ] : []),
+            ...($source instanceof CleaningSpecialService && $source->category?->is_active ? [
+                'categoryKey' => (string) $source->category->slug,
+                'categoryLabel' => (string) $source->category->name,
             ] : []),
             'sourceType' => (string) $item->source_type,
             ...($costOnlyMaterial ? ['costOnlyMaterial' => true] : []),

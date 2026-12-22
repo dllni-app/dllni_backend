@@ -14,6 +14,7 @@ final class UserCleaningBannersController
     {
         $banners = CleaningBanner::query()
             ->visibleNow()
+            ->forAudience('cleaning')
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();

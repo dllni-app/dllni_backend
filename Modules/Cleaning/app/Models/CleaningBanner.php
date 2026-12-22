@@ -16,6 +16,7 @@ final class CleaningBanner extends Model
     use HasFactory;
 
     protected $fillable = [
+        'audience',
         'title',
         'subtitle',
         'image_path',
@@ -45,6 +46,11 @@ final class CleaningBanner extends Model
         $url = Storage::disk('public')->url($this->image_path);
 
         return Str::startsWith($url, ['http://', 'https://']) ? $url : url($url);
+    }
+
+    public function scopeForAudience(Builder $query, string $audience): Builder
+    {
+        return $query->whereIn('audience', [$audience, 'all']);
     }
 
     public function scopeVisibleNow(Builder $query): Builder

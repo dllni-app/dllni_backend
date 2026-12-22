@@ -101,7 +101,7 @@ final class CleaningSpecialServiceResource extends Resource
                 'length' => __('cleaning_special_services.input_types.length'),
             ])->default('quantity'),
             TextInput::make('unit_code')->label(__('cleaning_special_services.fields.unit_code'))->maxLength(32),
-            TextInput::make('base_unit_price')->label(__('cleaning_special_services.fields.base_unit_price'))->numeric()->minValue(0)->required(),
+            TextInput::make('base_unit_price')->label('سعر الوحدة القديم')->helperText('سعر V3 يضبط في قواعد السعر والجهد داخل مسودة الكتالوج.')->numeric()->minValue(0)->required(),
             Toggle::make('supports_dirtiness')->label(__('cleaning_special_services.fields.supports_dirtiness'))->default(true),
             Select::make('dirtinessLevels')
                 ->relationship('dirtinessLevels', 'name')
@@ -148,7 +148,7 @@ final class CleaningSpecialServiceResource extends Resource
                 TextColumn::make('pricing_unit')->label(__('cleaning_special_services.fields.pricing_unit'))->badge()->formatStateUsing(fn (string $state): string => __('cleaning_special_services.pricing_units.'.$state))->sortable(),
                 TextColumn::make('category.name')->label(__('cleaning_special_services.fields.category'))->placeholder('—')->sortable(),
                 TextColumn::make('estimated_duration_minutes')->label(__('cleaning_special_services.fields.duration'))->suffix(' '.__('cleaning_special_services.fields.duration_short'))->sortable(),
-                TextColumn::make('base_unit_price')->label(__('cleaning_special_services.fields.base_unit_price'))->money(config('app.currency', 'SYP'))->sortable(),
+                TextColumn::make('base_unit_price')->label('سعر قديم')->money(config('app.currency', 'SYP'))->sortable()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('equipment.name')
                     ->label(__('cleaning_special_services.fields.equipment'))
                     ->listWithLineBreaks()
