@@ -70,9 +70,8 @@ final class CleaningBookingForm
                     TimePicker::make('scheduled_time')
                         ->label('وقت الخدمة (بتوقيت حلب)')
                         ->seconds(false)
-                        ->timezone((string) config('app.timezone', 'UTC'))
                         ->displayFormat('H:i')
-                        ->native(false)
+                        ->native()
                         ->required(),
                 ])
                 ->columns(2)
