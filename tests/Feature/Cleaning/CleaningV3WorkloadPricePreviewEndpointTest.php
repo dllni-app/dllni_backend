@@ -436,10 +436,10 @@ test('commercial price preview uses persisted transport and minimum once per app
         ->assertJsonPath('data.commercialPricePreview.totals.baseAmountSyp', '150000.00')
         ->assertJsonPath('data.commercialPricePreview.totals.travelAmountSyp', '3000.00')
         ->assertJsonPath('data.commercialPricePreview.totals.supervisorAmountSyp', '10000.00')
-        ->assertJsonPath('data.commercialPricePreview.totals.minimumTopUpSyp', '17000.00')
+        ->assertJsonPath('data.commercialPricePreview.totals.minimumTopUpSyp', '20000.00')
         ->assertJsonPath('data.commercialPricePreview.totals.discountAmountSyp', '15000.00')
         ->assertJsonPath('data.commercialPricePreview.totals.additionalWorkerFeeSyp', '150000.00')
-        ->assertJsonPath('data.commercialPricePreview.totals.totalAmountSyp', '315000.00')
+        ->assertJsonPath('data.commercialPricePreview.totals.totalAmountSyp', '318000.00')
         ->assertJsonPath('data.commercialPricePreview.canQuote', false)
         ->assertJsonPath('data.quoteId', null);
     $fingerprint = $preview->json('data.commercialPricePreview.pricingFingerprint');
@@ -452,10 +452,10 @@ test('commercial price preview uses persisted transport and minimum once per app
     $coupon->update(['discount_type' => 'percentage', 'discount_value' => 100, 'max_discount_amount' => 30000]);
     $this->postJson($url, $form)->assertOk()
         ->assertJsonPath('data.commercialPricePreview.totals.discountAmountSyp', '15000.00')
-        ->assertJsonPath('data.commercialPricePreview.totals.totalAmountSyp', '315000.00');
+        ->assertJsonPath('data.commercialPricePreview.totals.totalAmountSyp', '318300.00');
     $coupon->update(['discount_type' => 'fixed', 'discount_value' => 9999999]);
     $this->postJson($url, $form)->assertOk()
-        ->assertJsonPath('data.commercialPricePreview.totals.totalAmountSyp', '315000.00');
+        ->assertJsonPath('data.commercialPricePreview.totals.totalAmountSyp', '318300.00');
     $coupon->update(['max_platform_funding_amount' => 5000]);
     $this->postJson($url, $form)->assertOk()
         ->assertJsonPath('data.commercialPricePreview.totals.discountAmountSyp', '5000.00');

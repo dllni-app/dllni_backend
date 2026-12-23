@@ -52,7 +52,16 @@ final class CleaningV3CatalogPublicSerializer
             ->values()
             ->all();
 
+        // The live allowance is informational until the server issues a quote.
+        // Read the same setting used by commercial pricing, never a client default.
+        $financialSettings = \App\Models\CleaningFinancialSetting::query()->orderBy('id')->limit(2)->get();
+        $setting = $financialSettings->count() === 1 ? $financialSettings->first() : null;
+        $travelRate = $setting !== null && $setting->travel_markup_type === 'worker_allowance'
+            && is_numeric($setting->travel_markup_value) && (float) $setting->travel_markup_value >= 0
+            ? (string) $setting->travel_markup_value : null;
+
         return [
+            'travelAllowancePerWorkerSyp' => $travelRate,
             'schemaVersion' => 3,
             'rendererRevision' => 1,
             'catalogVersionKey' => (string) $version->version_key,

@@ -146,7 +146,6 @@ final class CleaningV3CommercialPricePreviewService
                 // Preserve exact published tariff amounts; legacy whole-lira
                 // rounding applies to transport and scheduled supervisor fee.
                 $eligible = bcadd(bcadd($base, $addons, 2), bcadd($eq, $supervisor, 2), 2);
-                $gross = bcadd($eligible, $travel, 2);
                 $rows[$key] = [
                     'appointmentKey' => $appointment['appointmentKey'], 'occurrenceKey' => $key,
                     'pricedWorkers' => $workers, 'baseAmountSyp' => $base, 'addonsAmountSyp' => $addons,
@@ -164,7 +163,8 @@ final class CleaningV3CommercialPricePreviewService
                     'eventRateMinutes' => $eventTariff !== null ? 60 : ($eventRate !== null ? 30 : null),
                 ];
                 $keys[] = $key;
-                $subtotal = bcadd($subtotal, $gross, 2);
+                // The minimum applies to service charges before the per-worker travel allowance.
+                $subtotal = bcadd($subtotal, $eligible, 2);
             }
             if ($event === null && bccomp($subtotal, $minimum, 2) < 0) {
                 $topUp = bcsub($minimum, $subtotal, 2);
