@@ -150,7 +150,17 @@ test('V3 customer preferences verify address revision, gender and own completed 
         ->assertJsonPath('data.preferencesCheck.genderPreference', 'any')
         ->assertJsonPath('data.preferencesCheck.excludedWorkerIds', [$worker->id])
         ->assertJsonPath('data.canCreateBooking', false);
-    $female = $this->postJson($url, [...$payload, 'preferences' => [...$selection, 'genderPreference' => 'female']])->assertOk();
+    $this->postJson($url, [...$payload, 'preferences' => [...$selection, 'genderPreference' => 'female']])
+        ->assertStatus(422)->assertJsonPath('code', 'V3_FEMALE_WORKER_CONFIRMATION_REQUIRED');
+    $safety = ['beneficiaryPresence' => 'female_present', 'pledgeAccepted' => true,
+        'pledgeVersion' => app(\Modules\User\Services\FemaleWorkerSafetyPolicyService::class)->version()];
+    foreach ([['pledgeAccepted' => false], ['beneficiaryPresence' => 'male_alone'], ['pledgeVersion' => 'old']] as $invalidSafety) {
+        $this->postJson($url, [...$payload, 'preferences' => [...$selection, 'genderPreference' => 'female',
+            'workEnvironmentConfirmation' => [...$safety, ...$invalidSafety]]])->assertStatus(422);
+    }
+    $female = $this->postJson($url, [...$payload, 'preferences' => [...$selection, 'genderPreference' => 'female',
+        'workEnvironmentConfirmation' => $safety]])->assertOk()
+        ->assertJsonPath('data.preferencesCheck.workEnvironmentConfirmation.pledgeAccepted', true);
     expect($female->json('data.draftFingerprint'))->not->toBe($first->json('data.draftFingerprint'));
     foreach ([
         ['addressId' => $otherAddress->id],

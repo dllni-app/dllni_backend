@@ -77,7 +77,7 @@ final class CleaningV3CustomerPreferences
         if ($lock && DB::transactionLevel() < 1) {
             throw new \DomainException('V3_BOOKING_TRANSACTION_REQUIRED');
         }
-        if (! is_array($input) || array_diff(array_keys($input), ['addressId', 'addressRevision', 'genderPreference', 'excludedWorkerIds', 'preferredWorkerIds']) !== []
+        if (! is_array($input) || array_diff(array_keys($input), ['addressId', 'addressRevision', 'genderPreference', 'excludedWorkerIds', 'preferredWorkerIds', 'workEnvironmentConfirmation']) !== []
             || ! is_int($input['addressId'] ?? null) || $input['addressId'] < 1
             || ! is_string($input['addressRevision'] ?? null)
             || ! is_string($input['genderPreference'] ?? null)
@@ -85,6 +85,23 @@ final class CleaningV3CustomerPreferences
             || ! is_array($input['excludedWorkerIds'] ?? null) || ! array_is_list($input['excludedWorkerIds'])
             || count($input['excludedWorkerIds']) > 100) {
             throw new CleaningV3VisitPlanException('preferences', 'V3_CUSTOMER_PREFERENCES_INVALID');
+        }
+        $confirmation = null;
+        if ($input['genderPreference'] === GenderPreference::Female->value) {
+            $policy = app(\Modules\User\Services\FemaleWorkerSafetyPolicyService::class);
+            $raw = $input['workEnvironmentConfirmation'] ?? null;
+            if (! is_array($raw) || array_diff(array_keys($raw), ['beneficiaryPresence', 'pledgeAccepted', 'pledgeVersion']) !== []
+                || ($raw['beneficiaryPresence'] ?? null) !== $policy::BENEFICIARY_FEMALE_PRESENT
+                || ($raw['pledgeAccepted'] ?? null) !== true || ($raw['pledgeVersion'] ?? null) !== $policy->version()) {
+                throw new CleaningV3VisitPlanException('workEnvironmentConfirmation', 'V3_FEMALE_WORKER_CONFIRMATION_REQUIRED');
+            }
+            $confirmation = [
+                'beneficiaryPresence' => $raw['beneficiaryPresence'],
+                'pledgeAccepted' => true,
+                'pledgeVersion' => $policy->version(),
+            ];
+        } elseif (isset($input['workEnvironmentConfirmation'])) {
+            throw new CleaningV3VisitPlanException('workEnvironmentConfirmation', 'V3_CUSTOMER_PREFERENCES_INVALID');
         }
         $ids = $input['excludedWorkerIds'];
         foreach ($ids as $id) {
@@ -120,6 +137,7 @@ final class CleaningV3CustomerPreferences
             'address' => $snapshot, 'genderPreference' => $input['genderPreference'],
             'excludedWorkerIds' => $ids, 'checked' => true, 'requiresActualWorkerConflictCheck' => true,
             ...($preferred !== [] ? ['preferredWorkerIds' => $preferred] : []),
+            ...($confirmation !== null ? ['workEnvironmentConfirmation' => $confirmation] : []),
         ];
     }
 }

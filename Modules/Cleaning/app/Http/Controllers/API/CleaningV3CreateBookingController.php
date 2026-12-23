@@ -286,7 +286,16 @@ final class CleaningV3CreateBookingController
                     'travel_fee' => $totals['travelAmountSyp'], 'total_price' => $totals['totalAmountSyp'],
                     'is_pricing_final' => true, 'terms_accepted' => true,
                 ]);
-                $booking->forceFill(['contract_version' => 'v3', 'catalog_version_id' => $catalog->id]);
+                $safety = $preferences['workEnvironmentConfirmation'] ?? null;
+                $booking->forceFill([
+                    'contract_version' => 'v3', 'catalog_version_id' => $catalog->id,
+                    'work_environment_beneficiary_presence' => $safety['beneficiaryPresence'] ?? null,
+                    'female_worker_safety_pledge_accepted' => $safety['pledgeAccepted'] ?? false,
+                    'female_worker_safety_pledge_accepted_at' => $safety !== null ? now() : null,
+                    'female_worker_safety_pledge_version' => $safety['pledgeVersion'] ?? null,
+                    'female_worker_safety_pledge_text' => $safety !== null
+                        ? app(\Modules\User\Services\FemaleWorkerSafetyPolicyService::class)->pledgeText() : null,
+                ]);
                 if ($payment !== null) {
                     if ($existingBooking === null) {
                         $booking->forceFill(['payment_checkout_id' => $payment->id]);
