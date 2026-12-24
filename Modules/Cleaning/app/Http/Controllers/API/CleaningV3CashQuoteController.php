@@ -20,9 +20,18 @@ final class CleaningV3CashQuoteController
 {
     public function __invoke(Request $request): JsonResponse
     {
-        $electronic = config('shamcash.cleaning_required') === true;
+        $dual = config('cleaning_v3_catalog.dual_payment_enabled', false) === true;
+        $method = $request->input('paymentMethod');
+        if ($dual && $method !== null && ! in_array($method, ['cash_on_delivery', 'sham_cash'], true)) {
+            return response()->json(['success' => false, 'code' => 'INVALID_PAYMENT_METHOD'], 422);
+        }
+        if (! $dual && $method !== null) {
+            return response()->json(['success' => false, 'code' => 'INVALID_PAYMENT_METHOD'], 422);
+        }
+        $electronic = $dual ? ($method ?? 'sham_cash') === 'sham_cash' : config('shamcash.cleaning_required') === true;
         $headers = ['Cache-Control' => 'private, no-store'];
-        if ((! $electronic && ! config('cleaning_v3_catalog.cash_quote_enabled', false))
+        if ((! $electronic && (! config('cleaning_v3_catalog.cash_quote_enabled', false)
+                || ($dual && ! config('cleaning_v3_catalog.cash_settlement_enabled', false))))
             || ($electronic && config('shamcash.checkout_enabled') !== true)
             || ! config('cleaning_v3_catalog.admin_publication_enabled', false)
             || ! config('cleaning_v3_catalog.new_quote_archive_enabled', false)
@@ -78,7 +87,7 @@ final class CleaningV3CashQuoteController
                     }
                     $amendment = ['bookingId' => $amends, 'previousQuoteId' => $oldQuote->id, 'previousRevision' => $revision];
                 }
-                $payload = $request->except(['idempotencyKey', 'revisionBookingId', 'expectedPriceRevision', 'termsAccepted']);
+                $payload = $request->except(['idempotencyKey', 'revisionBookingId', 'expectedPriceRevision', 'termsAccepted', 'paymentMethod']);
                 $previewRequest = $request->duplicate($payload, $payload);
                 if ($request->isJson()) {
                     $previewRequest->setJson(new \Symfony\Component\HttpFoundation\InputBag($payload));

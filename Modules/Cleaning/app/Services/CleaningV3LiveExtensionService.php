@@ -28,7 +28,7 @@ final class CleaningV3LiveExtensionService
         return DB::transaction(function () use ($bookingId, $visitId, $actor, $minutes, $priceRevision, $clockRevision, $command) {
             [$booking, $visit] = $this->lock($bookingId, $visitId);
             abort_unless(app(CleaningV3WorkClockAccessPolicy::class)->isCustomer($actor, $booking), 404);
-            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired($booking)) {
                 throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
             }
             if (! preg_match('/^[a-zA-Z0-9_.:-]{1,96}$/D', $command)) {
@@ -218,7 +218,7 @@ final class CleaningV3LiveExtensionService
             if ($booking->payment_checkout_id !== null) {
                 throw new DomainException('V3_PREPAID_EXTERNAL_FUNDING_NOT_REQUIRED');
             }
-            if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+            if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired($booking)) {
                 throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
             }
             [$original, $snapshot, $currentRow, $currentBasis, $revision] = $this->effectivePrice($booking, $visit);

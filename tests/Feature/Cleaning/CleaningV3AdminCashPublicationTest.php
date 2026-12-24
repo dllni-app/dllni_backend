@@ -1004,8 +1004,15 @@ test('published catalog refuses deactivated sources and readiness reports valid 
     expect($version->fresh()->status)->toBe('published');
 });
 
-test('confirmed cash booking persists one unpaid held order and exact visits, with safe retry', function (bool $withCoupon): void {
+test('confirmed cash booking persists one unpaid held order and exact visits, with safe retry', function (bool $withCoupon, bool $dual = false): void {
     [, $draft] = adminCashCatalogFixture();
+    if ($dual) {
+        config()->set([
+            'shamcash.cleaning_required' => true,
+            'cleaning_v3_catalog.dual_payment_enabled' => true,
+            'cleaning_v3_catalog.cash_settlement_enabled' => true,
+        ]);
+    }
     $asset = Modules\Cleaning\Models\CleaningSpecialServiceEquipment::query()->create([
         'name' => 'QA equipment', 'asset_code' => 'QA-BOOKING-TOOL', 'status' => 'available',
         'buffer_before_minutes' => 15, 'buffer_after_minutes' => 15, 'is_active' => true,
@@ -1060,7 +1067,9 @@ test('confirmed cash booking persists one unpaid held order and exact visits, wi
     $preview = $this->postJson($previewUrl, $form)->assertOk();
     expect($preview->json('data.draftFingerprint'))->not->toBe($withoutNotes->json('data.draftFingerprint'));
     $form['expectedPricingFingerprint'] = $preview->json('data.commercialPricePreview.pricingFingerprint');
-    $quote = $this->postJson('/api/v1/cleaning/v3/quotes', [...$form, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertOk()->json('data');
+    $quote = $this->postJson('/api/v1/cleaning/v3/quotes', [...$form,
+        ...($dual ? ['paymentMethod' => 'cash_on_delivery'] : []),
+        'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])->assertOk()->json('data');
     $confirmation = [
         'quoteId' => $quote['quoteId'], 'idempotencyKey' => $quote['idempotencyKey'],
         'requestHash' => $quote['requestHash'], 'quoteSignature' => $quote['signature'],
@@ -1079,7 +1088,15 @@ test('confirmed cash booking persists one unpaid held order and exact visits, wi
         ->assertJsonPath('data.paymentStatus', 'unpaid')->assertJsonPath('data.canDispatch', false)
         ->assertJsonPath('data.visits.0.occurrenceKey', 'visit')->json('data');
     $booking = Modules\Cleaning\Models\CleaningBooking::findOrFail($created['bookingId']);
-    expect($booking->property_details['notes'])->toBe($form['customerNotes']);
+    expect($booking->property_details['notes'])->toBe($form['customerNotes'])
+        ->and($booking->property_details['v3_payment_method'])->toBe('cash_on_delivery');
+    if ($dual) {
+        expect(App\Services\Payments\OperationalCustomerPayment::legacyCashRetired($booking))->toBeFalse();
+        $collection = App\Services\Payments\OperationalCustomerPayment::cleaning($booking);
+        expect($collection['method'])->toBe('cash_on_delivery')
+            ->and($collection['status'])->toBe('due_on_delivery')
+            ->and($collection['requiresCustomerCollection'])->toBeTrue();
+    }
     expect($booking->contract_version)->toBe('v3')
         ->and($booking->sessions()->count())->toBe(1)
         ->and($booking->sessions()->first()->total_price)->toEqual($withCoupon ? 188500.50 : 208500.50)
@@ -1120,7 +1137,7 @@ test('confirmed cash booking persists one unpaid held order and exact visits, wi
     $this->getJson('/api/v1/cleaning-bookings/'.$booking->id.'/schedule')->assertOk()
         ->assertJsonPath('data.v3CashSettlements.0.status', 'cancelled_unpaid')
         ->assertJsonPath('data.v3CashSettlements.0.finalAmountSyp', '0.00');
-})->with([false, true]);
+})->with([[false, false], [true, false], [false, true], [true, true]]);
 
 function cleaningPaymentSandboxFixture(): string
 {
@@ -1936,3 +1953,56 @@ test('pending signed revision updates the same visit, preserves historical quote
             ->and(DB::table('cleaning_v3_cash_movements')->count())->toBe(0);
     }
 })->with([[false, false], [true, false], [false, true]]);
+
+test('dual cleaning payment issues separate signed COD and Sham Cash quotes and rejects invalid method', function (): void {
+    [, $draft] = adminCashCatalogFixture();
+    config()->set([
+        'shamcash.cleaning_required' => true,
+        'shamcash.checkout_enabled' => true,
+        'cleaning_v3_catalog.dual_payment_enabled' => true,
+        'cleaning_v3_catalog.cash_quote_enabled' => true,
+        'cleaning_v3_catalog.cash_settlement_enabled' => true,
+        'cleaning_v3_catalog.new_booking_admission_enabled' => false,
+    ]);
+    $publication = app(CleaningV3AdminCatalogPublication::class);
+    $version = $publication->publish($draft, app(CleaningV3CatalogReviewManifestService::class)->fingerprint($draft));
+    $customer = User::factory()->create(['is_active' => true]);
+    Sanctum::actingAs($customer);
+    $address = Modules\User\Models\UserAddress::factory()->create([
+        'user_id' => $customer->id, 'street' => 'QA street', 'latitude' => '36.20', 'longitude' => '37.15',
+    ]);
+    $revision = $this->getJson('/api/v1/cleaning/v3/customer-preferences')->assertOk()->json('data.addresses.0.revision');
+    DB::table('cleaning_financial_settings')->delete();
+    App\Models\CleaningFinancialSetting::query()->create([
+        ...Modules\Cleaning\Support\CleaningRuntimeSettings::financialDefaults(),
+        'travel_markup_value' => 1000, 'cleaning_minimum_order_price' => 1000,
+        'supervisor_hourly_rate' => 5000, 'extension_rate_per_30_minutes' => 10000,
+    ]);
+    $form = [
+        'contractVersion' => 3, 'catalogVersionKey' => $version->version_key,
+        'catalogRevision' => $version->published_digest, 'cleaningMode' => 'regular',
+        'answers' => ['qa.room' => 2], 'pricingPreviewRequested' => true,
+        'preferences' => ['addressId' => $address->id, 'addressRevision' => $revision,
+            'genderPreference' => 'any', 'excludedWorkerIds' => []],
+        'appointments' => [['appointmentKey' => 'appointment', 'visits' => [[
+            'occurrenceKey' => 'visit', 'scheduledDate' => now('Asia/Damascus')->addDay()->toDateString(),
+            'scheduledTime' => '09:00', 'durationMinutes' => 120, 'requiredWorkers' => 1,
+        ]]]],
+    ];
+    $form['expectedPricingFingerprint'] = $this->postJson('/api/v1/cleaning/v3/visit-plan/preview', $form)
+        ->assertOk()->json('data.commercialPricePreview.pricingFingerprint');
+    $route = '/api/v1/cleaning/v3/quotes';
+    $this->postJson($route, [...$form, 'paymentMethod' => 'manual', 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
+        ->assertUnprocessable()->assertJsonPath('code', 'INVALID_PAYMENT_METHOD');
+    $cash = $this->postJson($route, [...$form, 'paymentMethod' => 'cash_on_delivery',
+        'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
+        ->assertOk()->assertJsonPath('data.paymentMethod', 'cash_on_delivery')
+        ->assertJsonPath('data.canCharge', false)->json('data');
+    $electronic = $this->postJson($route, [...$form, 'paymentMethod' => 'sham_cash',
+        'termsAccepted' => true, 'idempotencyKey' => (string) Illuminate\Support\Str::uuid()])
+        ->assertOk()->assertJsonPath('data.paymentMethod', 'sham_cash')
+        ->assertJsonPath('data.canSubmitPendingBooking', false)->json('data');
+    expect($cash['quoteId'])->not->toBe($electronic['quoteId'])
+        ->and(DB::table('cleaning_bookings')->count())->toBe(0)
+        ->and(DB::table('cleaning_booking_quotes')->count())->toBe(2);
+});

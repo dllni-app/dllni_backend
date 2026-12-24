@@ -292,7 +292,8 @@ final class CleaningV3CashSettlementService
 
     private function assertEnabled(): void
     {
-        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
+            && config('cleaning_v3_catalog.dual_payment_enabled', false) !== true) {
             throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
         }
         if (! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {

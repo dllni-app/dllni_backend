@@ -154,7 +154,8 @@ final class CleaningV3SupervisorCashAccountingService
                 ->orderByDesc('id')->limit(100)->get();
             $pending = [];
             foreach ($visits as $visit) {
-                if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+                if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
+                    && config('cleaning_v3_catalog.dual_payment_enabled', false) !== true) {
                     break;
                 }
                 if (data_get($visit->pricing_snapshot, 'settlementBasis.commissionAdded') !== true) {
@@ -184,7 +185,8 @@ final class CleaningV3SupervisorCashAccountingService
                     // not an actionable report from a guessed collector.
                 }
             }
-            return ['currency' => 'SYP', 'cashCollectionRetired' => \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired(), ...$totals, 'unreportedVisits' => $pending,
+            return ['currency' => 'SYP', 'cashCollectionRetired' => \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
+                    && config('cleaning_v3_catalog.dual_payment_enabled', false) !== true, ...$totals, 'unreportedVisits' => $pending,
                 'reports' => $rows->take(100)->map(fn ($row) => ['visitId' => (int) $row->visit_id,
                     'bookingId' => (int) $row->booking_id, 'bookingNumber' => (string) $row->booking_number,
                     'scheduledDate' => $row->scheduled_date === null ? null : substr((string) $row->scheduled_date, 0, 10),
@@ -247,7 +249,8 @@ final class CleaningV3SupervisorCashAccountingService
 
     private function enabled(): void
     {
-        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
+                    && config('cleaning_v3_catalog.dual_payment_enabled', false) !== true) {
             throw new DomainException('CUSTOMER_CASH_COLLECTION_RETIRED');
         }
         if (! config('cleaning_v3_catalog.cash_settlement_enabled', false)) {

@@ -29,7 +29,7 @@ final class CleaningV3OperationalAdmissionReview
             if ($booking->payment_change_hold_id !== null) {
                 $issues[] = 'PAYMENT_ALREADY_PENDING';
             }
-            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+            if ($booking->payment_checkout_id === null && \App\Services\Payments\OperationalCustomerPayment::legacyCashRetired($booking)) {
                 $issues[] = 'CUSTOMER_CASH_COLLECTION_RETIRED';
             }
             if ($booking->status->value !== 'pending' || data_get($booking->property_details, 'v3_admission_hold') !== true) {

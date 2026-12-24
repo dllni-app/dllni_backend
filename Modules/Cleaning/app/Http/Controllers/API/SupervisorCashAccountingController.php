@@ -23,7 +23,8 @@ final class SupervisorCashAccountingController
 
     public function report(Request $request, int $booking, int $visit, CleaningV3SupervisorCashAccountingService $service): JsonResponse
     {
-        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()) {
+        if (\App\Services\Payments\OperationalCustomerPayment::legacyCashRetired()
+            && config('cleaning_v3_catalog.dual_payment_enabled', false) !== true) {
             return response()->json(['code' => 'CUSTOMER_CASH_COLLECTION_RETIRED',
                 'message' => 'تم إيقاف تحصيل مبالغ العملاء نقداً.'], 409, ['Cache-Control' => 'private, no-store']);
         }

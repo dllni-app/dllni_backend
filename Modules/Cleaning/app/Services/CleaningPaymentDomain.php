@@ -26,7 +26,8 @@ final class CleaningPaymentDomain implements PaymentCheckoutDomain
 
     public function prepare(int $userId, string $quoteId, string $checkoutId): array
     {
-        if (config('shamcash.cleaning_required') !== true
+        if ((config('shamcash.cleaning_required') !== true
+                && config('cleaning_v3_catalog.dual_payment_enabled', false) !== true)
             || ! config('cleaning_v3_catalog.new_booking_admission_enabled', false)
             || ! config('cleaning_v3_catalog.admin_publication_enabled', false)) {
             throw new HttpException(503, 'PAYMENT_UNAVAILABLE');

@@ -78,7 +78,10 @@ final class CleaningV3CreateBookingController
     public function __invoke(Request $request): JsonResponse
     {
         app(\App\Services\Fines\CustomerFineService::class)->assertDirectOrderAllowed((int) $request->user()->id);
-        if (config('shamcash.cleaning_required') === true) {
+        if (config('shamcash.cleaning_required') === true
+            && ! (config('cleaning_v3_catalog.dual_payment_enabled', false) === true
+                && config('cleaning_v3_catalog.cash_quote_enabled', false)
+                && config('cleaning_v3_catalog.cash_settlement_enabled', false))) {
             return response()->json(['success' => false, 'code' => 'PAYMENT_REQUIRED'], 409, ['Cache-Control' => 'private, no-store']);
         }
         if (! config('cleaning_v3_catalog.new_booking_admission_enabled', false)
@@ -244,6 +247,7 @@ final class CleaningV3CreateBookingController
                     ] : []),
                     'v3_admission_hold' => true, 'v3_acceptance_hash' => $acceptanceHash,
                     'v3_current_quote_id' => $quote->id, 'v3_quote_accepted_at' => $acceptedAt,
+                    'v3_payment_method' => $snapshot['paymentMethod'],
                     'v3_answers' => $answers, 'v3_scope_selections' => $draft['scopeSelections'] ?? [],
                     ...($propertyItem?->source_type === 'property' && isset($propertyItem->input_rules['propertyAreaPricing']) ? [
                         'v3_property_key' => $propertyItem->item_key,

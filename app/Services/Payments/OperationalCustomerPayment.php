@@ -17,15 +17,25 @@ use Modules\Supermarket\Models\SmOrder;
  */
 final class OperationalCustomerPayment
 {
-    public static function legacyCashRetired(): bool
+    public static function legacyCashRetired(?CleaningBooking $booking = null): bool
     {
+        // Keep historic cash orders retired. Only a newly signed, server-recorded
+        // V3 COD booking may participate in the separately gated cash workflow.
+        if ($booking !== null && $booking->contract_version === 'v3'
+            && $booking->payment_checkout_id === null
+            && data_get($booking->property_details, 'v3_payment_method') === 'cash_on_delivery'
+            && config('cleaning_v3_catalog.dual_payment_enabled', false) === true
+            && config('cleaning_v3_catalog.cash_quote_enabled', false) === true
+            && config('cleaning_v3_catalog.cash_settlement_enabled', false) === true) {
+            return false;
+        }
         return (bool) config('shamcash.cleaning_required', false);
     }
 
     /** New legacy assignments and price changes cannot create collection obligations at cutover. */
     public static function assertLegacyCleaningMutationAllowed(CleaningBooking $booking): void
     {
-        if (self::legacyCashRetired() || $booking->payment_checkout_id !== null) {
+        if (self::legacyCashRetired($booking) || $booking->payment_checkout_id !== null) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'payment' => ['CUSTOMER_CASH_COLLECTION_RETIRED'],
             ]);
@@ -56,6 +66,17 @@ final class OperationalCustomerPayment
                     'requiresCustomerCollection' => false,
                 ];
             }, 3));
+        }
+
+        if (data_get($booking->property_details, 'v3_payment_method') === 'cash_on_delivery'
+            && ! self::legacyCashRetired($booking)) {
+            $visits = $booking->sessions()->get(['payment_status']);
+            $settled = $visits->isNotEmpty() && $visits->every(fn ($visit) => $visit->payment_status === 'settled');
+            return self::label([
+                'method' => 'cash_on_delivery',
+                'status' => $settled ? 'cash_collected' : 'due_on_delivery',
+                'requiresCustomerCollection' => ! $settled,
+            ]);
         }
 
         return self::label(self::legacy());
@@ -135,6 +156,8 @@ final class OperationalCustomerPayment
     {
         return $payment + ['labelAr' => match ($payment['status']) {
             'paid' => 'مدفوع عبر شام كاش',
+            'due_on_delivery' => 'الدفع عند التسليم — المبلغ غير محصّل',
+            'cash_collected' => 'تم تحصيل الدفع عند التسليم',
             'no_charge' => 'لا مبلغ مستحق على العميل',
             'refund_pending' => 'استرداد قيد المعالجة',
             'refunded' => 'تم استرداد المبلغ',
