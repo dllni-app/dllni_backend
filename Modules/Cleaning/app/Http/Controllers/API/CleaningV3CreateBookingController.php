@@ -399,7 +399,8 @@ final class CleaningV3CreateBookingController
                 // existing admission service. Supervisor assignment and
                 // inventory handover are not prerequisites for worker search.
                 foreach ($bookings as $confirmedBooking) {
-                    if ($payment === null) {
+                    if ($payment === null
+                        && ! \App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($confirmedBooking)) {
                         $admission = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)
                             ->admitAutomatically((int) $confirmedBooking->id);
                         if (! $admission['approved']) {

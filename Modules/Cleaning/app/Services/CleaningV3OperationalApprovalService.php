@@ -87,6 +87,14 @@ final class CleaningV3OperationalApprovalService
             $details['v3_operational_admitted_at'] = $now->toIso8601String();
             // Avoid legacy booking-level pricing, commission and notifications.
             $booking->forceFill(['property_details' => $details, 'search_started_at' => $now])->saveQuietly();
+            if (\App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)) {
+                $allocation = app(CleaningV3MaterialPreparation::class)->allocate($booking);
+                if ($allocation === 'shortage') {
+                    \Illuminate\Support\Facades\Log::warning('Admitted COD cleaning booking has a material stock shortage.', [
+                        'booking_id' => $bookingId,
+                    ]);
+                }
+            }
             foreach ($visits as $visit) {
                 app(CleaningV3VisitDispatchService::class)->openSearch($visit, $now);
             }

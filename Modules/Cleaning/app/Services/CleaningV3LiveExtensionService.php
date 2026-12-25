@@ -55,6 +55,8 @@ final class CleaningV3LiveExtensionService
                 app(CleaningCustomerPayment::class)->assertCollected($booking);
             } elseif ($cashPolicy->applies($basis)) {
                 $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
+            } elseif (\App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)) {
+                app(CleaningV3OperationalFundingService::class)->assertGuardedCashOnDeliveryPayable($booking, $visit, $snapshot, $row, $basis, $obligations);
             } else {
                 app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision, $digest, $obligations);
             }
@@ -197,7 +199,9 @@ final class CleaningV3LiveExtensionService
                 'decision_mac' => $this->mac('crew', [$row->customer_confirmation_mac, (int) $actor->id, $status, $at]),
                 'updated_at' => now(),
             ]);
-            if ($status === 'crew_approved' && $booking->payment_checkout_id === null && ($p['price']['basis']['commissionAdded'] ?? false) === true) {
+            if ($status === 'crew_approved' && $booking->payment_checkout_id === null
+                && (($p['price']['basis']['commissionAdded'] ?? false) === true
+                    || \App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking))) {
                 return $this->applyApproved($bookingId, $visitId, $id, null);
             }
             return $this->present($this->find($visitId, $id));
@@ -417,7 +421,7 @@ final class CleaningV3LiveExtensionService
             $row = $this->find($visitId, $id);
             $p = $this->payload($row);
             if ($row->status === 'applied') {
-                $this->assertApplied($row);
+                $this->assertApplied($row, $booking);
                 return $this->present($row);
             }
             $this->assertCurrent($row, $p, $booking, $visit, 'crew_approved');
@@ -458,6 +462,13 @@ final class CleaningV3LiveExtensionService
                 $cashPolicy->assertPayable($booking, $visit, $price['row'], $price['basis'], $obligations);
                 if ($proof !== null) {
                     throw new DomainException('V3_SUPERVISOR_CASH_EXTERNAL_FUNDING_NOT_REQUIRED');
+                }
+            } elseif (\App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)) {
+                $fundingService = app(CleaningV3OperationalFundingService::class);
+                $fundingService->assertGuardedCashOnDeliveryPayable($booking, $visit, $snapshot, $currentRow, $currentBasis, $oldObligations);
+                $fundingService->assertGuardedCashOnDeliveryPayable($booking, $visit, $snapshot, $price['row'], $price['basis'], $obligations);
+                if ($proof !== null) {
+                    throw new DomainException('V3_COD_EXTERNAL_FUNDING_NOT_REQUIRED');
                 }
             } else {
                 if ($proof === null) {
@@ -520,7 +531,7 @@ final class CleaningV3LiveExtensionService
             ->orderBy('applied_revision')->lockForUpdate()->get();
         foreach ($history as $extension) {
             $p = $this->payload($extension);
-            $this->assertApplied($extension);
+            $this->assertApplied($extension, $booking);
             if ($booking->payment_checkout_id !== null) {
                 $paidAllocation = $this->assertElectronicDeltaCollected($booking, $extension, $p);
                 if ($extension->applied_allocation_id !== $paidAllocation->id) {
@@ -650,11 +661,13 @@ final class CleaningV3LiveExtensionService
         }
     }
 
-    private function assertApplied(object $row): void
+    private function assertApplied(object $row, ?CleaningBooking $booking = null): void
     {
         $this->assertCustomerConsent($row);
         $this->assertCrewConsent($row, 'crew_approved');
-        $manual = ($this->payload($row)['price']['basis']['commissionAdded'] ?? false) === true;
+        $manual = ($this->payload($row)['price']['basis']['commissionAdded'] ?? false) === true
+            || ($booking !== null && $booking->payment_checkout_id === null
+                && data_get($booking->property_details, 'v3_payment_method') === 'cash_on_delivery');
         if ($row->status !== 'applied' || $row->applied_at === null || ($row->applied_allocation_id === null && ! $manual)
             || (int) $row->applied_revision !== (int) $row->next_revision || ! hash_equals((string) $row->applied_mac,
                 $this->mac($row->applied_allocation_id === null ? 'applied-cash' : 'applied', [$row->decision_mac, $row->applied_allocation_id, (string) $row->applied_at, (int) $row->applied_revision]))) {

@@ -200,7 +200,8 @@ final class CleaningV3DailyBookingProjection
     public function canCancelBeforeWork(CleaningBooking $booking, CleaningBookingSession $visit): bool
     {
         $held = data_get($booking->property_details, 'v3_admission_hold') === true;
-        $paidSearch = $booking->payment_checkout_id !== null
+        $paidSearch = ($booking->payment_checkout_id !== null
+                || \App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking))
             && app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking, $visit);
         return (int) $visit->cleaning_booking_id === (int) $booking->id
             && $booking->status->value === 'pending'

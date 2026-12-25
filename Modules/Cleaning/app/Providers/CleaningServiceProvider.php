@@ -44,6 +44,7 @@ final class CleaningServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(\Modules\Cleaning\Services\CleaningPaymentDomain::class);
+        $this->app->scoped(\Modules\Cleaning\Services\CleaningV3AdminBookingDetailsPresenter::class);
         $this->app->bind('customer-payment.domain.cleaning', fn ($app) => $app->make(\Modules\Cleaning\Services\CleaningPaymentDomain::class));
         $this->app->bind(\Modules\Cleaning\Services\CleaningV3ReleaseReadiness::class,
             \Modules\Cleaning\Services\CleaningV3ReleaseReadinessAuditService::class);

@@ -43,6 +43,19 @@ final class CleaningV3OperationalFundingService
                 'collectionMode' => 'supervisor_manual', 'verified' => false, 'cashPricePayable' => $payable,
                 'blocker' => $reason];
         }
+        if (\App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)) {
+            $payable = false;
+            try {
+                $this->assertGuardedCashOnDeliveryPayable($booking, $visit, $snapshot, $row, $basis, $obligations);
+                $payable = true;
+            } catch (DomainException $e) {
+                $reason = $e->getMessage();
+            }
+            return ['bookingId' => (int) $booking->id, 'visitId' => (int) $visit->id, 'quoteId' => $quote->id,
+                'pricingRevision' => $revision, 'pricingDigest' => $digest, 'currency' => 'SYP', ...$obligations,
+                'collectionMode' => 'cash_on_delivery', 'verified' => false, 'cashPricePayable' => $payable,
+                'blocker' => $reason];
+        }
         try {
             app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision, $digest, $obligations);
             $verified = true;
@@ -52,6 +65,40 @@ final class CleaningV3OperationalFundingService
         return ['bookingId' => (int) $booking->id, 'visitId' => (int) $visit->id, 'quoteId' => $quote->id,
             'pricingRevision' => $revision, 'pricingDigest' => $digest, 'currency' => 'SYP',
             ...$obligations, 'verified' => $verified, 'blocker' => $reason];
+    }
+
+    public function assertGuardedCashOnDeliveryPayable(
+        CleaningBooking $booking,
+        CleaningBookingSession $visit,
+        array $snapshot,
+        array $row,
+        array $basis,
+        array $obligations,
+    ): void {
+        if (! \App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)
+            || (int) $visit->cleaning_booking_id !== (int) $booking->id
+            || ($snapshot['paymentMethod'] ?? null) !== 'cash_on_delivery'
+            || ($snapshot['paymentStatus'] ?? null) !== 'unpaid'
+            || DB::transactionLevel() < 1) {
+            throw new DomainException('V3_COD_POLICY_REQUIRED');
+        }
+        if (DB::table('cleaning_visit_funding_reservations')->where('active_visit_id', $visit->id)->exists()) {
+            throw new DomainException('V3_TREASURY_EXISTING_RESERVATION_RECONCILIATION_REQUIRED');
+        }
+        $cents = CleaningV3CashSettlementBasis::cents(...);
+        $ordinary = $cents($row['totalAmountSyp']) - $cents($row['additionalWorkerFeeSyp']);
+        $required = $cents($obligations['requiredFundingSyp']);
+        if (($snapshot['settlementBasis']['inclusiveCommission'] ?? false) === true) {
+            $commission = CleaningV3CashSettlementBasis::workerCommissionCents(
+                $snapshot['settlementBasis'],
+                $basis,
+                $cents($row['baseAmountSyp']) + $cents($row['addonsAmountSyp']),
+            );
+            $required = max(0, $required - $commission);
+        }
+        if ($ordinary < $required) {
+            throw new DomainException('V3_COD_PRICE_SHORTFALL');
+        }
     }
 
     public static function payable(array $request): bool
@@ -86,6 +133,9 @@ final class CleaningV3OperationalFundingService
             }
             if (($request['collectionMode'] ?? null) === 'supervisor_manual') {
                 throw new DomainException('V3_SUPERVISOR_CASH_EXTERNAL_FUNDING_NOT_REQUIRED');
+            }
+            if (($request['collectionMode'] ?? null) === 'cash_on_delivery') {
+                throw new DomainException('V3_COD_EXTERNAL_FUNDING_NOT_REQUIRED');
             }
             $obligations = array_intersect_key($request, array_flip(['workerObligationSyp', 'supervisorObligationSyp', 'requiredFundingSyp']));
             app(CleaningV3VerifiedTreasuryReservationService::class)->reserve($booking, $visit, $request['quoteId'],

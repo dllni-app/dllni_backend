@@ -469,6 +469,8 @@ final class CleaningV3WorkClockCommandService
                     app(CleaningCustomerPayment::class)->assertCollected($booking);
                 } elseif ($cashPolicy->applies($basis)) {
                     $cashPolicy->assertPayable($booking, $visit, $row, $basis, $obligations);
+                } elseif (\App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)) {
+                    app(CleaningV3OperationalFundingService::class)->assertGuardedCashOnDeliveryPayable($booking, $visit, $snapshot, $row, $basis, $obligations);
                 } else {
                     app(CleaningV3VerifiedTreasuryReservationService::class)->assertVerified($booking, $visit, $quote->id, $revision, $digest, $obligations);
                 }

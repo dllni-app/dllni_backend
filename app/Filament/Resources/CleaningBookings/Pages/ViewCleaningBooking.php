@@ -364,23 +364,12 @@ final class ViewCleaningBooking extends ViewRecord
                     ->authorize(fn (): bool => \Modules\Cleaning\Services\CleaningV3CashSettlementService::authorized())
                     ->action(function (): void {
                         $review = app(\Modules\Cleaning\Services\CleaningV3OperationalAdmissionReview::class)->review((int) $this->record->id);
-                        $labels = [
-                            'BOOKING_NOT_PENDING_OPERATIONAL_REVIEW' => 'الحجز ليس قيد انتظار الاعتماد',
-                            'SIGNED_PRICE_OR_VISIT_MISMATCH' => 'عدم تطابق عرض السعر أو الزيارات',
-                            'VISIT_SCHEDULE_OR_ROSTER_REVIEW_REQUIRED' => 'المواعيد أو التعيينات تحتاج مراجعة',
-                            'WORKER_APK_MANIFEST_UNAVAILABLE' => 'نسخة العامل الموقعة غير مهيأة',
-                            'VISIT_PAYMENT_POLICY_REVIEW_REQUIRED' => 'سياسة دفع الزيارة تحتاج مراجعة',
-                            'V3_OPERATIONAL_APPROVAL_DISABLED' => 'اعتماد التشغيل معطل',
-                            'V3_COMMERCIAL_RELEASE_NOT_READY' => 'لم تكتمل بوابات الجاهزية للإطلاق',
-                            'CLEARED_FUNDING_SOURCE_INTEGRATION_REQUIRED' => 'مصدر تمويل المنصة المحقق غير مربوط بعد',
-                            'SIGNED_APK_ROLLOUT_AND_VISIT_EXECUTION_QA_REQUIRED' => 'يلزم إثبات توافق النسخ واختبار التنفيذ',
-                        ];
                         if ($review['canDispatch']) {
                             Notification::make()->title('الحجز مؤهل للمراجعة النهائية والاعتماد')
                                 ->success()->send();
                         } else {
                             Notification::make()->title('الحجز غير مؤهل للإرسال')
-                                ->body(implode(' | ', array_map(fn ($issue) => $labels[$issue] ?? $issue, $review['blockers'])))
+                                ->body(self::formatV3AdmissionBlockers($review['blockers']))
                                 ->warning()->persistent()->send();
                         }
                     }),
@@ -398,7 +387,7 @@ final class ViewCleaningBooking extends ViewRecord
                             $result = app(\Modules\Cleaning\Services\CleaningV3OperationalApprovalService::class)->approve((int) $this->record->id);
                             if (! $result['approved']) {
                                 Notification::make()->title('تعذر اعتماد التشغيل')
-                                    ->body(implode(' | ', $result['blockers']))->warning()->persistent()->send();
+                                    ->body(self::formatV3AdmissionBlockers($result['blockers']))->warning()->persistent()->send();
                                 return;
                             }
                             $this->record->refresh();
@@ -951,6 +940,29 @@ final class ViewCleaningBooking extends ViewRecord
         return $currency === '' || $currency === 'SYP'
             ? $formatted.' ل.س'
             : $formatted.' '.$currency;
+    }
+
+    /** @param array<int, string> $blockers */
+    private static function formatV3AdmissionBlockers(array $blockers): string
+    {
+        $labels = [
+            'PAYMENT_ALREADY_PENDING' => 'توجد عملية دفع معلقة لهذا الحجز',
+            'CUSTOMER_CASH_COLLECTION_RETIRED' => 'التحصيل النقدي غير مفعّل لهذا الحجز',
+            'BOOKING_NOT_PENDING_OPERATIONAL_REVIEW' => 'الحجز ليس قيد انتظار الاعتماد',
+            'SIGNED_PRICE_OR_VISIT_MISMATCH' => 'عدم تطابق عرض السعر أو الزيارات',
+            'VISIT_SCHEDULE_OR_ROSTER_REVIEW_REQUIRED' => 'المواعيد أو التعيينات تحتاج مراجعة',
+            'WORKER_APK_MANIFEST_UNAVAILABLE' => 'نسخة العامل الموقعة غير مهيأة',
+            'VISIT_PAYMENT_POLICY_REVIEW_REQUIRED' => 'سياسة دفع الزيارة تحتاج مراجعة',
+            'V3_OPERATIONAL_APPROVAL_DISABLED' => 'اعتماد التشغيل معطل',
+            'V3_COMMERCIAL_RELEASE_NOT_READY' => 'لم تكتمل بوابات الجاهزية للإطلاق',
+            'CLEARED_FUNDING_SOURCE_INTEGRATION_REQUIRED' => 'مصدر تمويل المنصة المحقق غير مربوط بعد',
+            'SIGNED_APK_ROLLOUT_AND_VISIT_EXECUTION_QA_REQUIRED' => 'يلزم إثبات توافق النسخ واختبار التنفيذ',
+            'V3_CASH_SETTLEMENT_PAUSED' => 'التسوية النقدية متوقفة حالياً في إعدادات النظام',
+            'V3_QA_PUBLICATION_NOT_READY' => 'نشر كتالوج الاختبار غير مكتمل',
+            'V3_QA_MANUAL_CASH_POLICY_REQUIRED' => 'سياسة الدفع في بيئة الاختبار غير مطابقة',
+        ];
+
+        return implode(' | ', array_map(static fn (string $issue): string => $labels[$issue] ?? $issue, $blockers));
     }
 
     private function canManageSupervisor(): bool

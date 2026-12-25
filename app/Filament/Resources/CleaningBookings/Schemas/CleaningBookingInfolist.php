@@ -18,6 +18,7 @@ use Modules\Cleaning\Models\CleaningBookingWorkerAssignment;
 use Modules\Cleaning\Services\CleaningBookingFinancialExposureService;
 use Modules\Cleaning\Services\CleaningBookingTeamPresentation;
 use Modules\Cleaning\Services\CleaningCouponPricingService;
+use Modules\Cleaning\Services\CleaningV3AdminBookingDetailsPresenter;
 use Modules\Cleaning\Services\CleaningV3DailyBookingProjection;
 use Modules\Cleaning\Services\CleaningV3DisplayFormatter;
 use Modules\User\Services\UserCleaningOrderEstimationService;
@@ -49,9 +50,30 @@ final class CleaningBookingInfolist
                             }),
                         TextEntry::make('booking_kind')
                             ->label('نوع الحجز')
-                            ->state(fn ($record): string => $record->dashboardKindLabel())
+                            ->state(fn (CleaningBooking $record): string => $record->contract_version === 'v3'
+                                && self::v3($record)['property']['cleaning_mode'] !== '—'
+                                ? self::v3($record)['property']['cleaning_mode']
+                                : $record->dashboardKindLabel())
                             ->badge()
                             ->color(fn ($record): string => $record->dashboardKindColor()),
+                        TextEntry::make('v3_admission_state')
+                            ->label('حالة الاعتماد التشغيلي')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['admission']['label'])
+                            ->badge()
+                            ->color(fn (CleaningBooking $record): string => self::v3($record)['admission']['color'])
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
+                        TextEntry::make('v3_payment_method_summary')
+                            ->label('طريقة الدفع')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['payment']['method_label'])
+                            ->badge()
+                            ->color(fn (CleaningBooking $record): string => self::v3($record)['payment']['method_color'])
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
+                        TextEntry::make('v3_payment_status_summary')
+                            ->label('حالة الدفع')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['payment']['status_label'])
+                            ->badge()
+                            ->color(fn (CleaningBooking $record): string => self::v3($record)['payment']['status_color'])
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
                         TextEntry::make('cancelled_at')
                             ->label('وقت الإلغاء')
                             ->formatStateUsing(fn ($state): string => self::dateTime($state))
@@ -71,14 +93,35 @@ final class CleaningBookingInfolist
                             ->columnSpanFull(),
                         TextEntry::make('property_type')
                             ->label('نوع العقار')
-                            ->formatStateUsing(fn (?string $state): string => self::propertyTypeLabel($state))
+                            ->formatStateUsing(fn (?string $state, CleaningBooking $record): string => $record->contract_version === 'v3'
+                                && filled(self::v3($record)['property']['label'])
+                                ? (string) self::v3($record)['property']['label']
+                                : self::propertyTypeLabel($state))
                             ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
+                        TextEntry::make('v3_dirtiness_summary')
+                            ->label('درجة الاتساخ')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['property']['dirtiness'])
+                            ->badge()
+                            ->color('warning')
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'
+                                && ! self::isEventAssistance($record)
+                                && self::v3($record)['property']['has_dirtiness']),
                         TextEntry::make('number_of_workers')
                             ->label('عدد العاملين')
                             ->formatStateUsing(fn ($state): string => self::integer($state)),
+                        TextEntry::make('v3_gender_preference')
+                            ->label('تفضيل جنس العمال')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['property']['gender_preference'])
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
+                        TextEntry::make('v3_supervision_summary')
+                            ->label('نظام الإشراف')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['property']['supervision'])
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
                         TextEntry::make('estimated_sqm')
                             ->label('المساحة التقديرية')
-                            ->formatStateUsing(fn ($state): string => self::integer($state))
+                            ->formatStateUsing(fn ($state, CleaningBooking $record): string => $record->contract_version === 'v3'
+                                ? self::v3($record)['property']['measured_area']
+                                : self::integer($state))
                             ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
                         TextEntry::make('estimated_hours')
                             ->label('المدة التقديرية')
@@ -94,10 +137,63 @@ final class CleaningBookingInfolist
                             ->formatStateUsing(fn ($state): string => self::time($state)),
                     ])
                     ->columns(2),
+                Section::make('العنوان وموقع الخدمة')
+                    ->schema([
+                        TextEntry::make('v3_location_name')
+                            ->label('اسم الموقع')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['location_name'])
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['location_name'])),
+                        TextEntry::make('v3_city')
+                            ->label('المدينة')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['city'])
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['city'])),
+                        TextEntry::make('v3_neighborhood')
+                            ->label('الحي')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['neighborhood'])
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['neighborhood'])),
+                        TextEntry::make('v3_street_address')
+                            ->label('العنوان')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['street'])
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['street'])),
+                        TextEntry::make('v3_building')
+                            ->label('البناء')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['building'])
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['building'])),
+                        TextEntry::make('v3_floor')
+                            ->label('الطابق')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['floor'])
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['floor'])),
+                        TextEntry::make('v3_address_mobile')
+                            ->label('هاتف الموقع')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['mobile'])
+                            ->copyable()
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['mobile'])),
+                        TextEntry::make('v3_coordinates')
+                            ->label('الموقع على الخريطة')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['coordinates'])
+                            ->url(fn (CleaningBooking $record): ?string => self::v3($record)['address']['map_url'], shouldOpenInNewTab: true)
+                            ->color('primary')
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['coordinates'])),
+                        TextEntry::make('v3_address_details')
+                            ->label('تفاصيل العنوان والإرشادات')
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['address']['details'])
+                            ->visible(fn (CleaningBooking $record): bool => filled(self::v3($record)['address']['details']))
+                            ->columnSpanFull(),
+                    ])
+                    ->columns(2)
+                    ->visible(fn (CleaningBooking $record): bool => self::hasAddressInfo($record)),
                 Section::make('تفاصيل المناسبة')
                     ->schema([
                         TextEntry::make('property_details.event_type')
                             ->label('نوع المناسبة')
+                            ->state(fn (CleaningBooking $record): ?string => data_get($record->property_details, 'event_type')
+                                ?? self::v3($record)['event']['label'] ?? null)
                             ->formatStateUsing(fn (?string $state): string => self::eventTypeLabel($state))
                             ->placeholder('-'),
                         TextEntry::make('property_details.guest_count')
@@ -107,6 +203,8 @@ final class CleaningBookingInfolist
                         TextEntry::make('property_details.custom_service')->label('الخدمة المخصصة')->placeholder('-'),
                         TextEntry::make('property_details.hours')
                             ->label('عدد الساعات')
+                            ->state(fn (CleaningBooking $record): mixed => data_get($record->property_details, 'hours')
+                                ?? self::v3($record)['event']['hours'] ?? $record->estimated_hours)
                             ->formatStateUsing(fn ($state): string => self::integer($state))
                             ->placeholder('-'),
                         TextEntry::make('property_details.special_requirement')->label('متطلب خاص')->placeholder('-'),
@@ -126,8 +224,150 @@ final class CleaningBookingInfolist
                             ->color('info')
                             ->placeholder('-')
                             ->columnSpanFull(),
+                        TextEntry::make('excluded_workers')
+                            ->label('العاملون المستبعدون')
+                            ->state(fn (CleaningBooking $record): array => self::v3($record)['workers']['excluded'])
+                            ->badge()
+                            ->color('danger')
+                            ->placeholder('-')
+                            ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'
+                                && self::v3($record)['workers']['excluded'] !== [])
+                            ->columnSpanFull(),
                     ])
                     ->columns(2),
+                Section::make('ملاحظات العميل')
+                    ->schema([
+                        TextEntry::make('customer_notes')
+                            ->hiddenLabel()
+                            ->state(fn (CleaningBooking $record): ?string => self::v3($record)['property']['notes'])
+                            ->columnSpanFull(),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => ! self::isEventAssistance($record)
+                        && filled(self::v3($record)['property']['notes'])),
+                Section::make('مواصفات العقار والطوابق')
+                    ->schema([
+                        RepeatableEntry::make('v3_property_specs')
+                            ->hiddenLabel()
+                            ->state(fn (CleaningBooking $record): array => self::v3($record)['property_specs'])
+                            ->schema([
+                                TextEntry::make('label')->label('البند')->weight('bold'),
+                                TextEntry::make('value')->label('القيمة'),
+                            ])
+                            ->columns(2),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'
+                        && ! self::isEventAssistance($record)
+                        && self::v3($record)['property_specs'] !== []),
+                Section::make('الغرف والمساحات المطلوبة')
+                    ->schema([
+                        RepeatableEntry::make('v3_rooms')
+                            ->hiddenLabel()
+                            ->state(fn (CleaningBooking $record): array => self::v3($record)['rooms'])
+                            ->schema([
+                                TextEntry::make('visit')
+                                    ->label('الزيارة')
+                                    ->visible(fn ($state): bool => filled($state)),
+                                TextEntry::make('name')->label('الغرفة')->weight('bold'),
+                                TextEntry::make('quantity')->label('العدد / الكمية'),
+                                TextEntry::make('size_or_area')->label('الحجم / المساحة'),
+                                TextEntry::make('cleaning_mode')->label('نوع التنظيف')->badge()->color('info'),
+                                TextEntry::make('dirtiness')->label('درجة الاتساخ')->badge()->color('warning'),
+                                TextEntry::make('scopes')->label('نطاق التنظيف'),
+                                TextEntry::make('effort')->label('المدة المقدرة'),
+                                TextEntry::make('price')->label('السعر')->weight('bold'),
+                            ])
+                            ->columns(['default' => 1, 'md' => 3, 'xl' => 4]),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'
+                        && ! self::isEventAssistance($record)
+                        && self::v3($record)['rooms'] !== []),
+                Section::make('الخدمات الإضافية والمواد والمعدات المطلوبة')
+                    ->schema([
+                        RepeatableEntry::make('v3_services')
+                            ->hiddenLabel()
+                            ->state(fn (CleaningBooking $record): array => self::v3($record)['services'])
+                            ->schema([
+                                TextEntry::make('visit')
+                                    ->label('الزيارة')
+                                    ->visible(fn ($state): bool => filled($state)),
+                                TextEntry::make('category')->label('التصنيف')->badge()->color('gray'),
+                                TextEntry::make('name')->label('البند')->weight('bold'),
+                                TextEntry::make('quantity')->label('الكمية'),
+                                TextEntry::make('cleaning_mode')->label('نوع التنظيف'),
+                                TextEntry::make('scopes')->label('النطاق'),
+                                TextEntry::make('price')->label('السعر')->weight('bold'),
+                            ])
+                            ->columns(['default' => 1, 'md' => 3, 'xl' => 4]),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'
+                        && self::v3($record)['services'] !== []),
+                Section::make('جدول الزيارات المجدولة')
+                    ->schema([
+                        RepeatableEntry::make('v3_visits_schedule')
+                            ->hiddenLabel()
+                            ->state(fn (CleaningBooking $record): array => self::v3($record)['visits'])
+                            ->schema([
+                                TextEntry::make('sequence')->label('الزيارة')->weight('bold'),
+                                TextEntry::make('date')->label('التاريخ'),
+                                TextEntry::make('time')->label('الوقت'),
+                                TextEntry::make('duration')->label('المدة المقدرة'),
+                                TextEntry::make('workers')->label('عدد العمال'),
+                                TextEntry::make('supervision')->label('الإشراف'),
+                                TextEntry::make('status')->label('الحالة')->badge()->color('info'),
+                                TextEntry::make('total')->label('المبلغ')->weight('bold'),
+                            ])
+                            ->columns(['default' => 1, 'md' => 2, 'xl' => 4]),
+                    ])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'
+                        && self::v3($record)['visits'] !== []),
+                Section::make('ملخص السعر والدفع')
+                    ->schema([
+                        TextEntry::make('summary_v3_base')
+                            ->label('قيمة الخدمة الأساسية')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['base']),
+                        TextEntry::make('summary_v3_special_services')
+                            ->label('الخدمات الإضافية')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['special_services'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_special_services']),
+                        TextEntry::make('summary_v3_materials')
+                            ->label('مواد التنظيف')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['materials'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_materials']),
+                        TextEntry::make('summary_v3_equipment')
+                            ->label('أجور المعدات')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['equipment'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_equipment']),
+                        TextEntry::make('summary_v3_supervisor')
+                            ->label('رسوم الإشراف')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['supervisor'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_supervisor']),
+                        TextEntry::make('summary_v3_minimum_top_up')
+                            ->label('تكملة الحد الأدنى للطلب')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['minimum_top_up'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_minimum_top_up']),
+                        TextEntry::make('summary_v3_additional_worker_fee')
+                            ->label('رسوم العمال الإضافيين')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['additional_worker_fee'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_additional_worker_fee']),
+                        TextEntry::make('summary_v3_travel')
+                            ->label('بدل المواصلات')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['travel']),
+                        TextEntry::make('summary_v3_coupon')
+                            ->label('خصم الكوبون')
+                            ->state(fn (CleaningBooking $record): string => trim(
+                                (self::v3($record)['pricing']['coupon_code'] ? self::v3($record)['pricing']['coupon_code'].' — ' : '')
+                                .self::v3($record)['pricing']['discount']
+                            ))
+                            ->color('success')
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_discount']),
+                        TextEntry::make('summary_v3_total')
+                            ->label('المبلغ الإجمالي')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['total'])
+                            ->weight('bold')
+                            ->color('primary'),
+                    ])
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
+                    ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
                 Section::make('الغرف المطلوبة')
                     ->schema([
                         RepeatableEntry::make('rooms')
@@ -149,7 +389,7 @@ final class CleaningBookingInfolist
                             ])
                             ->columns(2),
                     ])
-                    ->visible(fn ($record): bool => ! self::isEventAssistance($record) && $record->rooms()->exists()),
+                    ->visible(fn ($record): bool => $record->contract_version !== 'v3' && ! self::isEventAssistance($record) && $record->rooms()->exists()),
             ],
             'execution' => [
                 Section::make('أوقات التنفيذ')
@@ -207,12 +447,57 @@ final class CleaningBookingInfolist
                 Section::make(__('cleaning_admin.booking_workspace.detail_finance'))
                     ->description(__('cleaning_admin.booking_workspace.amount_explanation'))
                     ->schema([
+                        TextEntry::make('customer_payment_method')
+                            ->label('طريقة الدفع')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['payment']['method_label'])
+                            ->badge()
+                            ->color(fn (CleaningBooking $record): string => self::v3($record)['payment']['method_color']),
                         TextEntry::make('customer_collection_status')
                             ->label('حالة دفع العميل')
-                            ->state(fn (CleaningBooking $record): string => \App\Services\Payments\OperationalCustomerPayment::cleaning($record)['labelAr']),
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['payment']['status_label'])
+                            ->badge()
+                            ->color(fn (CleaningBooking $record): string => self::v3($record)['payment']['status_color']),
+                        TextEntry::make('v3_finance_base')
+                            ->label('قيمة الخدمة الأساسية')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['base']),
+                        TextEntry::make('v3_finance_special_services')
+                            ->label('الخدمات الإضافية')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['special_services'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_special_services']),
+                        TextEntry::make('v3_finance_materials')
+                            ->label('مواد التنظيف')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['materials'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_materials']),
+                        TextEntry::make('v3_finance_equipment')
+                            ->label('أجور المعدات')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['equipment'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_equipment']),
+                        TextEntry::make('v3_finance_supervisor')
+                            ->label('رسوم الإشراف')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['supervisor'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_supervisor']),
+                        TextEntry::make('v3_finance_minimum_top_up')
+                            ->label('تكملة الحد الأدنى للطلب')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['minimum_top_up'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_minimum_top_up']),
+                        TextEntry::make('v3_finance_additional_worker_fee')
+                            ->label('رسوم العمال الإضافيين')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['additional_worker_fee'])
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_additional_worker_fee']),
+                        TextEntry::make('v3_finance_travel')
+                            ->label('بدل المواصلات')
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['travel']),
+                        TextEntry::make('v3_finance_discount')
+                            ->label('خصم الكوبون')
+                            ->state(fn (CleaningBooking $record): string => trim(
+                                (self::v3($record)['pricing']['coupon_code'] ? self::v3($record)['pricing']['coupon_code'].' — ' : '')
+                                .self::v3($record)['pricing']['discount']
+                            ))
+                            ->color('success')
+                            ->visible(fn (CleaningBooking $record): bool => self::v3($record)['pricing']['has_discount']),
                         TextEntry::make('recorded_v3_booking_amount')
                             ->label(__('cleaning_admin.booking_workspace.amount'))
-                            ->state(fn (CleaningBooking $record): string => CleaningV3DisplayFormatter::money($record->getRawOriginal('total_price')))
+                            ->state(fn (CleaningBooking $record): string => self::v3($record)['pricing']['total'])
                             ->weight('bold'),
                         TextEntry::make('recorded_v3_worker_amount')
                             ->label(__('cleaning_admin.booking_workspace.assignment_amount'))
@@ -505,6 +790,10 @@ final class CleaningBookingInfolist
 
     private static function preferredWorkerNames(mixed $record): array
     {
+        if ($record instanceof CleaningBooking && $record->contract_version === 'v3') {
+            return self::v3($record)['workers']['preferred'];
+        }
+
         $names = collect();
 
         if ($record->preferredWorker !== null) {
@@ -523,6 +812,26 @@ final class CleaningBookingInfolist
             ->unique()
             ->values()
             ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private static function v3(CleaningBooking $record): array
+    {
+        return app(CleaningV3AdminBookingDetailsPresenter::class)->present($record);
+    }
+
+    private static function hasAddressInfo(CleaningBooking $record): bool
+    {
+        $address = self::v3($record)['address'];
+
+        return filled($address['location_name'])
+            || filled($address['city'])
+            || filled($address['neighborhood'])
+            || filled($address['street'])
+            || filled($address['building'])
+            || filled($address['floor'])
+            || filled($address['details'])
+            || filled($address['coordinates']);
     }
 
     private static function isEventAssistance(mixed $record): bool

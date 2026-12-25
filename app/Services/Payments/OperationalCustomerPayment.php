@@ -17,16 +17,22 @@ use Modules\Supermarket\Models\SmOrder;
  */
 final class OperationalCustomerPayment
 {
-    public static function legacyCashRetired(?CleaningBooking $booking = null): bool
+    public static function isGuardedV3CashOnDelivery(?CleaningBooking $booking = null): bool
     {
-        // Keep historic cash orders retired. Only a newly signed, server-recorded
-        // V3 COD booking may participate in the separately gated cash workflow.
-        if ($booking !== null && $booking->contract_version === 'v3'
+        return $booking !== null
+            && $booking->contract_version === 'v3'
             && $booking->payment_checkout_id === null
             && data_get($booking->property_details, 'v3_payment_method') === 'cash_on_delivery'
             && config('cleaning_v3_catalog.dual_payment_enabled', false) === true
             && config('cleaning_v3_catalog.cash_quote_enabled', false) === true
-            && config('cleaning_v3_catalog.cash_settlement_enabled', false) === true) {
+            && config('cleaning_v3_catalog.cash_settlement_enabled', false) === true;
+    }
+
+    public static function legacyCashRetired(?CleaningBooking $booking = null): bool
+    {
+        // Keep historic cash orders retired. Only a newly signed, server-recorded
+        // V3 COD booking may participate in the separately gated cash workflow.
+        if (self::isGuardedV3CashOnDelivery($booking)) {
             return false;
         }
         return (bool) config('shamcash.cleaning_required', false);

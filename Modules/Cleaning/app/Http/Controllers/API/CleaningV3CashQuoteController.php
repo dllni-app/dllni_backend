@@ -28,7 +28,11 @@ final class CleaningV3CashQuoteController
         if (! $dual && $method !== null) {
             return response()->json(['success' => false, 'code' => 'INVALID_PAYMENT_METHOD'], 422);
         }
-        $electronic = $dual ? ($method ?? 'sham_cash') === 'sham_cash' : config('shamcash.cleaning_required') === true;
+        $electronic = $dual
+            ? ($method !== null
+                ? $method === 'sham_cash'
+                : config('shamcash.checkout_enabled') === true)
+            : config('shamcash.cleaning_required') === true;
         $headers = ['Cache-Control' => 'private, no-store'];
         if ((! $electronic && (! config('cleaning_v3_catalog.cash_quote_enabled', false)
                 || ($dual && ! config('cleaning_v3_catalog.cash_settlement_enabled', false))))

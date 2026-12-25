@@ -220,7 +220,7 @@ final class CleaningV3MaterialPreparation
                 if (in_array($booking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
                     throw new DomainException('V3_MATERIAL_BOOKING_NOT_ACTIVE');
                 }
-                app(CleaningCustomerPayment::class)->assertCollected($booking);
+                $this->assertAllocatable($booking);
                 $kit = $booking->materialKit()->lockForUpdate()->first();
                 if ($kit?->status === CleaningBookingMaterialKit::READY || $kit?->status === CleaningBookingMaterialKit::RECEIVED) {
                     return 'already_allocated';
@@ -240,6 +240,19 @@ final class CleaningV3MaterialPreparation
         }
     }
 
+    private function assertAllocatable(CleaningBooking $booking): void
+    {
+        if (\App\Services\Payments\OperationalCustomerPayment::isGuardedV3CashOnDelivery($booking)) {
+            if (! app(CleaningV3OperationalAdmissionPolicy::class)->approved($booking)) {
+                throw new DomainException('V3_OPERATIONAL_ADMISSION_REQUIRED');
+            }
+
+            return;
+        }
+
+        app(CleaningCustomerPayment::class)->assertCollected($booking);
+    }
+
     private function reservePaid(CleaningBooking $booking): string
     {
         return DB::transaction(function () use ($booking): string {
@@ -247,7 +260,7 @@ final class CleaningV3MaterialPreparation
             if ($booking->contract_version !== 'v3' || in_array($booking->status->value, ['cancelled', 'completed', 'partially_completed'], true)) {
                 throw new DomainException('V3_MATERIAL_BOOKING_NOT_ACTIVE');
             }
-            app(CleaningCustomerPayment::class)->assertCollected($booking);
+            $this->assertAllocatable($booking);
             $kit = $booking->materialKit()->lockForUpdate()->first();
             $required = $this->lines($booking);
             if ($required === []) {
