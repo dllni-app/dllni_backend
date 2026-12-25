@@ -119,9 +119,9 @@ final class CleaningBookingInfolist
                             ->visible(fn (CleaningBooking $record): bool => $record->contract_version === 'v3'),
                         TextEntry::make('estimated_sqm')
                             ->label('المساحة التقديرية')
-                            ->formatStateUsing(fn ($state, CleaningBooking $record): string => $record->contract_version === 'v3'
+                            ->state(fn (CleaningBooking $record): string => $record->contract_version === 'v3'
                                 ? self::v3($record)['property']['measured_area']
-                                : self::integer($state))
+                                : self::integer($record->estimated_sqm))
                             ->visible(fn ($record): bool => ! self::isEventAssistance($record)),
                         TextEntry::make('estimated_hours')
                             ->label('المدة التقديرية')
