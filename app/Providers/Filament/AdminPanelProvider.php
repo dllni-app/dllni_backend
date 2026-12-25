@@ -65,7 +65,7 @@ final class AdminPanelProvider extends PanelProvider
                 fn (): HtmlString => $this->alertSoundPoller(),
             )
             ->databaseNotifications()
-            ->databaseNotificationsPolling('5s')
+            ->databaseNotificationsPolling('30s')
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

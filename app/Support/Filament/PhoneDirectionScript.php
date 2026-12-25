@@ -13,52 +13,29 @@ final class PhoneDirectionScript
         return new HtmlString(<<<'HTML'
         <script>
             (() => {
-                const phonePattern = /^\+?\d[\d\s().-]{6,}\d$/;
-                let scheduled = false;
-
+                // Do not observe the entire document: Filament/Livewire mutates large
+                // tables frequently, and a full-tree rescan can block touch scrolling.
+                const selector = 'input[type="tel"], input[name*="phone" i], input[id*="phone" i], a[href^="tel:"], .fi-phone-ltr';
                 const markLtr = (element) => {
+                    if (element.getAttribute('dir') === 'ltr') return;
                     element.setAttribute('dir', 'ltr');
                     element.style.unicodeBidi = 'isolate';
                     element.style.textAlign = 'left';
                 };
-
-                const normalize = (root = document) => {
-                    root.querySelectorAll?.(
-                        'input[type="tel"], input[name*="phone" i], input[id*="phone" i], a[href^="tel:"], .fi-phone-ltr'
-                    ).forEach(markLtr);
-
-
-                    root.querySelectorAll?.('span, div, p, td, dd').forEach((element) => {
-                        if (element.children.length > 0) {
-                            return;
-                        }
-
-                        const value = (element.textContent || '').trim();
-                        if (!phonePattern.test(value) || (value.match(/\d/g) || []).length < 9) {
-                            return;
-                        }
-
-                        markLtr(element);
-                    });
+                const normalizeFields = () => {
+                    document.querySelectorAll(selector).forEach(markLtr);
                 };
-
-                const scheduleNormalize = () => {
-                    if (scheduled) {
-                        return;
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', normalizeFields, { once: true });
+                } else {
+                    normalizeFields();
+                }
+                document.addEventListener('livewire:navigated', normalizeFields);
+                // Dynamically inserted form controls are normalized only when used.
+                document.addEventListener('focusin', (event) => {
+                    if (event.target instanceof Element && event.target.matches(selector)) {
+                        markLtr(event.target);
                     }
-
-                    scheduled = true;
-                    requestAnimationFrame(() => {
-                        scheduled = false;
-                        normalize(document);
-                    });
-                };
-
-                document.addEventListener('DOMContentLoaded', scheduleNormalize, { once: true });
-                document.addEventListener('livewire:navigated', scheduleNormalize);
-                new MutationObserver(scheduleNormalize).observe(document.documentElement, {
-                    childList: true,
-                    subtree: true,
                 });
             })();
         </script>
