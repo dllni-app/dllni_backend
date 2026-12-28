@@ -13,6 +13,55 @@ use Illuminate\Support\Facades\Queue;
 use Modules\User\Enums\OtpPurpose;
 use Modules\User\Models\UserOtp;
 
+beforeEach(function (): void {
+    // Existing provider tests explicitly exercise real SMS delivery behavior.
+    config()->set('services.user_otp_skip_sms_nonproduction', false);
+});
+
+it('registers with fixed OTP without contacting SMS provider in non-production', function (): void {
+    config()->set('services.user_otp_skip_sms_nonproduction', true);
+    Http::fake();
+    $phone = '+963944000117';
+
+    $this->postJson('/api/v1/user/register', [
+        'name' => 'Test Registration',
+        'phone' => $phone,
+        'password' => 'password123',
+    ])->assertOk()->assertJsonPath('message', 'بيئة اختبار: رمز التحقق هو 000000.');
+
+    Http::assertNothingSent();
+    $this->assertDatabaseHas('users', ['phone' => $phone]);
+    $this->assertDatabaseMissing('sms_messages', ['gsm' => '963944000117']);
+
+    $this->postJson('/api/v1/user/verify-account', [
+        'phone' => $phone,
+        'otp' => '000000',
+    ])->assertOk()->assertJsonStructure(['token']);
+
+    expect(User::where('phone', $phone)->value('phone_verified_at'))->not->toBeNull();
+});
+
+it('can retry registration of an existing unverified test account without SMS', function (): void {
+    config()->set('services.user_otp_skip_sms_nonproduction', true);
+    Http::fake();
+    $phone = '+963944000118';
+    User::factory()->create([
+        'phone' => $phone,
+        'phone_verified_at' => null,
+    ]);
+
+    $this->postJson('/api/v1/user/register', [
+        'name' => 'Existing Test Account',
+        'phone' => $phone,
+        'password' => 'password123',
+    ])->assertConflict()->assertJsonPath('code', 'PHONE_VERIFICATION_REQUIRED');
+
+    Http::assertNothingSent();
+    $this->postJson('/api/v1/user/verify-account', [
+        'phone' => $phone,
+        'otp' => '000000',
+    ])->assertOk();
+});
 
 it('registers and verifies account via otp', function (): void {
     Http::fake(['*' => Http::response('accepted', 200)]);

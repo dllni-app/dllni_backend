@@ -50,7 +50,9 @@ final class RegisterController
         $expiresAt = $this->registerUserService->register($request->validated());
 
         return response()->json([
-            'message' => 'تم إرسال رمز التحقق.',
+            'message' => $this->otpService->usesTestOtp()
+                ? 'بيئة اختبار: رمز التحقق هو 000000.'
+                : 'تم إرسال رمز التحقق.',
             'expiresAt' => $expiresAt->toIso8601String(),
         ]);
     }

@@ -63,6 +63,9 @@ return [
         'url' => env('OSRM_URL', 'https://router.project-osrm.org'),
     ],
 
+    // Use the fixed development OTP without calling MTN. Never skips SMS in production.
+    'user_otp_skip_sms_nonproduction' => (bool) env('USER_OTP_SKIP_SMS_NONPRODUCTION', true),
+
     'mtn_sms' => [
         'base_url' => env('MTN_SMS_BASE_URL', 'https://services.mtnsyr.com:7443/general/MTNSERVICES/ConcatenatedSender.aspx'),
         'user' => env('MTN_SMS_USER'),

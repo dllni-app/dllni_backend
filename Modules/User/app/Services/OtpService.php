@@ -26,16 +26,28 @@ final class OtpService
     public function send(string $phone, OtpPurpose $purpose): CarbonImmutable
     {
         $issued = $this->issue($phone, $purpose);
-        $this->sendSms($phone, $issued->code);
+
+        // Non-production uses the existing fixed OTP (000000). Do not make
+        // test registrations depend on the external SMS gateway.
+        // The bypass must never be enabled in production, regardless of config.
+        if (! $this->usesTestOtp()) {
+            $this->sendSms($phone, $issued->code);
+        }
 
         return $issued->expiresAt;
+    }
+
+    public function usesTestOtp(): bool
+    {
+        return ! app()->environment('production')
+            && (bool) config('services.user_otp_skip_sms_nonproduction', true);
     }
 
     public function issue(string $phone, OtpPurpose $purpose): OtpIssueData
     {
         $code = (string) random_int(100000, 999999);
 
-        if (!app()->environment('production')) {
+        if (! app()->environment('production')) {
             $code = '000000';
         }
 
