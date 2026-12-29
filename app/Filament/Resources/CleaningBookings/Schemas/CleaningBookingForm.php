@@ -70,6 +70,10 @@ final class CleaningBookingForm
                     TimePicker::make('scheduled_time')
                         ->label('وقت الخدمة (بتوقيت حلب)')
                         ->seconds(false)
+                        // This column stores a local wall-clock time, not a UTC instant.
+                        // Match the app timezone to prevent Filament's global dashboard
+                        // timezone from shifting the hour when the form is saved.
+                        ->timezone((string) config('app.timezone', 'UTC'))
                         ->displayFormat('H:i')
                         ->native()
                         ->required(),

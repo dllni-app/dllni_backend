@@ -181,6 +181,38 @@ it('allows an admin to cancel a booking and notifies the customer that administr
     );
 });
 
+it('preserves the booked local clock time when the admin edit form opens and saves unchanged', function (): void {
+    $booking = CleaningBooking::factory()->create([
+        'status' => CleaningBookingStatus::Pending,
+        'scheduled_date' => '2026-12-30',
+        'scheduled_time' => '20:30:00',
+    ]);
+
+    Livewire::test(EditCleaningBooking::class, ['record' => $booking->getRouteKey()])
+        ->assertFormSet([
+            'scheduled_time' => '20:30',
+        ])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((string) $booking->fresh()->scheduled_time)->toStartWith('20:30');
+});
+
+it('saves the exact newly selected local clock time without a three-hour offset', function (): void {
+    $booking = CleaningBooking::factory()->create([
+        'status' => CleaningBookingStatus::Pending,
+        'scheduled_date' => '2026-12-30',
+        'scheduled_time' => '20:30:00',
+    ]);
+
+    Livewire::test(EditCleaningBooking::class, ['record' => $booking->getRouteKey()])
+        ->fillForm(['scheduled_time' => '23:30'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((string) $booking->fresh()->scheduled_time)->toStartWith('23:30');
+});
+
 it('updates operational booking fields and selected rooms without changing pricing or calculated details', function (): void {
     $propertyDetails = [
         'rooms' => 2,
