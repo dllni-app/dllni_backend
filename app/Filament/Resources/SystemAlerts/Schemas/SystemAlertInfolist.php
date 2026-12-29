@@ -9,7 +9,9 @@ use App\Filament\Resources\DeliveryOrders\DeliveryOrderResource;
 use App\Filament\Resources\EventBookings\EventBookingResource;
 use App\Filament\Resources\Orders\OrderResource;
 use App\Filament\Resources\SmOrders\SmOrderResource;
+use App\Filament\Resources\Workers\WorkerResource;
 use App\Models\SystemAlert;
+use App\Models\Worker;
 use App\Support\BookingMorphTypeLabel;
 use Filament\Schemas\Components\Section;
 use Filament\Infolists\Components\TextEntry;
@@ -56,18 +58,34 @@ final class SystemAlertInfolist
     private static function reference(SystemAlert $r): string
     {
         $b=$r->booking;
+        if ($b instanceof Worker) {
+            return (string) ($b->user?->name ?: $b->first_name ?: 'عامل #'.$b->id);
+        }
+
         return (string)($b?->order_number ?? $b?->booking_number ?? ('#'.($r->booking_id ?? '—')));
     }
 
     private static function party(SystemAlert $r): string
     {
         $b=$r->booking;
-        return (string)($b?->customer?->name ?? $b?->user?->name ?? $b?->restaurant?->name ?? $b?->store?->name ?? $b?->company?->name ?? '—');
+        if ($b instanceof Worker) {
+            $name = (string) ($b->user?->name ?: $b->first_name ?: 'عامل #'.$b->id);
+            $phone = (string) ($b->user?->phone ?: ($r->payload['worker_phone'] ?? 'لا يوجد هاتف'));
+
+            return trim($name.' — '.$phone);
+        }
+        $customer = $b?->customer ?? $b?->user;
+        if ($customer instanceof \App\Models\User) {
+            return trim($customer->name.' — '.($customer->phone ?: 'لا يوجد هاتف'));
+        }
+
+        return (string) ($b?->restaurant?->name ?? $b?->store?->name ?? $b?->company?->name ?? '—');
     }
 
     private static function url(SystemAlert $r): ?string
     {
         return match (true) {
+            $r->booking instanceof Worker && WorkerResource::canView($r->booking) => WorkerResource::getUrl('view', ['record' => $r->booking]),
             $r->booking instanceof Order && OrderResource::canView($r->booking) => OrderResource::getUrl('view', ['record'=>$r->booking]),
             $r->booking instanceof SmOrder && SmOrderResource::canView($r->booking) => SmOrderResource::getUrl('view', ['record'=>$r->booking]),
             $r->booking instanceof DeliveryOrder && DeliveryOrderResource::canView($r->booking) => DeliveryOrderResource::getUrl('view', ['record'=>$r->booking]),

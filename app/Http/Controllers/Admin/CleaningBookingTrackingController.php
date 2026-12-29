@@ -9,6 +9,7 @@ use App\Models\Worker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Modules\Cleaning\Enums\CleaningBookingStatus;
 use Modules\Cleaning\Enums\CleaningBookingWorkerAssignmentStatus;
 use Modules\Cleaning\Models\CleaningBooking;
@@ -36,12 +37,29 @@ final class CleaningBookingTrackingController
             ->sortBy('id')
             ->values();
 
+        $workerIds = $assignments->pluck('worker_id')->filter()->map(fn ($id): int => (int) $id)->all();
+        if ($cleaning_booking->worker_id !== null) {
+            $workerIds[] = (int) $cleaning_booking->worker_id;
+        }
+        $latestLocations = $workerIds === []
+            ? collect()
+            : DB::table('worker_latest_locations')
+                ->whereIn('worker_id', array_values(array_unique($workerIds)))
+                ->get()
+                ->keyBy('worker_id');
+
         $workers = $assignments
-            ->map(fn (CleaningBookingWorkerAssignment $assignment): array => $this->assignmentPayload($assignment))
+            ->map(fn (CleaningBookingWorkerAssignment $assignment): array => $this->assignmentPayload(
+                $assignment,
+                $latestLocations->get((int) $assignment->worker_id),
+            ))
             ->all();
 
         if ($workers === [] && $cleaning_booking->worker_id !== null) {
-            $workers[] = $this->legacyWorkerPayload($cleaning_booking);
+            $workers[] = $this->legacyWorkerPayload(
+                $cleaning_booking,
+                $latestLocations->get((int) $cleaning_booking->worker_id),
+            );
         }
 
         $status = $cleaning_booking->status instanceof CleaningBookingStatus
@@ -68,12 +86,19 @@ final class CleaningBookingTrackingController
     }
 
     /** @return array<string, mixed> */
-    private function assignmentPayload(CleaningBookingWorkerAssignment $assignment): array
+    private function assignmentPayload(CleaningBookingWorkerAssignment $assignment, ?object $latestLocation): array
     {
         $status = $assignment->status instanceof CleaningBookingWorkerAssignmentStatus
             ? $assignment->status
             : CleaningBookingWorkerAssignmentStatus::tryFrom((string) $assignment->status);
         $worker = $assignment->worker;
+
+        [$latitude, $longitude, $locationUpdatedAt] = $this->resolveCoordinates(
+            $assignment->last_latitude !== null ? (float) $assignment->last_latitude : null,
+            $assignment->last_longitude !== null ? (float) $assignment->last_longitude : null,
+            $assignment->location_updated_at,
+            $latestLocation,
+        );
 
         return [
             'assignmentId' => $assignment->id,
@@ -88,21 +113,40 @@ final class CleaningBookingTrackingController
             'arrivedAt' => $assignment->arrived_at?->toIso8601String(),
             'workStartedAt' => $assignment->work_started_at?->toIso8601String(),
             'workFinishedAt' => $assignment->work_finished_at?->toIso8601String(),
-            'latitude' => $assignment->last_latitude !== null ? (float) $assignment->last_latitude : null,
-            'longitude' => $assignment->last_longitude !== null ? (float) $assignment->last_longitude : null,
-            'locationUpdatedAt' => $assignment->location_updated_at?->toIso8601String(),
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'locationUpdatedAt' => $locationUpdatedAt,
+            'locationServicesEnabled' => $latestLocation !== null ? (bool) ($latestLocation->location_services_enabled ?? true) : true,
+            'permissionState' => $latestLocation?->permission_state,
+            'locationDisabledAt' => $latestLocation?->location_disabled_at !== null
+                ? Carbon::parse((string) $latestLocation->location_disabled_at)->toIso8601String()
+                : null,
+            'lastHeartbeatAt' => $latestLocation?->last_heartbeat_at !== null
+                ? Carbon::parse((string) $latestLocation->last_heartbeat_at)->toIso8601String()
+                : null,
             'isTravelling' => $assignment->started_travel_at !== null && $assignment->arrived_at === null,
         ];
     }
 
     /** @return array<string, mixed> */
-    private function legacyWorkerPayload(CleaningBooking $booking): array
+    private function legacyWorkerPayload(CleaningBooking $booking, ?object $latestLocation): array
     {
         $worker = $booking->worker;
         $status = $booking->status instanceof CleaningBookingStatus
             ? $booking->status
             : CleaningBookingStatus::tryFrom((string) $booking->status);
-        $locationUpdatedAt = $booking->getAttribute('worker_location_updated_at');
+        $rawUpdatedAt = $booking->getAttribute('worker_location_updated_at');
+
+        [$latitude, $longitude, $locationUpdatedAt] = $this->resolveCoordinates(
+            $booking->getAttribute('last_worker_latitude') !== null
+                ? (float) $booking->getAttribute('last_worker_latitude')
+                : null,
+            $booking->getAttribute('last_worker_longitude') !== null
+                ? (float) $booking->getAttribute('last_worker_longitude')
+                : null,
+            $rawUpdatedAt !== null ? Carbon::parse((string) $rawUpdatedAt) : null,
+            $latestLocation,
+        );
 
         return [
             'assignmentId' => null,
@@ -117,16 +161,50 @@ final class CleaningBookingTrackingController
             'arrivedAt' => $booking->arrived_at?->toIso8601String(),
             'workStartedAt' => $booking->work_started_at?->toIso8601String(),
             'workFinishedAt' => $booking->work_finished_at?->toIso8601String(),
-            'latitude' => $booking->getAttribute('last_worker_latitude') !== null
-                ? (float) $booking->getAttribute('last_worker_latitude')
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'locationUpdatedAt' => $locationUpdatedAt,
+            'locationServicesEnabled' => $latestLocation !== null ? (bool) ($latestLocation->location_services_enabled ?? true) : true,
+            'permissionState' => $latestLocation?->permission_state,
+            'locationDisabledAt' => $latestLocation?->location_disabled_at !== null
+                ? Carbon::parse((string) $latestLocation->location_disabled_at)->toIso8601String()
                 : null,
-            'longitude' => $booking->getAttribute('last_worker_longitude') !== null
-                ? (float) $booking->getAttribute('last_worker_longitude')
+            'lastHeartbeatAt' => $latestLocation?->last_heartbeat_at !== null
+                ? Carbon::parse((string) $latestLocation->last_heartbeat_at)->toIso8601String()
                 : null,
-            'locationUpdatedAt' => $locationUpdatedAt === null
-                ? null
-                : Carbon::parse((string) $locationUpdatedAt)->toIso8601String(),
             'isTravelling' => $booking->started_travel_at !== null && $booking->arrived_at === null,
+        ];
+    }
+
+    /**
+     * Prefer the freshest valid coordinates between the booking assignment and
+     * the worker's continuous live location table.
+     *
+     * @return array{0: ?float, 1: ?float, 2: ?string}
+     */
+    private function resolveCoordinates(
+        ?float $assignmentLat,
+        ?float $assignmentLng,
+        ?Carbon $assignmentUpdatedAt,
+        ?object $latestLocation,
+    ): array {
+        $liveLat = $latestLocation?->latitude !== null ? (float) $latestLocation->latitude : null;
+        $liveLng = $latestLocation?->longitude !== null ? (float) $latestLocation->longitude : null;
+        $liveRecordedAt = $latestLocation?->recorded_at !== null
+            ? Carbon::parse((string) $latestLocation->recorded_at)
+            : null;
+
+        $hasAssignment = $assignmentLat !== null && $assignmentLng !== null;
+        $hasLive = $liveLat !== null && $liveLng !== null;
+
+        if ($hasLive && (! $hasAssignment || ($liveRecordedAt !== null && ($assignmentUpdatedAt === null || $liveRecordedAt->greaterThan($assignmentUpdatedAt))))) {
+            return [$liveLat, $liveLng, $liveRecordedAt?->toIso8601String()];
+        }
+
+        return [
+            $assignmentLat,
+            $assignmentLng,
+            $assignmentUpdatedAt?->toIso8601String(),
         ];
     }
 

@@ -18,11 +18,13 @@ final class WorkerComplianceCasesTable
                 TextColumn::make('worker.first_name')
                     ->label(__('worker_compliance.fields.worker'))
                     ->formatStateUsing(fn (string $state, WorkerComplianceReviewCase $record): string => $record->worker->user?->name ?: $state)
+                    ->description(fn (WorkerComplianceReviewCase $record): string => (string) ($record->worker?->user?->phone ?: 'لا يوجد هاتف'))
                     ->searchable(query: static fn (Builder $query, string $search): Builder => $query->whereHas('worker', static fn (Builder $workerQuery): Builder => $workerQuery->where(static fn (Builder $nameQuery): Builder => $nameQuery
                         ->where('first_name', 'like', "%{$search}%")
-                        ->orWhereHas('user', static fn (Builder $userQuery): Builder => $userQuery->where('name', 'like', "%{$search}%"))))),
+                        ->orWhereHas('user', static fn (Builder $userQuery): Builder => $userQuery->where('name', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%"))))),
                 TextColumn::make('booking.customer.name')
                     ->label(__('worker_compliance.fields.nearby_customer'))
+                    ->description(fn (WorkerComplianceReviewCase $record): string => (string) ($record->booking?->customer?->phone ?: 'لا يوجد هاتف'))
                     ->searchable()
                     ->placeholder('—'),
                 TextColumn::make('observation_started_at')->label(__('worker_compliance.fields.observation_start'))->dateTime('Y/m/d H:i')->sortable(),

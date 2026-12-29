@@ -36,6 +36,8 @@ final class SosAlertsTable
                         : null),
                 TextColumn::make('user.name')
                     ->label('صاحب البلاغ')
+                    ->description(fn (SosAlert $record): string => $record->user?->phone ?: 'لا يوجد هاتف')
+                    ->searchable()
                     ->placeholder('-')
                     ->url(fn (SosAlert $record): ?string => $record->user instanceof \App\Models\User
                         ? UserResource::getUrl('view', ['record' => $record->user])

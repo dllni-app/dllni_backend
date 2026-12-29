@@ -567,6 +567,7 @@ return [
     'booking_morph_labels' => [
         'cleaning' => 'حجز تنظيف',
         'event' => 'حجز مناسبة',
+        'worker' => 'عامل تنظيف',
         'restaurant_order' => 'طلب مطعم',
         'supermarket_order' => 'طلب سوبرماركت',
         'delivery_order' => 'طلب توصيل',
@@ -1413,6 +1414,7 @@ return [
             'time_expired' => 'انتهاء الوقت',
             'overdue_completion' => 'انتهاء الوقت دون إنهاء',
             'anomaly_detected' => 'شذوذ',
+            'worker_location_disabled' => 'إغلاق خدمة الموقع للعامل',
         ],
         'event_booking_status' => [
             'pending' => 'قيد الانتظار',

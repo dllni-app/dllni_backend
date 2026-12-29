@@ -60,7 +60,17 @@ final class SystemUserResource extends Resource
 
     public static function getRelations(): array
     {
-        return [];
+        return [
+            \App\Filament\Resources\SystemUsers\Support\CleaningBookingsRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\EventBookingsRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\RestaurantOrdersRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\SupermarketOrdersRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\SupportCasesRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\CleaningCustomerIncidentsRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\CleaningReviewsRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\RestaurantReviewsRelationManager::class,
+            \App\Filament\Resources\SystemUsers\Support\WorkerRatingsRelationManager::class,
+        ];
     }
 
     public static function getEloquentQuery(): Builder

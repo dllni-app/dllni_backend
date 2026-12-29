@@ -61,8 +61,9 @@ final class SupportCasesTable
                     ->searchable(query: fn ($query, string $search) => SupportCaseBookingPresentation::applyReferenceSearch($query, $search)),
                 TextColumn::make('reporter.name')
                     ->label('المبلّغ')
+                    ->description(fn (SupportCase $record): string => $record->reporter?->phone ?: 'لا يوجد هاتف')
                     ->placeholder('-')
-                    ->searchable()->toggleable(isToggledHiddenByDefault: true),
+                    ->searchable(),
                 TextColumn::make('reporter.phone')
                     ->label('هاتف المبلّغ')
                     ->placeholder('-')

@@ -141,6 +141,26 @@ final class User extends Authenticatable implements FilamentUser, HasMedia
         return $this->hasMany(\Modules\Resturants\Models\Review::class);
     }
 
+    public function supportCases(): HasMany
+    {
+        return $this->hasMany(SupportCase::class, 'reporter_id');
+    }
+
+    public function bookingReviews(): HasMany
+    {
+        return $this->hasMany(BookingReview::class, 'customer_id');
+    }
+
+    public function workerCustomerRatings(): HasMany
+    {
+        return $this->hasMany(WorkerCustomerRating::class, 'customer_id');
+    }
+
+    public function cleaningCustomerIncidents(): HasMany
+    {
+        return $this->hasMany(\Modules\Cleaning\Models\CleaningCustomerIncident::class, 'customer_id');
+    }
+
     public function favorites(): HasMany
     {
         return $this->hasMany(\Modules\Resturants\Models\Favorite::class);

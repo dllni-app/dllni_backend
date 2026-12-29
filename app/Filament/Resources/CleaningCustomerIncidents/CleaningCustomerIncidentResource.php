@@ -51,9 +51,10 @@ final class CleaningCustomerIncidentResource extends Resource
                     ? CleaningBookingResource::getUrl('view', ['record' => $record->booking]) : null)
                 ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('booking', fn (Builder $booking) => $booking->where('booking_number', 'like', '%'.ltrim($search, '#').'%')))
                 ->sortable()->placeholder('—'),
-            TextColumn::make('customer.name')->label(__('cleaning_admin.support_workspace.customer'))->searchable()->placeholder('—'),
+            TextColumn::make('customer.name')->label(__('cleaning_admin.support_workspace.customer'))->searchable()
+                ->description(fn (CleaningCustomerIncident $record): string => $record->customer?->phone ?: 'لا يوجد هاتف')->placeholder('—'),
             TextColumn::make('reporter.name')->label(__('cleaning_admin.support_workspace.reporter'))->searchable()
-                ->description(fn (CleaningCustomerIncident $record): string => self::roleLabel($record->reporter_role))->placeholder('—'),
+                ->description(fn (CleaningCustomerIncident $record): string => self::roleLabel($record->reporter_role).' — '.($record->reporter?->phone ?: 'لا يوجد هاتف'))->placeholder('—'),
             TextColumn::make('categories')->label(__('cleaning_admin.support_workspace.categories'))
                 ->formatStateUsing(fn (string $state): string => self::categoryLabel($state))->badge()->wrap(),
             TextColumn::make('description')->label(__('cleaning_admin.support_workspace.description'))->limit(100)->wrap()
@@ -69,12 +70,14 @@ final class CleaningCustomerIncidentResource extends Resource
         ])->defaultSort('created_at', 'desc');
     }
 
-    private static function roleLabel(string $role): string
+    public static function roleLabel(?string $role): string
     {
-        return in_array($role, ['worker', 'supervisor'], true) ? __('cleaning_admin.support_workspace.'.$role) : '—';
+        return $role !== null && in_array($role, ['worker', 'supervisor'], true)
+            ? __('cleaning_admin.support_workspace.'.$role)
+            : '—';
     }
 
-    private static function categoryLabel(string $category): string
+    public static function categoryLabel(string $category): string
     {
         return trans()->has('cleaning_admin.support_workspace.incident_categories.'.$category)
             ? __('cleaning_admin.support_workspace.incident_categories.'.$category)

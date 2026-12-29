@@ -91,7 +91,7 @@ final class WorkerComplianceCaseResource extends Resource
         return parent::getEloquentQuery()
             ->whereHas('worker.user', static fn (Builder $query): Builder => $query->where('module_type', 'cleaning_worker'))
             ->where('reason_code', 'potential_visit_needs_review')
-            ->with(['worker.user', 'booking:id,customer_id', 'booking.customer:id,name']);
+            ->with(['worker.user', 'booking:id,customer_id', 'booking.customer:id,name,phone']);
     }
 
     public static function getPages(): array

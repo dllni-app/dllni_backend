@@ -5,7 +5,7 @@
 <x-filament-widgets::widget>
     <x-filament::section>
         <x-slot name="heading">تتبع فريق التنظيف</x-slot>
-        <x-slot name="description">الموقع الحالي وحالة كل عامل في الطلب، باستخدام نفس بيانات التتبع المحفوظة لتطبيقات العميل والعامل.</x-slot>
+        <x-slot name="description">آخر موقع مرسل للعامل وموقع تنفيذ الخدمة المسجل للعميل (وليس GPS حياً للعميل). يُحدّث موقع العامل كل 15 ثانية عند توفر بيانات جديدة.</x-slot>
 
         @if (! $trackingConfig)
             <div class="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
@@ -538,7 +538,9 @@
                             this.destroy();
                             return;
                         }
-                        if (!this.isTerminal()) this.refresh();
+                        // Monitoring incidents can arise after completion; continue refreshing
+                        // while the admin is viewing this page, including terminal bookings.
+                        if (!document.hidden) this.refresh();
                     }, Number(config.pollIntervalMs) || 15000);
                 },
 
@@ -663,17 +665,26 @@
                         const location = document.createElement('div');
                         location.className = 'cleaning-booking-tracking__worker-location';
                         const hasLocation = this.validCoords(worker.latitude, worker.longitude);
-                        const locationText = hasLocation
-                            ? worker.isTravelling
-                                ? 'العامل في الطريق إلى موقع العميل'
-                                : worker.arrivedAt
-                                    ? 'وصل العامل إلى موقع العميل'
-                                    : 'آخر موقع للعامل محفوظ'
-                            : 'لم يرسل العامل موقعاً بعد';
-                        location.appendChild(createText('span', '', hasLocation ? '●' : '○'));
+                        const gpsDisabled = worker.locationServicesEnabled === false;
+                        const locationText = gpsDisabled
+                            ? 'تنبيه: العامل أغلق خدمة الموقع (GPS) على هاتفه'
+                            : hasLocation
+                                ? worker.isTravelling
+                                    ? 'العامل في الطريق إلى موقع العميل'
+                                    : worker.arrivedAt
+                                        ? 'وصل العامل إلى موقع العميل'
+                                        : 'آخر موقع مباشر للعامل محفوظ'
+                                : 'لم يرسل العامل موقعاً بعد';
+                        if (gpsDisabled) {
+                            location.style.background = 'rgb(254 226 226)';
+                            location.style.color = 'rgb(185 28 28)';
+                            location.style.fontWeight = '700';
+                        }
+                        location.appendChild(createText('span', '', gpsDisabled ? '⚠' : (hasLocation ? '●' : '○')));
                         location.appendChild(createText('span', '', locationText));
 
                         const metaParts = [];
+                        if (worker.locationDisabledAt) metaParts.push(`أغلق الموقع: ${this.formatDateTime(worker.locationDisabledAt)}`);
                         if (worker.startedTravelAt) metaParts.push(`بدأ التنقل: ${this.formatDateTime(worker.startedTravelAt)}`);
                         if (worker.arrivedAt) metaParts.push(`وصل: ${this.formatDateTime(worker.arrivedAt)}`);
                         if (worker.locationUpdatedAt) metaParts.push(`آخر تحديث للموقع: ${this.formatDateTime(worker.locationUpdatedAt)}`);

@@ -209,7 +209,7 @@ final readonly class CustomerPaymentService
     {
         return DB::table('customer_payment_checkouts')->where('user_id', $userId)
             ->where(function ($q): void {
-                $q->whereNotIn('state', ['completed', 'expired_unpaid', 'refunded', 'unfulfilled_no_charge'])
+                $q->whereNotIn('state', ['completed', 'expired_unpaid', 'cancelled_unpaid', 'refunded', 'unfulfilled_no_charge'])
                     ->orWhere(function ($q): void {
                         $q->where('state', 'completed')->where(function ($q): void {
                             $q->whereNotNull('exception_code')->orWhereExists(function ($q): void {
@@ -240,6 +240,135 @@ final readonly class CustomerPaymentService
                 && config('cleaning_v3_catalog.new_booking_admission_enabled', false)
                 && config('cleaning_v3_catalog.admin_publication_enabled', false)],
         ];
+    }
+
+    /**
+     * Cancel an unpaid Sham Cash checkout ONLY before the customer confirms
+     * payment on Sham Cash. Verifies live provider status via getBillInfo first
+     * so a paid bill is never abandoned or double-booked.
+     */
+    public function cancelUnpaid(int $userId, string $checkoutId): array
+    {
+        if (config('telescope.enabled') === true) {
+            throw new HttpException(503, 'PAYMENT_UNAVAILABLE');
+        }
+
+        $target = DB::transaction(function () use ($userId, $checkoutId): array {
+            [$checkout, $attempt] = $this->locked($checkoutId);
+            if ($checkout === null || (int) $checkout->user_id !== $userId) {
+                throw new NotFoundHttpException('PAYMENT_NOT_FOUND');
+            }
+            if (in_array($checkout->state, ['cancelled_unpaid', 'expired_unpaid'], true)) {
+                return ['alreadyTerminal' => true, 'checkout' => $checkout, 'attempt' => $attempt];
+            }
+            if ($checkout->state !== 'awaiting_payment') {
+                throw new ConflictHttpException('PAYMENT_ALREADY_CONFIRMED');
+            }
+            if ($attempt === null || ! $attempt->mapping_verified || $attempt->state !== 'pending') {
+                throw new ConflictHttpException('PAYMENT_CANNOT_CANCEL_STATE');
+            }
+            if (DB::table('customer_payment_events')
+                ->where('provider_account', $attempt->provider_account)
+                ->where('bill_no', $attempt->bill_no)
+                ->where('status_id', ShamCashBillStatus::Paid->value)
+                ->where('state', 'pending')
+                ->exists()) {
+                throw new ConflictHttpException('PAYMENT_ALREADY_CONFIRMED');
+            }
+
+            return ['alreadyTerminal' => false, 'checkout' => $checkout, 'attempt' => $attempt];
+        }, 3);
+
+        if ($target['alreadyTerminal']) {
+            return $this->status($userId, $checkoutId);
+        }
+
+        $checkout = $target['checkout'];
+        $attempt = $target['attempt'];
+
+        try {
+            $this->assertAccount($attempt);
+            $response = $this->client->getBillInfo($attempt->bill_no);
+            $evidence = ShamCashBillEvidence::fromResponse($response, $attempt, $checkout, $this->client, false);
+        } catch (Throwable) {
+            throw new HttpException(503, 'PAYMENT_STATUS_UNVERIFIED');
+        }
+
+        if ($evidence->status === ShamCashBillStatus::Paid) {
+            DB::transaction(function () use ($checkoutId, $evidence): void {
+                [$current, $currentAttempt] = $this->locked($checkoutId);
+                if ($current !== null && $currentAttempt !== null) {
+                    $this->applyTerminal($current, $currentAttempt, ShamCashBillStatus::Paid, $evidence->transactionId);
+                }
+            }, 3);
+            $this->resumeCheckout($checkoutId);
+            throw new ConflictHttpException('PAYMENT_ALREADY_CONFIRMED');
+        }
+
+        if (in_array($evidence->status, [ShamCashBillStatus::Refunded, ShamCashBillStatus::PartiallyRefunded], true)) {
+            DB::transaction(function () use ($checkoutId, $evidence): void {
+                [$current, $currentAttempt] = $this->locked($checkoutId);
+                if ($current !== null && $currentAttempt !== null) {
+                    DB::table('customer_payment_attempts')->where('id', $currentAttempt->id)->update([
+                        'state' => $evidence->status === ShamCashBillStatus::Refunded ? 'refunded' : 'partially_refunded',
+                        'provider_status' => $evidence->status->value,
+                        'payment_url' => null,
+                        'updated_at' => now(),
+                    ]);
+                    $this->exception($current, 'REFUND_EVIDENCE_REQUIRES_RECONCILIATION');
+                }
+            }, 3);
+            throw new ConflictHttpException('PAYMENT_ALREADY_CONFIRMED');
+        }
+
+        if ($evidence->status === ShamCashBillStatus::Expired) {
+            DB::transaction(function () use ($checkoutId): void {
+                [$current, $currentAttempt] = $this->locked($checkoutId);
+                if ($current !== null && $currentAttempt !== null && ! in_array($current->state, ['expired_unpaid', 'cancelled_unpaid'], true)) {
+                    $this->applyTerminal($current, $currentAttempt, ShamCashBillStatus::Expired, null);
+                }
+            }, 3);
+
+            return $this->status($userId, $checkoutId);
+        }
+
+        DB::transaction(function () use ($userId, $checkoutId): void {
+            [$current, $currentAttempt] = $this->locked($checkoutId);
+            if ($current === null || (int) $current->user_id !== $userId) {
+                throw new NotFoundHttpException('PAYMENT_NOT_FOUND');
+            }
+            if (in_array($current->state, ['cancelled_unpaid', 'expired_unpaid'], true)) {
+                return;
+            }
+            if ($current->state !== 'awaiting_payment' || $currentAttempt === null || $currentAttempt->state !== 'pending') {
+                throw new ConflictHttpException('PAYMENT_ALREADY_CONFIRMED');
+            }
+            if (DB::table('customer_payment_events')
+                ->where('provider_account', $currentAttempt->provider_account)
+                ->where('bill_no', $currentAttempt->bill_no)
+                ->where('status_id', ShamCashBillStatus::Paid->value)
+                ->where('state', 'pending')
+                ->lockForUpdate()
+                ->exists()) {
+                throw new ConflictHttpException('PAYMENT_ALREADY_CONFIRMED');
+            }
+
+            $this->domains->for($current->section)->release($current);
+            app(\App\Services\Fines\CustomerFineService::class)->release($current->id);
+            DB::table('customer_payment_attempts')->where('id', $currentAttempt->id)->update([
+                'state' => 'cancelled',
+                'payment_url' => null,
+                'updated_at' => now(),
+            ]);
+            DB::table('customer_payment_checkouts')->where('id', $current->id)->update([
+                'state' => 'cancelled_unpaid',
+                'active_subject' => null,
+                'exception_code' => null,
+                'updated_at' => now(),
+            ]);
+        }, 3);
+
+        return $this->status($userId, $checkoutId);
     }
 
     /** Recover a lost initiation response, including terminal receipts, without another bill. */
@@ -517,9 +646,9 @@ final readonly class CustomerPaymentService
                 'state' => 'paid', 'provider_status' => $status->value, 'provider_tran_id' => $transaction,
                 'paid_at' => now(), 'payment_url' => null, 'updated_at' => now(),
             ]);
-            if ($attempt->state === 'expired') {
-                // Expiry already released the domain resources. Retain the
-                // verified collection reference for reconciliation.
+            if (in_array($attempt->state, ['expired', 'cancelled'], true)) {
+                // Expiry or pre-confirmation cancellation already released the domain resources.
+                // Retain the verified collection reference for reconciliation.
                 $this->exception($checkout, 'CONTRADICTORY_PAYMENT_EVIDENCE');
 
                 return false;
@@ -536,7 +665,7 @@ final readonly class CustomerPaymentService
 
             return false;
         }
-        if ($attempt->state === 'expired') {
+        if (in_array($attempt->state, ['expired', 'cancelled'], true)) {
             return true;
         }
         if (DB::table('customer_payment_events')->where('provider_account', $attempt->provider_account)

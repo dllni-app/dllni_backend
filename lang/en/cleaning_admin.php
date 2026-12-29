@@ -583,6 +583,7 @@ return [
     'booking_morph_labels' => [
         'cleaning' => 'Cleaning booking',
         'event' => 'Event booking',
+        'worker' => 'Cleaning worker',
         'restaurant_order' => 'Restaurant order',
         'supermarket_order' => 'Supermarket order',
         'delivery_order' => 'Delivery order',
@@ -1389,6 +1390,7 @@ return [
             'time_expired' => 'Time exceeded',
             'overdue_completion' => 'Time exceeded without end',
             'anomaly_detected' => 'Anomaly',
+            'worker_location_disabled' => 'Worker location disabled',
         ],
         'event_booking_status' => [
             'pending' => 'Pending',

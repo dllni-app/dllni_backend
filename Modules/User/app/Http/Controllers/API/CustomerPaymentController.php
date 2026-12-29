@@ -55,6 +55,11 @@ final readonly class CustomerPaymentController
         return $this->respond(fn (): array => $this->payments->refreshedStatus((int) $request->user()->getKey(), $id));
     }
 
+    public function cancel(Request $request, string $id): JsonResponse
+    {
+        return $this->respond(fn (): array => $this->payments->cancelUnpaid((int) $request->user()->getKey(), $id));
+    }
+
     private function respond(callable $operation, int $status = 200, bool $cleaning = false): JsonResponse
     {
         try {

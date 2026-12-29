@@ -7,6 +7,7 @@ namespace App\Filament\Resources\CleaningBookings\Pages;
 use App\Enums\WorkerCustomerRatingType;
 use App\Filament\Resources\CleaningBookings\Actions\CancelCleaningBookingAction;
 use App\Filament\Resources\CleaningBookings\CleaningBookingResource;
+use App\Filament\Resources\CleaningBookings\Widgets\CleaningBookingTrackingWidget;
 use App\Filament\Resources\Disputes\DisputeResource;
 use App\Models\User;
 use App\Models\WorkerCustomerRating;
@@ -47,6 +48,11 @@ final class ViewCleaningBooking extends ViewRecord
     public function getTitle(): string
     {
         return 'عرض حجز تنظيف';
+    }
+
+    protected function getFooterWidgets(): array
+    {
+        return [CleaningBookingTrackingWidget::make(['record' => $this->record])];
     }
 
     public function infolist(Schema $schema): Schema

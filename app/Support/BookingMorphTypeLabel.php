@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Models\Worker;
 use Modules\Cleaning\Models\CleaningBooking;
 use Modules\Cleaning\Models\EventBooking;
 use Modules\Resturants\Models\Order;
@@ -21,6 +22,7 @@ final class BookingMorphTypeLabel
         $key = match ($bookingType) {
             CleaningBooking::class => 'cleaning',
             EventBooking::class => 'event',
+            Worker::class, 'worker' => 'worker',
             Order::class, 'restaurant_order' => 'restaurant_order',
             SmOrder::class, 'supermarket_order' => 'supermarket_order',
             DeliveryOrder::class, 'delivery_order' => 'delivery_order',

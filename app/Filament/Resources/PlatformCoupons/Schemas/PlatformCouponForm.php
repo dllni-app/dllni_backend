@@ -133,7 +133,8 @@ final class PlatformCouponForm
                         name: 'users',
                         titleAttribute: 'name',
                         modifyQueryUsing: fn (Builder $query): Builder => $query->where('is_active', true)->orderBy('name'),
-                    )->multiple()->searchable(['name', 'phone'])->preload()
+                    )->getOptionLabelFromRecordUsing(fn (\App\Models\User $record): string => trim($record->name.' — '.($record->phone ?: 'لا يوجد هاتف')))
+                        ->multiple()->searchable(['name', 'phone'])->preload()
                         ->required(fn (Get $get): bool => $get('audience_type') === PlatformCoupon::AUDIENCE_SPECIFIC_USERS)
                         ->visible(fn (Get $get): bool => $get('audience_type') === PlatformCoupon::AUDIENCE_SPECIFIC_USERS),
                     TextInput::make('total_usage_limit')->label('إجمالي مرات الاستخدام')->numeric()->integer()->minValue(1),

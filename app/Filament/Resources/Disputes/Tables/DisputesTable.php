@@ -41,16 +41,18 @@ final class DisputesTable
                     ->getStateUsing(fn ($record) => $record->booking?->booking_number ?? '-')
                     ->placeholder('-'),
                 TextColumn::make('customer_phone')
-                    ->label('رقم هاتف العميل')
-                    ->getStateUsing(fn (Dispute $record): ?string => self::customerPhone($record))
+                    ->label('العميل / رقم الهاتف')
+                    ->getStateUsing(fn (Dispute $record): string => (string) ($record->booking?->customer?->name ?? '-'))
+                    ->description(fn (Dispute $record): string => self::customerPhone($record) ?: 'لا يوجد هاتف')
                     ->placeholder('-')
-                    ->copyable()
                     ->toggleable(),
                 TextColumn::make('worker_phone')
-                    ->label('رقم هاتف العامل')
-                    ->getStateUsing(fn (Dispute $record): ?string => self::workerPhone($record))
+                    ->label('العامل / رقم الهاتف')
+                    ->getStateUsing(fn (Dispute $record): string => (string) ($record->booking instanceof CleaningBooking
+                        ? ($record->booking->worker?->user?->name ?: $record->booking->worker?->first_name ?: '-')
+                        : '-'))
+                    ->description(fn (Dispute $record): string => self::workerPhone($record) ?: 'لا يوجد هاتف')
                     ->placeholder('-')
-                    ->copyable()
                     ->toggleable(),
                 TextColumn::make('category')
                     ->label(self::headerLabel(

@@ -42,11 +42,18 @@ final class SystemAlertsTable
                 TextColumn::make('booking_type')
                     ->label(__('cleaning_admin.system_alerts.fields.booking_type'))
                     ->formatStateUsing(fn (?string $state): string => BookingMorphTypeLabel::resolve($state)),
-                TextColumn::make('booking.customer.name')
+                TextColumn::make('party_display')
                     ->label(__('cleaning_admin.system_alerts.fields.user'))
+                    ->state(fn (SystemAlert $record): string => self::partyName($record))
+                    ->description(fn (SystemAlert $record): string => self::partyPhone($record))
                     ->placeholder('-'),
-                TextColumn::make('booking.order_number')
+                TextColumn::make('order_reference')
                     ->label(__('cleaning_admin.system_alerts.fields.order'))
+                    ->state(fn (SystemAlert $record): string => (string) (
+                        $record->booking?->order_number
+                        ?? $record->booking?->booking_number
+                        ?? ($record->booking instanceof \App\Models\Worker ? 'عامل #'.$record->booking->id : '-')
+                    ))
                     ->placeholder('-'),
                 TextColumn::make('payload.message')
                     ->label(__('cleaning_admin.system_alerts.fields.message'))
@@ -65,7 +72,7 @@ final class SystemAlertsTable
                     'supermarket_order' => 'السوبرماركت',
                     'delivery_order' => 'التوصيل',
                 ])->query(fn (\Illuminate\Database\Eloquent\Builder $query, array $data): \Illuminate\Database\Eloquent\Builder => match ($data['value'] ?? null) {
-                    'cleaning' => $query->whereIn('booking_type', ['cleaning_booking', \Modules\Cleaning\Models\CleaningBooking::class, 'event_booking', \Modules\Cleaning\Models\EventBooking::class]),
+                    'cleaning' => $query->whereIn('booking_type', ['cleaning_booking', \Modules\Cleaning\Models\CleaningBooking::class, 'event_booking', \Modules\Cleaning\Models\EventBooking::class, 'worker', \App\Models\Worker::class]),
                     'restaurant_order' => $query->whereIn('booking_type', ['restaurant_order', \Modules\Resturants\Models\Order::class]),
                     'supermarket_order' => $query->whereIn('booking_type', ['supermarket_order', \Modules\Supermarket\Models\SmOrder::class]),
                     'delivery_order' => $query->whereIn('booking_type', ['delivery_order', \Modules\Delivery\Models\DeliveryOrder::class]),
@@ -97,7 +104,8 @@ final class SystemAlertsTable
         return match ($type) {
             AlertType::SOSTriggered,
             AlertType::DeliveryDispatchExhausted,
-            AlertType::StaleDriverLocation => 'danger',
+            AlertType::StaleDriverLocation,
+            AlertType::WorkerLocationDisabled => 'danger',
             AlertType::OverdueCompletion,
             AlertType::TimeExpired,
             AlertType::StalledProgress,
@@ -128,6 +136,35 @@ final class SystemAlertsTable
     {
         $status = $status instanceof SystemAlertStatus ? $status : ($status ? SystemAlertStatus::tryFrom($status) : null);
         return $status?->label() ?? '-';
+    }
+
+    private static function partyName(SystemAlert $record): string
+    {
+        $booking = $record->booking;
+        if ($booking instanceof \App\Models\Worker) {
+            return (string) ($booking->user?->name ?: $booking->first_name ?: ($record->payload['worker_name'] ?? 'عامل #'.$booking->id));
+        }
+
+        return (string) (
+            $booking?->customer?->name
+            ?? $booking?->user?->name
+            ?? ($record->payload['worker_name'] ?? null)
+            ?? '-'
+        );
+    }
+
+    private static function partyPhone(SystemAlert $record): string
+    {
+        $booking = $record->booking;
+        if ($booking instanceof \App\Models\Worker) {
+            return (string) ($booking->user?->phone ?: ($record->payload['worker_phone'] ?? 'لا يوجد هاتف'));
+        }
+
+        return (string) (
+            $booking?->customer?->phone
+            ?? $booking?->user?->phone
+            ?? ($record->payload['worker_phone'] ?? 'لا يوجد هاتف')
+        );
     }
 
     private static function statusColor(SystemAlertStatus|string|null $status): string

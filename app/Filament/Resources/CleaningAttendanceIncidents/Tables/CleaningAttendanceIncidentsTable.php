@@ -37,13 +37,18 @@ final class CleaningAttendanceIncidentsTable
                 TextColumn::make('worker_name')
                     ->label('العامل')
                     ->state(fn (CleaningBookingSessionWorkerAssignment $record): string => self::workerName($record))
+                    ->description(fn (CleaningBookingSessionWorkerAssignment $record): string => (string) ($record->worker?->user?->phone ?: 'لا يوجد هاتف'))
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->whereHas('worker', function (Builder $worker) use ($search): void {
                             $worker
                                 ->where('first_name', 'like', "%{$search}%")
-                                ->orWhereHas('user', fn (Builder $user): Builder => $user->where('name', 'like', "%{$search}%"));
+                                ->orWhereHas('user', fn (Builder $user): Builder => $user->where('name', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%"));
                         });
                     }),
+                TextColumn::make('customer_name')
+                    ->label('العميل')
+                    ->state(fn (CleaningBookingSessionWorkerAssignment $record): string => (string) ($record->session?->booking?->customer?->name ?: '-'))
+                    ->description(fn (CleaningBookingSessionWorkerAssignment $record): string => (string) ($record->session?->booking?->customer?->phone ?: 'لا يوجد هاتف')),
                 TextColumn::make('incident_type')
                     ->label('نوع البلاغ')
                     ->state(fn (CleaningBookingSessionWorkerAssignment $record): string => self::incidentTypeLabel($record))

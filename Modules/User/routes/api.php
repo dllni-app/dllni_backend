@@ -299,6 +299,7 @@ Route::prefix('v1/user')->group(function (): void {
         Route::get('payments/quotes/{section}/{quoteId}', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'forQuote'])
             ->whereIn('section', ['restaurant', 'supermarket', 'cleaning'])->whereUuid('quoteId')->middleware('throttle:60,1');
         Route::get('payments/{id}', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'show'])->whereUuid('id');
+        Route::post('payments/{id}/cancel', [Modules\User\Http\Controllers\API\CustomerPaymentController::class, 'cancel'])->whereUuid('id')->middleware('throttle:20,1');
         Route::get('fines/summary', [\Modules\User\Http\Controllers\API\CustomerFineController::class, 'summary']);
         Route::get('fines', [\Modules\User\Http\Controllers\API\CustomerFineController::class, 'index']);
         Route::post('fines/quote', [\Modules\User\Http\Controllers\API\CustomerFineController::class, 'quote'])->middleware('throttle:60,1');

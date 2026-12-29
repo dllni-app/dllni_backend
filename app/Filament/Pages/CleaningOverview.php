@@ -81,10 +81,18 @@ final class CleaningOverview extends Page
             }
         }
 
+        if (CleaningWorkersLiveMap::canAccess()) {
+            $links[] = [
+                'label' => CleaningWorkersLiveMap::getNavigationLabel(),
+                'url' => CleaningWorkersLiveMap::getUrl(),
+                'icon' => CleaningWorkersLiveMap::getNavigationIcon(),
+            ];
+        }
+
         $alerts = null;
         if (SystemAlertResource::canViewAny()) {
             $query = SystemAlert::query()
-                ->whereIn('booking_type', ['cleaning_booking', CleaningBooking::class, 'event_booking', EventBooking::class])
+                ->whereIn('booking_type', ['cleaning_booking', CleaningBooking::class, 'event_booking', EventBooking::class, 'worker', \App\Models\Worker::class])
                 ->whereIn('status', [SystemAlertStatus::New->value, SystemAlertStatus::Acknowledged->value]);
             $alerts = [
                 'count' => (clone $query)->count(),

@@ -18,6 +18,7 @@ enum AlertType: string
     case OverdueCompletion = 'overdue_completion';
     case AnomalyDetected = 'anomaly_detected';
     case PriceAdjustmentRequested = 'price_adjustment_requested';
+    case WorkerLocationDisabled = 'worker_location_disabled';
 
     public function label(): string
     {

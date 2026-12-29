@@ -23,6 +23,10 @@ final class CleaningTimeWarningsTable
                     ->label(__('cleaning_admin.time_warnings.fields.booking_type'))
                     ->formatStateUsing(fn (?string $state): string => BookingMorphTypeLabel::resolve($state)),
                 TextColumn::make('booking_id')->label(__('cleaning_admin.time_warnings.fields.booking_id')),
+                TextColumn::make('customer_party')
+                    ->label('العميل')
+                    ->state(fn ($record): string => (string) ($record->booking?->customer?->name ?: '-'))
+                    ->description(fn ($record): string => (string) ($record->booking?->customer?->phone ?: 'لا يوجد هاتف')),
                 TextColumn::make('customer_response')->label(__('cleaning_admin.time_warnings.fields.customer_response'))->badge()->placeholder('-')->formatStateUsing(fn ($state) => $state?->label()),
                 TextColumn::make('worker_response')->label(__('cleaning_admin.time_warnings.fields.worker_response'))->badge()->placeholder('-')->formatStateUsing(fn ($state) => $state?->label()),
                 TextColumn::make('additional_minutes')->label(__('cleaning_admin.time_warnings.fields.additional_minutes'))->placeholder('-'),
