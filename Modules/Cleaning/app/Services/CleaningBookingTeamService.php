@@ -110,18 +110,21 @@ final class CleaningBookingTeamService
         Worker $worker,
         ?array $roomIds = null,
         bool $preserveExistingRooms = false,
+        bool $adminOverride = false,
     ): CleaningBooking {
-        return DB::transaction(function () use ($booking, $worker, $roomIds, $preserveExistingRooms): CleaningBooking {
+        return DB::transaction(function () use ($booking, $worker, $roomIds, $preserveExistingRooms, $adminOverride): CleaningBooking {
             $booking = $this->lockBooking($booking->id);
             $worker = Worker::query()
                 ->whereKey($worker->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $this->ensureAcceptableBooking($booking, $worker);
-            $this->solvencyService->assertWorkerCanAcceptBooking($worker, $booking, $roomIds);
+            $this->ensureAcceptableBooking($booking, $worker, $adminOverride);
+            if (! $adminOverride) {
+                $this->solvencyService->assertWorkerCanAcceptBooking($worker, $booking, $roomIds);
+            }
 
-            if (! $this->depositService->isWorkerEligibleForDispatch($worker)) {
+            if (! $adminOverride && ! $this->depositService->isWorkerEligibleForDispatch($worker)) {
                 throw new InvalidArgumentException('Worker is not eligible to accept new requests.');
             }
 
@@ -330,7 +333,7 @@ final class CleaningBookingTeamService
             }
 
             return $this->acceptWorker(
-                $booking->fresh(), $worker, $roomIds, preserveExistingRooms: $selectedIds !== [],
+                $booking->fresh(), $worker, $roomIds, preserveExistingRooms: $selectedIds !== [], adminOverride: true,
             );
         });
     }
@@ -402,7 +405,7 @@ final class CleaningBookingTeamService
             // Retain the regular acceptance guards, including expiry and eligibility.
             // A failed acceptance rolls back every change in the outer transaction.
             return $this->acceptWorker(
-                $booking->fresh(), $incoming, $roomIds === [] ? null : $roomIds, preserveExistingRooms: true,
+                $booking->fresh(), $incoming, $roomIds === [] ? null : $roomIds, preserveExistingRooms: true, adminOverride: true,
             );
         });
     }
@@ -754,12 +757,15 @@ final class CleaningBookingTeamService
             ->firstOrFail();
     }
 
-    private function ensureAcceptableBooking(CleaningBooking $booking, Worker $worker): void
+    private function ensureAcceptableBooking(CleaningBooking $booking, Worker $worker, bool $adminOverride = false): void
     {
-        if (! $booking->allowsSpecificWorker((int) $worker->id)
-            || ($booking->specificWorkerIds() !== [] && ($booking->isSpecificWorkerOfferExpired()
-                || $booking->rejections()->where('worker_id', $worker->id)->exists()))) {
-            throw new InvalidArgumentException('Booking is reserved for selected workers or the offer has expired.');
+        if (! $adminOverride) {
+            if (! $booking->allowsSpecificWorker((int) $worker->id)
+                || ($booking->specificWorkerIds() !== [] && ($booking->isSpecificWorkerOfferExpired()
+                    || $booking->rejections()->where('worker_id', $worker->id)->exists()))) {
+                throw new InvalidArgumentException('Booking is reserved for selected workers or the offer has expired.');
+            }
+
         }
 
         if ($booking->status === CleaningBookingStatus::Cancelled || $booking->status === CleaningBookingStatus::Completed) {
@@ -770,32 +776,35 @@ final class CleaningBookingTeamService
             throw new InvalidArgumentException('Booking cannot be accepted in current status.');
         }
 
-        if ($booking->assignment_mode instanceof CleaningAssignmentMode && $booking->assignment_mode === CleaningAssignmentMode::PreferredWorker && (int) $booking->preferred_worker_id !== $worker->id) {
-            throw new InvalidArgumentException('Booking is reserved for a different preferred worker.');
-        }
+        if (! $adminOverride) {
+            if ($booking->assignment_mode instanceof CleaningAssignmentMode && $booking->assignment_mode === CleaningAssignmentMode::PreferredWorker && (int) $booking->preferred_worker_id !== $worker->id) {
+                throw new InvalidArgumentException('Booking is reserved for a different preferred worker.');
+            }
 
-        if ($booking->preferred_worker_id !== null && $booking->assignment_mode === null && (int) $booking->preferred_worker_id !== $worker->id && (int) ($booking->number_of_workers ?? 1) === 1) {
-            throw new InvalidArgumentException('Booking is reserved for a different preferred worker.');
-        }
+            if ($booking->preferred_worker_id !== null && $booking->assignment_mode === null && (int) $booking->preferred_worker_id !== $worker->id && (int) ($booking->number_of_workers ?? 1) === 1) {
+                throw new InvalidArgumentException('Booking is reserved for a different preferred worker.');
+            }
 
-        if (
-            $booking->gender_preference !== null
-            && (string) $booking->gender_preference->value !== 'any'
-            && $worker->gender !== $booking->gender_preference->value
-        ) {
-            throw new InvalidArgumentException('Booking gender preference does not match worker profile.');
-        }
+            if (
+                $booking->gender_preference !== null
+                && (string) $booking->gender_preference->value !== 'any'
+                && $worker->gender !== $booking->gender_preference->value
+            ) {
+                throw new InvalidArgumentException('Booking gender preference does not match worker profile.');
+            }
 
-        if ($worker->home_address === null || mb_trim($worker->home_address) === '') {
-            throw new InvalidArgumentException('Worker home location is required before accepting bookings.');
-        }
+            if ($worker->home_address === null || mb_trim($worker->home_address) === '') {
+                throw new InvalidArgumentException('Worker home location is required before accepting bookings.');
+            }
 
-        if ($worker->home_latitude === null || $worker->home_longitude === null) {
-            throw new InvalidArgumentException('Worker home location is required before accepting bookings.');
-        }
+            if ($worker->home_latitude === null || $worker->home_longitude === null) {
+                throw new InvalidArgumentException('Worker home location is required before accepting bookings.');
+            }
 
-        if ($booking->address_latitude === null || $booking->address_longitude === null) {
-            throw new InvalidArgumentException('Customer location coordinates are required before accepting bookings.');
+            if ($booking->address_latitude === null || $booking->address_longitude === null) {
+                throw new InvalidArgumentException('Customer location coordinates are required before accepting bookings.');
+            }
+
         }
 
         if ($this->isTeamFulfilled($booking) && $this->acceptedAssignmentForWorker($booking->id, $worker->id) === null) {

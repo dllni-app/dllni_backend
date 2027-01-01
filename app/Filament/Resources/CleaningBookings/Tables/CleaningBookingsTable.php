@@ -318,7 +318,6 @@ final class CleaningBookingsTable
 
                             try {
                                 $worker = Worker::query()->with('user')->findOrFail((int) $data['worker_id']);
-                                self::assertDashboardWorkerEligibility($record, $worker);
                                 $roomIds = array_values(array_filter(array_map('intval', (array) ($data['room_ids'] ?? []))));
                                 $updated = app(CleaningBookingTeamService::class)->addWorkerByAdmin(
                                     $record->fresh(['rooms.assignedWorker.user', 'workerAssignments.worker.user']),
@@ -396,7 +395,6 @@ final class CleaningBookingsTable
                             try {
                                 $outgoing = Worker::query()->with('user')->findOrFail((int) $data['outgoing_worker_id']);
                                 $incoming = Worker::query()->with('user')->findOrFail((int) $data['incoming_worker_id']);
-                                self::assertDashboardWorkerEligibility($record, $incoming);
                                 $updated = app(CleaningBookingTeamService::class)->replaceWorkerByAdmin(
                                     $record,
                                     $outgoing,
@@ -867,7 +865,6 @@ final class CleaningBookingsTable
         return Select::make($name)
             ->label($label)
             ->options(fn (?CleaningBooking $record): array => self::activeWorkerOptions($record, $name === 'incoming_worker_id'))
-            ->disableOptionWhen(fn (mixed $value): bool => str_starts_with((string) $value, 'disabled:'))
             ->searchable()
             ->preload()
             ->dynamicOptions(false)
@@ -880,132 +877,15 @@ final class CleaningBookingsTable
             return [];
         }
 
-        $genderPreference = $record->gender_preference instanceof BackedEnum
-            ? $record->gender_preference->value
-            : (string) ($record->gender_preference ?? 'any');
+        $assignedIds = $record->acceptedWorkerAssignments()
+            ->pluck('worker_id')->map(static fn ($id): int => (int) $id)->all();
 
-        $workersQuery = Worker::query()
-            ->with('user')
-            ->orderByDesc('trust_score')
-            ->orderBy('first_name');
-
-        if (in_array($genderPreference, ['male', 'female'], true)) {
-            $workersQuery->where('gender', $genderPreference);
-        }
-
-        $workers = $workersQuery->get();
-
-        $acceptedWorkerIds = $record->acceptedWorkerAssignments()
-            ->pluck('worker_id')
-            ->map(static fn ($id): int => (int) $id)
-            ->all();
-
-        $coveredWorkerIds = null;
-        if ($record->neighborhood_id !== null) {
-            $coveredWorkerIds = Worker::query()
-                ->coversNeighborhood((int) $record->neighborhood_id)
-                ->pluck('id')
-                ->map(static fn ($id): int => (int) $id)
-                ->all();
-        }
-
-        $assignmentMode = $record->assignment_mode instanceof BackedEnum
-            ? $record->assignment_mode->value
-            : $record->assignment_mode;
-        $isPreferredWorkerBooking = $assignmentMode === CleaningAssignmentMode::PreferredWorker->value
-            || ($assignmentMode === null && $record->preferred_worker_id !== null && max(1, (int) ($record->number_of_workers ?? 1)) === 1);
-
-        $options = [];
-
-        foreach ($workers as $worker) {
-            $issues = self::workerEligibilityIssues(
-                record: $record,
-                worker: $worker,
-                acceptedWorkerIds: $acceptedWorkerIds,
-                coveredWorkerIds: $coveredWorkerIds,
-                genderPreference: $genderPreference,
-                isPreferredWorkerBooking: $isPreferredWorkerBooking && ! $forReplacement,
-            );
-
-            $selectedIds = $record->specificWorkerIds();
-            if ($forReplacement && (in_array((int) $worker->id, $selectedIds, true)
-                || (int) ($record->preferred_worker_id ?? 0) === (int) $worker->id)) {
-                $issues[] = 'العامل محدد مسبقاً في هذا الحجز';
-            }
-
-            $label = self::workerLabel($worker);
-
-            if ($issues === []) {
-                $options[(string) $worker->id] = $label.' — متاح';
-                continue;
-            }
-
-            $options['disabled:'.$worker->id] = $label.' — غير قابل للاختيار: '.implode('، ', $issues);
-        }
-
-        return $options;
-    }
-
-    /**
-     * @param  array<int, int>  $acceptedWorkerIds
-     * @param  array<int, int>|null  $coveredWorkerIds
-     * @return array<int, string>
-     */
-    private static function workerEligibilityIssues(
-        CleaningBooking $record,
-        Worker $worker,
-        array $acceptedWorkerIds,
-        ?array $coveredWorkerIds,
-        string $genderPreference,
-        bool $isPreferredWorkerBooking,
-    ): array {
-        $issues = [];
-
-        if (! (bool) $worker->is_active) {
-            $issues[] = 'العامل غير نشط';
-        }
-
-        if ((bool) $worker->is_suspended) {
-            $issues[] = 'العامل موقوف';
-        }
-
-        if ($worker->security_deposit_status !== null && (string) $worker->security_deposit_status !== 'active') {
-            $issues[] = 'الحساب المالي للعامل مقيّد';
-        }
-
-        if ($worker->user === null || ! (bool) $worker->user->is_active) {
-            $issues[] = 'حساب المستخدم غير نشط';
-        }
-
-        if ($worker->home_address === null || mb_trim((string) $worker->home_address) === '') {
-            $issues[] = 'عنوان نقطة الانطلاق غير مكتمل';
-        }
-
-        if ($worker->home_latitude === null || $worker->home_longitude === null) {
-            $issues[] = 'إحداثيات نقطة الانطلاق غير مكتملة';
-        }
-
-        if (in_array($genderPreference, ['male', 'female'], true) && $worker->gender !== $genderPreference) {
-            $issues[] = 'الجنس لا يطابق متطلبات الحجز';
-        }
-
-        if ($coveredWorkerIds !== null && ! in_array((int) $worker->id, $coveredWorkerIds, true)) {
-            $issues[] = 'لا يغطي حي هذا الحجز';
-        }
-
-        if (in_array((int) $worker->id, $acceptedWorkerIds, true)) {
-            $issues[] = 'مضاف مسبقاً إلى هذا الحجز';
-        }
-
-        if (
-            $isPreferredWorkerBooking
-            && $record->preferred_worker_id !== null
-            && (int) $record->preferred_worker_id !== (int) $worker->id
-        ) {
-            $issues[] = 'الحجز مخصص لعامل آخر';
-        }
-
-        return array_values(array_unique($issues));
+        return Worker::query()->with('user')
+            ->orderBy('first_name')->get()
+            ->filter(static fn (Worker $worker): bool => ! in_array((int) $worker->id, $assignedIds, true))
+            ->mapWithKeys(static fn (Worker $worker): array => [
+                (string) $worker->id => self::workerLabel($worker),
+            ])->all();
     }
 
     private static function acceptedWorkerOptions(?CleaningBooking $record): array
